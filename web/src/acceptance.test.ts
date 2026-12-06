@@ -559,6 +559,7 @@ describe('Audio: sounds actually play', () => {
           value: 1,
           setValueAtTime: vi.fn(),
           exponentialRampToValueAtTime: vi.fn(),
+          linearRampToValueAtTime: vi.fn(),
         },
         connect: vi.fn(),
         disconnect: vi.fn(),

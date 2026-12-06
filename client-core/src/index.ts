@@ -137,6 +137,16 @@ export {
 // ─── Input ──────────────────────────────────────────────────────────────────
 export type { VadersKey as VadersKeyType } from './input/types'
 export { createHeldKeysTracker, type HeldKeys } from './input/heldKeys'
+export {
+  createShotGate,
+  decideShot,
+  shotGateTimingFromConfig,
+  canLocalPlayerShoot,
+  INITIAL_SHOT_GATE_STATE,
+  type ShotDecision,
+  type ShotGateTiming,
+  type ShotGateState,
+} from './input/shotGate'
 
 // ─── Audio ──────────────────────────────────────────────────────────────────
 export {

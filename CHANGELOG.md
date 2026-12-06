@@ -4,6 +4,14 @@ All notable changes to Vaders are documented in this file.
 
 ## [Unreleased]
 
+### Changed (game feel — see `docs/polish-2026-12-shooting-and-hit-feedback.md`)
+
+- **Shot input buffering** (`worker`, `shared`): a shot pressed in the last 4 ticks of the cooldown is queued and fires when the cooldown ends, instead of being dropped. Max fire rate unchanged. `SHOT_BUFFER_TICKS` in `shared/types.ts`; set to `0` to disable.
+- **Honest shoot sound** (`client-core`, both frontends): the local "pew" now follows the server's shot rule via a shared shot gate, so dropped presses are silent and buffered shots sound when they fire.
+- **Terminal damage feedback** (`client`): one-column playfield nudge + red border when the local player is hit, using a damage detector now shared with the web renderer.
+- **Reduce motion**: web follows `prefers-reduced-motion`; terminal accepts `--reduce-motion` / `VADERS_REDUCE_MOTION=1`. Shake off, flash kept.
+- **Audio** (`web`): ±4% pitch variation on `shoot` and `alien_killed`; 4 ms attack ramp on synthesized beeps to remove clicks.
+
 ### Changed (verification)
 
 - **Client-core can be typechecked locally** — its missing `@types/bun` declaration dependency is now explicit, and two interpolation-property Set declarations accept the renderer's string-valued output. Additional CI typecheck/runtime lanes and larger test timeouts are deferred to avoid increasing recurring cost.
