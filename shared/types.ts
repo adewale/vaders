@@ -71,6 +71,10 @@ export interface Player {
   slot: PlayerSlot
   color: PlayerColor
   lastShotTick: number // Tick of last shot (for cooldown)
+  // Input buffering: tick a shot was pressed during the end of the cooldown,
+  // fired by the tick reducer when the cooldown ends (see SHOT_BUFFER_TICKS in
+  // worker/src/game/reducer.ts). Optional so older persisted states load.
+  shotQueuedTick?: number | null
   alive: boolean
   lives: number // CANONICAL per-player life counter: decremented on death in
   // the reducer, controls respawn (player respawns if lives > 0).
@@ -288,6 +292,13 @@ export const BARRIER_SHAPE_COLS = 5
 
 /** Countdown duration in seconds before coop game starts */
 export const COUNTDOWN_SECONDS = 1
+
+/**
+ * Input buffering for shots: a press that arrives within this many ticks of
+ * the cooldown ending is queued and fires the moment the cooldown ends,
+ * instead of being dropped. Used by the reducer and by the client shot gate.
+ */
+export const SHOT_BUFFER_TICKS = 4
 
 // ─── Game Config ──────────────────────────────────────────────────────────────
 

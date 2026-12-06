@@ -12,6 +12,7 @@ import { useTerminalSize } from '../hooks/useTerminalSize'
 import { useEntranceAnimation } from '../hooks/useEntranceAnimation'
 import { useInterpolation } from '../hooks/useInterpolation'
 import { useDissolveEffects } from '../hooks/useDissolveEffects'
+import { useDamageFeedback } from '../hooks/useDamageFeedback'
 import { useStarfield } from '../hooks/useStarfield'
 import { convertColorForTerminal, getTerminalCapabilities } from '../terminal'
 
@@ -160,6 +161,9 @@ export function GameScreen({
   // ─── Dissolve Effects ──────────────────────────────────────────────────────
   const { cells: dissolveCells } = useDissolveEffects(state, prevState, lastEvent)
 
+  // ─── Damage Feedback (local player hit: brief shake + red border) ─────────
+  const damage = useDamageFeedback(state, prevState, currentPlayerId)
+
   // If terminal too small, show warning
   if (isTooSmall) {
     return (
@@ -224,7 +228,13 @@ export function GameScreen({
         )}
 
         {/* Game Area */}
-        <box flexGrow={1} position="relative" borderStyle="single" borderColor={COLORS.ui.border}>
+        <box
+          flexGrow={1}
+          position="relative"
+          left={damage.shakeDx}
+          borderStyle="single"
+          borderColor={damage.flash ? COLORS.ui.error : COLORS.ui.border}
+        >
           {/* Starfield background — rendered first so everything draws on top */}
           {starCells.map((star, i) => (
             <text

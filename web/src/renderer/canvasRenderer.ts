@@ -18,6 +18,7 @@ import { StarfieldSystem } from '../../../client-core/src/animation/starfield'
 import { ENABLE_STARFIELD } from '../../../client-core/src/config/featureFlags'
 import { ConfettiSystem } from '../../../client-core/src/animation/confetti'
 import { easeOutQuad } from '../../../client-core/src/animation/easing'
+import { detectLocalDamage, motionScale } from '../../../client-core/src/effects/damageFeedback'
 // DissolveSystem removed from web renderer — replaced by ExplosionSystem which
 // uses smooth radial gradients instead of blocky CELL-sized rects.
 import { ExplosionSystem } from './explosions'
@@ -199,10 +200,21 @@ let flashTicks = 0
 let flashDuration = 0
 let flashColor = 'rgba(255, 255, 255, 1)'
 
+/**
+ * Reduce-motion preference (set from `prefers-reduced-motion` in App.tsx).
+ * When on, screen shake is scaled to zero; the damage flash still plays so
+ * the hit stays readable. A preference, so resetEffects() leaves it alone.
+ */
+let reduceMotion = false
+
+export function setReduceMotion(value: boolean): void {
+  reduceMotion = value
+}
+
 export function triggerShake(intensity: number, duration = 12): void {
   shakeTicks = duration
   shakeDuration = duration
-  shakeIntensity = intensity
+  shakeIntensity = intensity * motionScale(reduceMotion)
 }
 
 /**
@@ -1757,17 +1769,8 @@ export function buildDrawCommands(
   // still fades linearly, and the shake is now deterministic (see
   // executor below).
   if (prevState && tickAdvanced) {
-    let tookDamage = false
-    if (playerId !== null) {
-      const prevLocal = prevState.players[playerId]
-      const currLocal = state.players[playerId]
-      if (prevLocal != null && currLocal != null && currLocal.lives < prevLocal.lives) {
-        tookDamage = true
-      }
-    } else {
-      tookDamage = state.lives < prevState.lives
-    }
-    if (tookDamage) {
+    // Detector shared with the TUI (client-core/src/effects/damageFeedback.ts).
+    if (detectLocalDamage(prevState, state, playerId)) {
       triggerShake(2, 10)
       triggerFlash('rgba(255, 0, 0, 0.20)', 3)
     }

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fc from 'fast-check'
-import { WebAudioAdapter } from './WebAudioAdapter'
+import { WebAudioAdapter, PITCH_VARIATION, BEEP_ATTACK_S, pitchFactor } from './WebAudioAdapter'
 
 function createMockAudioContext() {
   const oscillators: any[] = []
@@ -80,6 +80,7 @@ function createMockAudioContext() {
       const src: any = {
         buffer: null,
         loop: false,
+        playbackRate: { value: 1 },
         connect: vi.fn(),
         start: vi.fn(),
         stop: vi.fn(),
@@ -619,5 +620,53 @@ describe('WebAudioAdapter', () => {
       // @ts-expect-error
       globalThis.fetch = undefined
     })
+  })
+})
+
+describe('WebAudioAdapter randomized variation and attack', () => {
+  it('pitchFactor stays within ±variation and is 1 when variation is 0', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0, max: 0.999999, noNaN: true }),
+        fc.double({ min: 0, max: 0.2, noNaN: true }),
+        (r, v) => {
+          const f = pitchFactor(v, () => r)
+          expect(f).toBeGreaterThanOrEqual(1 - v - 1e-12)
+          expect(f).toBeLessThanOrEqual(1 + v + 1e-12)
+        },
+      ),
+    )
+    expect(pitchFactor(0, () => 0.9)).toBe(1)
+  })
+
+  it('shoot pitch varies with the injected rng; extremes hit ±4%', () => {
+    const lo = createMockAudioContext()
+    new WebAudioAdapter(lo.ctx as unknown as AudioContext, () => 0).play('shoot')
+    const hi = createMockAudioContext()
+    new WebAudioAdapter(hi.ctx as unknown as AudioContext, () => 0.999999).play('shoot')
+    const loFreq = lo.oscillators.at(-1).frequency.setValueAtTime.mock.calls[0][0]
+    const hiFreq = hi.oscillators.at(-1).frequency.setValueAtTime.mock.calls[0][0]
+    expect(loFreq).toBeCloseTo(880 * (1 - PITCH_VARIATION.shoot), 3)
+    expect(hiFreq).toBeCloseTo(880 * (1 + PITCH_VARIATION.shoot), 2)
+  })
+
+  it('a fixed cue (countdown_tick) never varies', () => {
+    const a = createMockAudioContext()
+    new WebAudioAdapter(a.ctx as unknown as AudioContext, () => 0).play('countdown_tick')
+    expect(a.oscillators.at(-1).frequency.setValueAtTime.mock.calls[0][0]).toBe(880)
+  })
+
+  it('beep ramps up from near-silence over BEEP_ATTACK_S instead of starting at full gain', () => {
+    const { ctx, gainNodes } = createMockAudioContext()
+    const adapter = new WebAudioAdapter(ctx as unknown as AudioContext, () => 0.5)
+    const before = gainNodes.length
+    adapter.play('menu_navigate')
+    const beepGain = gainNodes.slice(before).find((g) => g.gain.linearRampToValueAtTime.mock.calls.length > 0)
+    expect(beepGain).toBeDefined()
+    const [startValue, startTime] = beepGain.gain.setValueAtTime.mock.calls[0]
+    expect(startValue).toBeLessThan(0.001)
+    const [peak, peakTime] = beepGain.gain.linearRampToValueAtTime.mock.calls[0]
+    expect(peak).toBeGreaterThan(0.1)
+    expect(peakTime - startTime).toBeCloseTo(BEEP_ATTACK_S, 6)
   })
 })

@@ -46,6 +46,7 @@ bun run vaders -- --local          # Run local server for development
 bun run vaders -- --solo           # Start solo game directly
 bun run vaders -- --check          # Run system diagnostics
 bun run vaders -- --no-audio-check # Skip audio verification
+bun run vaders -- --reduce-motion  # Turn off screen shake (or VADERS_REDUCE_MOTION=1)
 ```
 
 ## Development Commands

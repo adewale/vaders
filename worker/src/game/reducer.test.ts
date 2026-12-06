@@ -2,7 +2,8 @@
 // Unit tests for the pure game reducer
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { gameReducer, canTransition } from './reducer'
+import { gameReducer, canTransition, SHOT_BUFFER_TICKS } from './reducer'
+import fc from 'fast-check'
 import type { GameState, Player, BarrierEntity } from '../../../shared/types'
 import {
   LAYOUT,
@@ -626,6 +627,124 @@ describe('PLAYER_SHOOT action', () => {
 
     const bullets = getBullets(result.state.entities)
     expect(bullets.length).toBe(0)
+  })
+})
+
+// ============================================================================
+// PLAYER_SHOOT input buffering
+// ============================================================================
+
+describe('PLAYER_SHOOT input buffering', () => {
+  // Aliens far from the bullet lane so collisions never remove the bullets we count.
+  const farAliens = () => [createTestAlien('far', 5, 2)]
+  // Aliens shoot too; count only the player's bullets.
+  const playerBullets = (st: GameState, id: string) => getBullets(st.entities).filter((b) => b.ownerId === id)
+
+  function stateWithShot(lastShotTick: number, tick: number) {
+    const { state, players } = createTestPlayingState(1, { aliens: farAliens() })
+    const player = players[0]
+    player.x = 60
+    player.lastShotTick = lastShotTick
+    state.tick = tick
+    state.players[player.id] = player
+    return { state, playerId: player.id }
+  }
+
+  it('queues a press inside the buffer window instead of dropping it', () => {
+    const cooldown = createTestPlayingState(1).state.config.playerCooldownTicks
+    const { state, playerId } = stateWithShot(10, 10 + cooldown - SHOT_BUFFER_TICKS)
+
+    const result = gameReducer(state, { type: 'PLAYER_SHOOT', playerId })
+
+    expect(playerBullets(result.state, playerId).length).toBe(0)
+    expect(result.state.players[playerId].shotQueuedTick).toBe(state.tick)
+  })
+
+  it('fires the queued shot on the tick the cooldown ends, not before', () => {
+    const cooldown = createTestPlayingState(1).state.config.playerCooldownTicks
+    let { state, playerId } = stateWithShot(10, 10 + cooldown - 2)
+    state = gameReducer(state, { type: 'PLAYER_SHOOT', playerId }).state
+
+    state = gameReducer(state, { type: 'TICK' }).state // cooldown - 1 ticks since shot
+    expect(playerBullets(state, playerId).length).toBe(0)
+
+    state = gameReducer(state, { type: 'TICK' }).state // cooldown reached
+    const bullets = playerBullets(state, playerId)
+    expect(bullets.length).toBe(1)
+    expect(bullets[0].y).toBe(LAYOUT.PLAYER_Y - LAYOUT.BULLET_SPAWN_OFFSET) // same spawn as a direct shot
+    expect(state.players[playerId].lastShotTick).toBe(10 + cooldown)
+    expect(state.players[playerId].shotQueuedTick).toBeNull()
+  })
+
+  it('still drops a press earlier than the buffer window (near-double-tap)', () => {
+    const cooldown = createTestPlayingState(1).state.config.playerCooldownTicks
+    const { state, playerId } = stateWithShot(10, 10 + cooldown - SHOT_BUFFER_TICKS - 1)
+
+    const result = gameReducer(state, { type: 'PLAYER_SHOOT', playerId })
+
+    expect(result.state).toBe(state)
+  })
+
+  it('queues at most one shot', () => {
+    const cooldown = createTestPlayingState(1).state.config.playerCooldownTicks
+    let { state, playerId } = stateWithShot(10, 10 + cooldown - 2)
+    state = gameReducer(state, { type: 'PLAYER_SHOOT', playerId }).state
+    const queuedAt = state.players[playerId].shotQueuedTick
+    state = gameReducer(state, { type: 'PLAYER_SHOOT', playerId }).state
+    expect(state.players[playerId].shotQueuedTick).toBe(queuedAt)
+
+    for (let i = 0; i < cooldown * 3; i++) state = gameReducer(state, { type: 'TICK' }).state
+    expect(playerBullets(state, playerId).length).toBe(1)
+  })
+
+  it('discards the queued shot if the player dies before it fires', () => {
+    const cooldown = createTestPlayingState(1).state.config.playerCooldownTicks
+    let { state, playerId } = stateWithShot(10, 10 + cooldown - 2)
+    state = gameReducer(state, { type: 'PLAYER_SHOOT', playerId }).state
+    state.players[playerId].alive = false
+    state.players[playerId].respawnAtTick = state.tick + 100
+
+    state = gameReducer(state, { type: 'TICK' }).state
+    state = gameReducer(state, { type: 'TICK' }).state
+
+    expect(playerBullets(state, playerId).length).toBe(0)
+    expect(state.players[playerId].shotQueuedTick).toBeNull()
+  })
+
+  it('property: shots stay at least a cooldown apart, and every buffered press fires within the window', () => {
+    // Each step is either a TICK or a press. Track every press the buffer
+    // accepted and check it turned into a bullet in time.
+    fc.assert(
+      fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 120 }), (steps) => {
+        let { state, playerId } = stateWithShot(-100, 0)
+        const cooldown = state.config.playerCooldownTicks
+        const shotTicks: number[] = []
+        const acceptedPresses: number[] = []
+        for (const isTick of steps) {
+          const before = state.players[playerId]
+          if (isTick) {
+            state = gameReducer(state, { type: 'TICK' }).state
+          } else {
+            state = gameReducer(state, { type: 'PLAYER_SHOOT', playerId }).state
+            const after = state.players[playerId]
+            if ((before.shotQueuedTick ?? null) === null && (after.shotQueuedTick ?? null) !== null) {
+              acceptedPresses.push(state.tick)
+            }
+          }
+          const after = state.players[playerId]
+          if (after.lastShotTick !== before.lastShotTick) shotTicks.push(after.lastShotTick)
+        }
+        for (let i = 1; i < shotTicks.length; i++) {
+          expect(shotTicks[i] - shotTicks[i - 1]).toBeGreaterThanOrEqual(cooldown)
+        }
+        for (const pressedAt of acceptedPresses) {
+          // Only judge presses whose window has fully elapsed in this run.
+          if (state.tick < pressedAt + SHOT_BUFFER_TICKS) continue
+          const fired = shotTicks.some((t) => t >= pressedAt && t <= pressedAt + SHOT_BUFFER_TICKS)
+          expect(fired).toBe(true)
+        }
+      }),
+    )
   })
 })
 

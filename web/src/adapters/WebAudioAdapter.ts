@@ -55,6 +55,30 @@ const SAMPLE_VOLUME = 0.7
 const MUSIC_SAMPLE_VOLUME = 0.3
 
 /**
+ * Randomized variation: frequently repeated sounds get a small random pitch
+ * offset per play so rapid fire and chain kills don't sound like a machine
+ * gun of identical clips. ±4% is about ±0.7 semitones: audible as life, not
+ * as a different sound. Infrequent, meaningful cues stay fixed.
+ */
+export const PITCH_VARIATION: Readonly<Record<string, number>> = {
+  shoot: 0.04,
+  alien_killed: 0.04,
+}
+
+/**
+ * Attack ramp for synthesized notes. Starting an oscillator at full gain
+ * clicks (a discontinuity at t=0); a few milliseconds of linear ramp removes
+ * the click without softening the transient.
+ */
+export const BEEP_ATTACK_S = 0.004
+
+/** Pitch multiplier in [1 - variation, 1 + variation] from a [0, 1) random source. */
+export function pitchFactor(variation: number, rng: () => number): number {
+  if (variation <= 0) return 1
+  return 1 + (rng() * 2 - 1) * variation
+}
+
+/**
  * Web Audio API adapter combining oscillator synthesis, sample playback,
  * reverb, stereo panning, and a layered music scheduler.
  */
@@ -81,7 +105,14 @@ export class WebAudioAdapter implements AudioAdapter {
   private musicSampleSource: AudioBufferSourceNode | null = null
   private musicSampleGain: GainNode | null = null
 
-  constructor(ctx?: AudioContext) {
+  /**
+   * @param rng - random source for pitch variation. Presentation-only, so it
+   *   is not the game's seeded PRNG; injectable for deterministic tests.
+   */
+  constructor(
+    ctx?: AudioContext,
+    private readonly rng: () => number = Math.random,
+  ) {
     this.ctx = ctx ?? null
     if (this.ctx) {
       this.initGraph()
@@ -138,17 +169,19 @@ export class WebAudioAdapter implements AudioAdapter {
     if (!this.ctx || this.muted || !this.masterGain) return
 
     const panX = opts?.panX ?? 0
-    const samplePlayed = this.playSample(sound, panX)
+    // One pitch per play, shared by the sample and synth layers so they stay in tune.
+    const pitch = pitchFactor(PITCH_VARIATION[sound] ?? 0, this.rng)
+    const samplePlayed = this.playSample(sound, panX, pitch)
     // Layer oscillator synth. If a sample was played, reduce its volume so
     // it complements rather than doubles.
     const volScale = samplePlayed ? OSC_LAYER_VOLUME / 0.3 : 1
 
     switch (sound) {
       case 'shoot':
-        this.beep(880, 0.08, 'square', 0.3 * volScale, 660, panX)
+        this.beep(880 * pitch, 0.08, 'square', 0.3 * volScale, 660 * pitch, panX)
         break
       case 'alien_killed':
-        this.beep(220, 0.15, 'sawtooth', 0.4 * volScale, 80, panX)
+        this.beep(220 * pitch, 0.15, 'sawtooth', 0.4 * volScale, 80 * pitch, panX)
         this.noise(0.08, 0.2 * volScale, panX)
         break
       case 'player_died':
@@ -188,7 +221,7 @@ export class WebAudioAdapter implements AudioAdapter {
    * Attempt to play a preloaded sample. Returns true if a sample was played,
    * false if we should fall through to oscillator synthesis only.
    */
-  private playSample(sound: string, panX: number): boolean {
+  private playSample(sound: string, panX: number, pitch = 1): boolean {
     if (!this.ctx || !this.masterGain) return false
     const key = SAMPLE_FILES[sound]
     if (!key) return false
@@ -197,6 +230,7 @@ export class WebAudioAdapter implements AudioAdapter {
 
     const src = this.ctx.createBufferSource()
     src.buffer = buffer
+    if (pitch !== 1) src.playbackRate.value = pitch
     const gain = this.ctx.createGain()
     gain.gain.value = SAMPLE_VOLUME
 
@@ -472,8 +506,10 @@ export class WebAudioAdapter implements AudioAdapter {
     if (endFreq !== undefined) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(1, endFreq), this.ctx.currentTime + duration)
     }
-    gain.gain.setValueAtTime(Math.max(0.001, volume), this.ctx.currentTime)
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration)
+    const now = this.ctx.currentTime
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.linearRampToValueAtTime(Math.max(0.001, volume), now + Math.min(BEEP_ATTACK_S, duration / 2))
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration)
     osc.connect(gain)
     this.connectWithPan(gain, panX)
     osc.start()

@@ -302,4 +302,56 @@ describe('local shoot audio wiring', () => {
     expect(shootCalls).toHaveLength(0)
     expect(shootSpy).not.toHaveBeenCalled()
   })
+
+  describe('honest shoot sound (shot gate)', () => {
+    function setup(status: GameState['status'] = 'playing', alive = true) {
+      const player = makePlayer({ id: 'p1', x: 60, alive })
+      setConnection({ serverState: makeState({ status, players: { p1: player } }), playerId: 'p1', connected: true })
+      navigateToRoom()
+      render(<App />)
+    }
+    const shootSounds = () => playSpy.mock.calls.filter((c) => c[0] === 'shoot').length
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('stays silent for a press the server will drop (too early in the cooldown)', () => {
+      vi.useFakeTimers()
+      setup()
+      act(() => {
+        dispatchKey(' ')
+        vi.advanceTimersByTime(20)
+        dispatchKey(' ')
+        vi.advanceTimersByTime(1000)
+      })
+      expect(shootSpy).toHaveBeenCalledTimes(2) // every press still reaches the server
+      expect(shootSounds()).toBe(1)
+    })
+
+    it('plays a buffered shot when the cooldown ends, not on the press', () => {
+      vi.useFakeTimers()
+      setup()
+      act(() => {
+        dispatchKey(' ')
+        vi.advanceTimersByTime(150) // inside the last 4 ticks of the ~198ms cooldown
+        dispatchKey(' ')
+      })
+      expect(shootSounds()).toBe(1)
+      act(() => {
+        vi.advanceTimersByTime(60)
+      })
+      expect(shootSounds()).toBe(2)
+    })
+
+    it('stays silent when the game is not playing or the player is dead', () => {
+      setup('countdown')
+      act(() => dispatchKey(' '))
+      expect(shootSounds()).toBe(0)
+      cleanup()
+      setup('playing', false)
+      act(() => dispatchKey(' '))
+      expect(shootSounds()).toBe(0)
+    })
+  })
 })
