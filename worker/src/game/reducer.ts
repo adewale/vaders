@@ -20,6 +20,7 @@ import {
   UFO_SPAWN_PROBABILITY,
   ALIEN_BULLET_SKIP_INTERVAL,
   COUNTDOWN_SECONDS,
+  SHOT_BUFFER_TICKS,
   getAliens,
   getBullets,
   getBarriers,
@@ -102,7 +103,12 @@ const TRANSITIONS: Record<GameStatus, Partial<Record<GameAction['type'], GameSta
     PLAYER_LEAVE: 'playing',
   },
   game_over: {
-    // Terminal state - no transitions out
+    // Terminal for gameplay progression — no path back into a running game.
+    // PLAYER_LEAVE is the one exception: a disconnect at the game-over screen
+    // must still remove the player so playerCount can reach 0 and the room
+    // (and its matchmaker registry entry) can be cleaned up. Without this the
+    // room leaks forever — the same class as the phantom-player bug.
+    PLAYER_LEAVE: 'game_over',
   },
 }
 
@@ -230,17 +236,26 @@ function moveReducer(state: GameState, playerId: string, direction: 'left' | 'ri
   return { state: next, events: [], persist: false }
 }
 
-function shootReducer(state: GameState, playerId: string): ReducerResult {
-  const player = state.players[playerId]
-  if (!player?.alive) return { state, events: [], persist: false }
+/**
+ * Input buffering for the fire button.
+ *
+ * A shot pressed during the last SHOT_BUFFER_TICKS of the cooldown is queued
+ * (one at most) and fired by the tick reducer the moment the cooldown ends,
+ * instead of being silently dropped. The fire rate is unchanged: shots are
+ * still at least `playerCooldownTicks` apart. Only presses earlier than the
+ * window (a near-double-tap) are dropped.
+ *
+ * 4 ticks ≈ 133ms at 30Hz, inside the usual 100–200ms buffering range and
+ * shorter than the 6-tick (200ms) cooldown, so a queued shot never fires
+ * long after the player meant it.
+ */
+export { SHOT_BUFFER_TICKS }
 
-  // Check cooldown
-  if (state.tick - player.lastShotTick < state.config.playerCooldownTicks) {
-    return { state, events: [], persist: false }
-  }
-
-  const next = structuredClone(state)
-  next.players[playerId].lastShotTick = next.tick
+/** Spawn a player bullet at the ship's centre and start the cooldown. Mutates `next`. */
+function spawnPlayerBullet(next: GameState, playerId: string): void {
+  const player = next.players[playerId]
+  player.lastShotTick = next.tick
+  player.shotQueuedTick = null
 
   // Create bullet - ID will be assigned by shell
   // NOTE: player.x is the CENTER of the sprite (not left edge)
@@ -256,6 +271,27 @@ function shootReducer(state: GameState, playerId: string): ReducerResult {
   }
 
   next.entities.push(bullet)
+}
+
+function shootReducer(state: GameState, playerId: string): ReducerResult {
+  const player = state.players[playerId]
+  if (!player?.alive) return { state, events: [], persist: false }
+
+  // Check cooldown
+  const sinceShot = state.tick - player.lastShotTick
+  if (sinceShot < state.config.playerCooldownTicks) {
+    const remaining = state.config.playerCooldownTicks - sinceShot
+    // Inside the buffer window and nothing queued yet: queue it.
+    if (remaining <= SHOT_BUFFER_TICKS && (player.shotQueuedTick ?? null) === null) {
+      const next = structuredClone(state)
+      next.players[playerId].shotQueuedTick = next.tick
+      return { state: next, events: [], persist: false }
+    }
+    return { state, events: [], persist: false }
+  }
+
+  const next = structuredClone(state)
+  spawnPlayerBullet(next, playerId)
 
   return { state: next, events: [], persist: false }
 }
@@ -760,6 +796,25 @@ function tickReducer(state: GameState): ReducerResult {
 
   // Remove dead aliens (cleanup to prevent memory leak)
   next.entities = next.entities.filter((e) => e.kind !== 'alien' || e.alive)
+
+  // 6b. Fire buffered shots whose cooldown has ended (see SHOT_BUFFER_TICKS).
+  // Spawned at the end of the tick, exactly as if the press had arrived just
+  // after it, so a buffered bullet travels like any other. A queued shot that
+  // could not fire within the window (death, a stale queue from a status
+  // change) is discarded rather than fired late.
+  if (next.status === 'playing') {
+    for (const player of Object.values(next.players)) {
+      const queuedAt = player.shotQueuedTick ?? null
+      if (queuedAt === null) continue
+      if (!player.alive || next.tick - queuedAt > SHOT_BUFFER_TICKS + 1) {
+        player.shotQueuedTick = null
+        continue
+      }
+      if (next.tick - player.lastShotTick >= next.config.playerCooldownTicks) {
+        spawnPlayerBullet(next, player.id)
+      }
+    }
+  }
 
   // 7. Check end conditions
   // Note: invasion game-over is checked in step 2 (alien movement)

@@ -12,6 +12,8 @@ import { PlayerDepartureNotice } from './components/PlayerDepartureNotice'
 import { useGameConnection } from '../../client-core/src/connection/useGameConnection'
 import { detectAudioTriggers } from '../../client-core/src/audio/triggers'
 import { createHeldKeysTracker } from '../../client-core/src/input/heldKeys'
+import { createShotGate, shotGateTimingFromConfig, canLocalPlayerShoot } from '../../client-core/src/input/shotGate'
+import { DEFAULT_CONFIG } from '../../shared/types'
 import { WebInputAdapter } from './adapters/WebInputAdapter'
 import { WebAudioAdapter } from './adapters/WebAudioAdapter'
 import { useRoute } from './hooks/useRoute'
@@ -334,6 +336,12 @@ function GameContainer({
   // ── Input handling ──────────────────────────────────────────────────────
 
   const trackerRef = useRef(createHeldKeysTracker(0))
+  // Honest shoot sound: predicts whether the server fires, buffers or drops
+  // each press (client-core/src/input/shotGate.ts). Presentation only.
+  const shotGateRef = useRef(
+    createShotGate(() => shotGateTimingFromConfig(serverStateRef.current?.config ?? DEFAULT_CONFIG)),
+  )
+  const queuedShotSoundRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Refs to avoid stale closures in the keyboard event handler.
   // The handler is set up once (deps: stable callbacks only) but needs
@@ -362,12 +370,31 @@ function GameContainer({
           // local player's x: center (x=60) = 0, left edge = -1, right edge = +1.
           // Skip pan (and the sound) if we don't yet know which player we are
           // — without a slot the pan would be ambiguous.
-          const curState = serverStateRef.current
-          const curPlayerId = playerIdRef.current
-          if (curPlayerId) {
+          //
+          // The sound follows the server's shot rule: it plays now if the
+          // cooldown has ended, plays when a buffered shot fires, and stays
+          // silent for presses the server will drop or ignore.
+          const playLocalShot = () => {
+            const curState = serverStateRef.current
+            const curPlayerId = playerIdRef.current
+            if (!curPlayerId || !canLocalPlayerShoot(curState, curPlayerId)) return
             const player = curState?.players[curPlayerId]
             const panX = player ? Math.max(-1, Math.min(1, player.x / 60 - 1)) : 0
             getAudio().play('shoot', { panX })
+          }
+          if (!canLocalPlayerShoot(serverStateRef.current, playerIdRef.current)) {
+            shotGateRef.current.reset()
+            return
+          }
+          const decision = shotGateRef.current.onPress(performance.now())
+          if (decision.kind === 'fire') {
+            playLocalShot()
+          } else if (decision.kind === 'queued') {
+            if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
+            queuedShotSoundRef.current = setTimeout(() => {
+              queuedShotSoundRef.current = null
+              playLocalShot()
+            }, decision.delayMs)
           }
           // NOTE: teammate shoot audio is not played here. `detectAudioTriggers`
           // (client-core/src/audio/triggers.ts) does not derive a 'shoot'
@@ -429,6 +456,7 @@ function GameContainer({
     return () => {
       unsubscribe()
       tracker.cleanup()
+      if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
     }
   }, [send, updateInput, shoot, onBackToLaunch, getAudio, kickSamples])
 

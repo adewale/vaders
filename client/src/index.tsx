@@ -10,7 +10,7 @@ import { runStartupChecks, printStartupReport, playStartupSound } from './startu
 import { MusicManager } from './audio'
 import { shouldEnableKittyKeyboard } from './terminal'
 
-// Parse CLI flags: --room ABC123 --name Alice --matchmake --solo --check --no-audio-check
+// Parse CLI flags: --room ABC123 --name Alice --matchmake --solo --check --no-audio-check --reduce-motion
 function parseArgs(): {
   room?: string
   name: string
@@ -35,6 +35,9 @@ function parseArgs(): {
       flags.check = true
     } else if (args[i] === '--no-audio-check') {
       flags.skipAudioCheck = true
+    } else if (args[i] === '--reduce-motion') {
+      // Read by the renderer (client/src/hooks/useDamageFeedback.ts)
+      process.env.VADERS_REDUCE_MOTION = '1'
     } else if (args[i] === '--help' || args[i] === '-h') {
       console.log(`
 Vaders - Multiplayer TUI Space Invaders
@@ -47,6 +50,7 @@ Usage:
   vaders --solo              Start solo game immediately
   vaders --check             Run system diagnostics only
   vaders --no-audio-check    Skip startup audio verification
+  vaders --reduce-motion     Turn off screen shake (or VADERS_REDUCE_MOTION=1)
 
 Controls:
   Arrow keys         Move left/right

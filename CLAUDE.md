@@ -46,6 +46,7 @@ bun run vaders -- --local          # Run local server for development
 bun run vaders -- --solo           # Start solo game directly
 bun run vaders -- --check          # Run system diagnostics
 bun run vaders -- --no-audio-check # Skip audio verification
+bun run vaders -- --reduce-motion  # Turn off screen shake (or VADERS_REDUCE_MOTION=1)
 ```
 
 ## Development Commands
@@ -105,6 +106,7 @@ bun run test                   # shared + client-core + client + worker
 bun test shared/               # Shared types, protocol, collision
 bun test client-core/          # Animation, connection, input, sprites
 bun test client/               # TUI components, hooks, terminal
+bun test ./client/src/App.render-check.tsx # Manual real-render check, not part of default suite
 cd web && npx vitest run       # Web adapters, renderer, contracts, routing
 cd worker && bun run test      # Worker, GameRoom, reducer, matchmaker
 
@@ -131,9 +133,9 @@ grep -r 'opentui' web/src/           # Should find nothing
 | Players | Lives | Alien Speed | Grid |
 |---------|-------|-------------|------|
 | 1 (solo) | 3 | 1.0× | 11×5 |
-| 2 | 5 shared | 1.25× | 11×5 |
-| 3 | 5 shared | 1.5× | 13×5 |
-| 4 | 5 shared | 1.75× | 15×6 |
+| 2 | 5 each | 1.25× | 11×5 |
+| 3 | 5 each | 1.5× | 13×5 |
+| 4 | 5 each | 1.75× | 13×6 |
 
 ### WebSocket Protocol
 

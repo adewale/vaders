@@ -1,5 +1,31 @@
 # Lessons Learned: Building Vaders
 
+## October 2026: Rendering evidence without growing the recurring test budget
+
+Source searches and copied render switches cannot prove what OpenTUI draws. The manual
+`bun test ./client/src/App.render-check.tsx` check mounts the real App and samples
+its character frame for every game status and two transition journeys. It replaces
+the misleading source/helper tests as review evidence, but stays outside Bun's
+automatic test-name glob: native rendering measured about 0.5 seconds locally,
+versus a few milliseconds for the old checks. Under the current cost cap, do not
+add it to CI or the default suite. Sampled settled frames do not prove every
+intermediate animation frame or physical-terminal rendering.
+
+OpenTUI's actual colour parser is the right oracle for its fg/bg inputs:
+`ansi256:N` is unsupported and silently becomes magenta; returning the requested
+hex colour preserves the intended parser result. This does not create true-colour
+support in a terminal that lacks it.
+
+Local E2E must not accidentally reuse another app listening on the same port.
+CI now refuses server reuse and Vite uses strict-port startup. An occupied local
+port is an environment issue: verify on an isolated port rather than killing an
+unrelated process or retrying the timeout.
+
+The Vite-backed E2E lane only needs Wrangler's assets directory to exist;
+it does not serve its UI from the Worker. Create that directory without building
+another frontend bundle, so fresh CI checkouts do not duplicate the build job.
+This does not test the deployed Worker's bundled static assets.
+
 A multiplayer TUI Space Invaders clone with OpenTUI and Cloudflare Durable Objects.
 
 ---
@@ -405,7 +431,7 @@ const scaleTable = {
 }
 ```
 
-**Shared lives in co-op.** 5 lives shared across all players in co-op (vs 3 in solo). Any player death costs one shared life.
+**Per-player lives in co-op.** Each player gets 5 lives in co-op (vs 3 in solo). `Player.lives` is the canonical counter — the game ends when all players are individually dead and out of lives.
 
 **Spread spawn positions.** Players start evenly distributed across the screen width:
 
@@ -1236,9 +1262,13 @@ Small, surgical edits with low ambiguity: do them yourself. Briefing cost > exec
 
 ### Assertion density
 
-Tests with one `expect()` are smoke tests dressed as behaviour tests. They prove the code path runs; they don't pin its output. A cyan glow and a magenta glow both satisfy `expect(cmds.find(c => c.kind === 'bullet-glow')).toBeDefined()`.
+One precise `expect()` can pin behaviour. An existence-only assertion may not: a cyan glow and a magenta glow both satisfy `expect(cmds.find(c => c.kind === 'bullet-glow')).toBeDefined()`.
 
-The skill (`.claude/skills/testing-best-practices`) calls for ≥3 meaningful assertions. Enforcement: `scripts/audit-assertion-density.mjs` scans every test file, counts `expect(` + `fc.assert(` (weighted ×3), reports the lowest-density tests. Informational in CI for now; can be flipped to blocking once the backlog drains.
+The skill (`.claude/skills/testing-best-practices`) originally called for ≥3 meaningful assertions and has retracted that rule. The existing `scripts/audit-assertion-density.mjs` remains informational: raw syntactic counts establish neither test quality nor behavioural coverage. A proposed replacement regex blocker falsely classified `expect(x).toBe('.toBeTruthy()')` as weak because it matched text inside the precise assertion. We dropped that new blocker and baseline instead of turning a heuristic into a mandatory gate. Review the behaviour asserted, not the count; no new recurring verification lane is needed for this correction.
+
+### Match browser selection to installation, without expanding the fleet
+
+The E2E workflow installed Chromium but invoked every configured browser. Select `--project=chromium` in that existing post-merge job; do not install extra browsers or add PR-time E2E to compensate. A fresh checkout also needs the assets boot fix in PR #12 before that job can start. Real-workerd lanes, extra workspace CI typechecks and longer PBT watchdogs remain deferred under the no-cost-growth constraint; local verification does not justify adding recurring lanes.
 
 ### Both-directions, always
 
@@ -1437,3 +1467,152 @@ The first B tests initially used natural solo-game flow and failed — aliens ki
 3. **Matchmakers need a progress signal, not just an update signal.** `updatedAt` refreshes on any registration — including churn. `lastStatusChangeAt` refreshes only on productive transitions. They measure different things, and you need both.
 4. **Wide events made the undebuggable debuggable.** With per-message `console.log` the phantom state would have been invisible.
 5. **Write the reproducer before the fix, but pick the right harness.** A 2400-tick natural gameplay sim is too brittle; direct mutation is more honest.
+
+---
+
+## 21. The Deep-Audit Hardening Pass (v1.2.0)
+
+A whole-system audit — "audit this entire system and the assumptions beneath it" — surfaced a cluster of defects that share a root theme: **the parts of the system with the strongest correctness story (the pure reducer, the PBT harness) were not the parts where correctness actually broke.** The bugs lived at the boundaries the unit tests mock away — the single Durable Object alarm, the WebSocket lifecycle, the matchmaker registry's storage backing. Every fix shipped test-first (red → green) with a regression guard, leaning on the `testing-best-practices` skill (correctness by construction, PBT, both-directions, reproducer-before-fix) and Cloudflare's published Durable Object best practices.
+
+### Liveness is a mark, not a timestamp comparison
+
+The highest-impact bug was three lines: the reconnect watchdog (`useGameConnection`) compared `Date.now()` against `lastPongRef`, and `onopen` never refreshed `lastPongRef`. After any reconnect, the new socket inherited the dead socket's pong timestamp and the watchdog force-closed it ~30 s later — *every* reconnect, forever, on both frontends. The clean close then denied the player rejoin grace server-side, so one transient blip ejected them for good.
+
+The patch ("set `lastPongRef` in `onopen`") works, but the **correct-by-construction** fix is to model the thing that was implicit. Two events prove a connection is alive — a pong *and* a socket opening — so "alive" became an explicit mark (`markAlive`) set on both, with staleness measured from the last mark (`client-core/src/connection/liveness.ts`). You cannot forget the reset because open is one of the two callers, and the unit test asserts it.
+
+**The lesson: when a bug is "X forgot to update Y", ask what Y *represents*. Usually Y is an implicit model of some real-world fact ("the connection is alive"). Make the model explicit and the forgetting becomes structurally impossible.**
+
+### A pure-model test cannot catch a wiring bug
+
+We had `liveness.ts` unit-tested both directions in `bun:test` — but a pure model *cannot* have the bug, because the bug was whether the *hook* calls `markAlive` on open. The honest regression had to drive the real wiring: `web/src/connection-reconnect.test.tsx` renders the actual hook against a mock WebSocket and fake timers, simulates drop → reconnect with a stale clock, and asserts the watchdog does not self-close the healthy socket. It goes red if you delete the one-line reset. A second test asserts the watchdog *still* closes a genuinely silent socket — the both-directions guard against "fixing" the bug by disabling the feature.
+
+**The lesson: unit-test the model for the math, integration-test the wiring for the behavior. The skill's "smallest useful test tier" is not always the smallest — for a wiring bug it's the boundary.**
+
+### One Durable Object, one alarm — it is a shared resource
+
+A DO has a single alarm and `setAlarm` overwrites. Four schedulers shared it (33 ms game tick, 1 s countdown, 5 min cleanup, 5 s unauthenticated-socket timeout), and `ensureUnauthenticatedSocketAlarm` — called on *every* WS upgrade, including mid-match reconnects — set `now + 5 s` unconditionally, clobbering the pending tick and freezing the whole room's loop for 5 s. Cloudflare's docs name this exact trap ("One alarm limit → use the event-queue pattern") and prescribe the fix: **min-merge via `getAlarm()`** — never replace a sooner pending alarm. The soft deadlines (unauth timeout, cleanup) now schedule through `scheduleWakeNoLaterThan`; the hard-cadence tick/countdown stay direct because they are always the soonest in their phase and re-arm themselves.
+
+**The lesson: a singleton timer is a shared mutable resource. Centralise writes through a min-merge helper; never let a soft deadline overwrite a hard cadence. Read the platform's gotchas doc — this one was a named, documented footgun.**
+
+### Terminal states still need an exit edge
+
+`game_over` was modelled as fully terminal (`TRANSITIONS.game_over = {}`), which silently blocked `PLAYER_LEAVE`. A disconnect at the game-over screen never removed the player, so `playerCount` never hit 0, `cleanup()` never ran, and the room + matchmaker entry leaked forever — the *third* home of the phantom-player disease (§20), reached by a path A/B/C didn't cover. "Terminal" means *no progression back into gameplay*, not *no transitions at all*. Players must always be able to leave.
+
+The test that encoded this bug was worse than no test: `expect(canTransition('game_over', 'PLAYER_LEAVE')).toBe(false)` asserted the buggy behavior as if it were a spec (the §8 "tests that document bugs mask problems" anti-pattern, again). Flipping it to `toBe(true)` was step one of the fix.
+
+### Every state-changing handler needs the state-machine's permission
+
+The `ready` handler mutated `readyPlayerIds` and called `checkStartConditions` with no status guard, bypassing the reducer's `TRANSITIONS` table entirely. A scripted client (the protocol is plain JSON over an unauthenticated WS) could send `ready` mid-match; once every live player's id was collected, a countdown fired from `playing` and its completion called `startGame()`, wiping the live match. The PBT harness had already hardened `start_solo` and `join` against this exact class — `ready` was the one that slipped through. Fixed with a `waiting`-only guard on the handler *and* defense-in-depth in `checkStartConditions`.
+
+**The lesson: if you have a state machine, every mutation must pass through it or replicate its guard. An allowlist of transitions is worthless if handlers can mutate around it. Audit *all* handlers against the table, not just the ones a bug report named.**
+
+### Registries need a structural bound, not opportunistic pruning
+
+The matchmaker pruned stale rooms only by iterating `openRooms` — so a created-but-never-joined room (`playerCount 0`, never in `openRooms`) lived in the single-value `rooms` blob forever. Opportunistic pruning of a *subset* is not a bound. The fix sweeps **all** rooms by staleness on `/find`, drops `game_over` registrations eagerly, and adds a hard `MAX_TRACKED_ROOMS` cap that refuses new rooms past the limit (surfaced as a 503).
+
+And the cap's *size* is where reading the docs paid off twice. The first draft set it to 5000 "comfortably under the 2 MB limit." But the Cloudflare storage gotchas spell out that **KV-backed DO values cap at 128 KiB, not 2 MB** — and this DO is KV-backed (migration `new_classes`, async `storage.get/put`). At ~130 bytes/room, 5000 rooms is ~550 KB, which would *itself* blow the 128 KiB ceiling the cap was meant to defend. Corrected to 500 (~65 KB). The re-audit caught a bug in the fix.
+
+**The lesson: a "structural bound" is only as correct as the limit it's sized against. Read the exact limit for the exact backend you're on — SQLite row (2 MB) vs KV value (128 KiB) is a 16× difference, and the migration tag (`new_sqlite_classes` vs `new_classes`) silently decides which one applies.** The deeper fix is per-room SQLite rows (no single-value ceiling, no whole-blob rewrite per register), which Cloudflare's gotchas recommend directly ("store records as rows… batch writes") — deferred because it needs a storage-backend migration.
+
+**The lesson: any registry an adversary (or just churn) can grow needs a structural cap and a sweep that covers the whole keyspace — not just the slice your happy path reads.**
+
+### Coordinate-convention drift is a recurring class, not an incident
+
+`PLAYER_MAX_X` was `120 − 7 − 1 = 112` — the *left-edge* formula — applied to a *center*-based coordinate, leaving the rightmost 4 columns unreachable while the ship could touch the left wall. This is the same center-vs-left-edge confusion §8 and the original Lessons catalogued for bullets and barriers, resurfacing in a movement bound. The contract test even encoded the wrong invariant (`PLAYER_MAX_X + PLAYER_WIDTH ≤ WIDTH`, the left-edge rule). The fix corrected the constant to `116` (symmetric margins) and rewrote the invariant in terms of `PLAYER_HALF_WIDTH` and the *right edge*.
+
+**The lesson: a bug class you've fixed before will reappear in a surface you didn't think to check. The asymmetry was invisible until a test asserted the property directly — `leftMargin === rightMargin` — rather than a one-sided bound. Prefer property assertions ("the playfield is symmetric") over incidental ones ("max is 112").**
+
+### Don't swallow what you can't parse
+
+The WebSocket hook dropped malformed JSON (`catch {}`) and unknown message types (fall-through) with zero signal — exactly what makes a server-rollout protocol mismatch undebuggable. A `console.warn` at both points is the lightest honest fix; the both-directions test asserts a *known* message (pong) does **not** warn, so the diagnostic can't degrade into noise.
+
+### Single source of truth, again (TUI audio)
+
+The startup audio probe accepted `aplay` while `MusicManager` hardcoded `mpv`, so on an `aplay`-only Linux box startup reported "audio OK" and music silently failed. The fix routes both the probe and playback through one resolver (`audioPlayers.ts`) — the same "greppability / one source of truth" discipline §15 applied to cross-surface contracts, here applied to a capability check and the code that depends on it. **A startup check that doesn't share its resolution logic with the runtime is theater.**
+
+### The meta-lesson
+
+Audit the seams, not the cores. The reducer had 270 tests and zero of these bugs; the alarm scheduler, the socket lifecycle, the registry's storage backing, and the client/launcher URL defaults had thin coverage and all of the bugs. **A green core is not a green system. Point the next audit at whatever the unit tests mock — that mock is a list of the assumptions nobody is checking.**
+
+---
+
+## 22. Aligning With the Platform's Idioms (the Cloudflare best-practices round)
+
+The §21 re-audit, run against Cloudflare's published Durable Object best practices, surfaced a second tier of issues — not correctness bugs but *idiom and cost* gaps where the code fought the platform instead of using it. Five were fixed test-first; two (sharding the global-singleton Matchmaker, moving the registry to SQLite rows) were captured in `docs/TODO.md` as deferred scaling work. The throughline: **the platform already solved most of these; the fix is to stop hand-rolling around it.**
+
+### RPC over fetch — and keep fetch only where the platform forces it
+
+Every Worker→DO and DO→DO call was `stub.fetch(new Request('https://internal/…'))` with hand-rolled path routing and JSON parsing — the legacy pattern. With `compatibility_date >= 2024-04-03` (this project: 2026-04-29), DOs expose typed RPC methods directly. The Matchmaker became `register/unregister/find/getRoomInfo` RPC methods; callers invoke them on the stub with full type-checking and no JSON surgery. The one call that *stayed* fetch is the WebSocket upgrade — RPC can't return a 101 — so GameRoom keeps a fetch handler for that and only that.
+
+**Migration tactic that bounded the blast radius:** keep a thin `fetch` adapter on the Matchmaker that delegates to the RPC methods. Production switched to RPC; the 30 existing unit tests and the PBT harness helpers kept driving the same logic over a Request, unchanged. The only test churn was the *binding stubs* — `env.MATCHMAKER.get()` had to return the RPC surface instead of `{ fetch }` — because those simulate the platform boundary the production code now crosses differently. **When you change how a seam is crossed, the mocks of that seam are exactly what breaks; nothing else needs to.**
+
+### A throwing alarm is a platform retry-storm waiting to happen
+
+Cloudflare *retries* an alarm whose handler throws. With a 30Hz alarm, a single reducer exception becomes a retry storm against poisoned state. The fix wraps the alarm body in an error boundary that logs a wide event, re-arms *deliberately* with a 1s backoff (not the 33ms cadence, not the platform's blind retry), and after 10 consecutive failures gives up and ends the game. **Bounded failure beats both an unhandled throw and an infinite hot loop. If the platform's default on error is "retry," catching is how you choose the recovery policy instead of inheriting it.**
+
+### Auto-response is free hibernation — but it bypasses your handler
+
+The app sent a `{type:'ping'}` *data* message every 30s, and the code comment admitted it "intentionally wakes a hibernated DO." Cloudflare's `setWebSocketAutoResponse` answers a fixed ping with a fixed pong *in the runtime, without waking the DO* — so idle lobbies hibernate through keepalives. Switching to it was easy; the trap was the **cross-feature interaction**: auto-responded pings never reach `webSocketMessage`, so they stopped bumping the phantom-reap's `lastActiveTick` (Lesson §20, Option B). An idle-but-alive player in active play would have been wrongly reaped. The runtime stamps each socket's last auto-response (`getWebSocketAutoResponseTimestamp`), so the reap now reconciles liveness from that before culling. **A hibernation optimization silently changed which code path observes liveness. When you let the platform handle something your code used to see, find everything that depended on seeing it.** (This is why the pong's now-unused `serverTime` could be dropped — confirming a field is dead before relying on a static response.)
+
+### `waitUntil` is the difference between fire-and-forget and fire-and-hope
+
+`fireAndForget` caught rejections but didn't extend the DO's lifetime, so an eviction between the handler returning and the task settling would silently drop it — a lost registry update reintroducing the very matchmaker/reality drift §20 fought. `this.ctx.waitUntil(task)` keeps the DO alive until it completes. **On a platform that evicts aggressively, an un-awaited promise with no `waitUntil` is not "background work" — it's "work that probably won't happen."**
+
+### Per-request context belongs in the request, never in a module global
+
+Region (the edge colo) was stashed in `globalThis.CF_REGION` at the Worker entry. Two bugs in one line: a DO runs in its *own isolate*, so it never saw the Worker isolate's global (every DO log lacked region); and within one isolate, concurrent requests clobber a shared global (mis-attributed region). The fix threads region explicitly — as an RPC argument and as a WS-upgrade header — and the logger reads it only from the per-call data. **A module-level global is per-isolate mutable state; it is never a safe place for per-request values, and across an isolate boundary it is invisible. Thread the context; don't stash it.**
+
+### The mock is still the list of untested assumptions
+
+Every one of these five fixes required widening the hand-rolled `cloudflare:workers` mock toward the real platform: `getAlarm` (min-merge), `setWebSocketAutoResponse` + `getWebSocketAutoResponseTimestamp`, `waitUntil`, and RPC method stubs on the bindings. That list — the methods the mock *didn't* have — is precisely the set of platform behaviours nothing was exercising. It reinforces §21's standing recommendation: a `vitest-pool-workers` (workerd) smoke suite would have made every one of these fixes testable against the real runtime instead of a mock we keep teaching, one incident at a time, what the platform already does.
+
+---
+
+## 23. Shrink Stateful Multiplayer Journeys Through Command Preconditions
+
+The multiplayer property already had the difficult pieces: a shadow model,
+commands for room/player/matchmaker lifecycles, and invariants checked after each
+operation. Its manual runner still generated an arbitrary command array, skipped
+commands whose preconditions failed, and then reported that filtered journey on
+failure. Fast-check could shrink the array, but it did not understand which
+commands were admissible at each state.
+
+Adapting the existing commands to `fc.AsyncCommand` lets `fc.asyncModelRun`
+evaluate each command's `check` against the current model, while command-aware
+shrinking preserves those preconditions as it reduces a failure. The checks must
+resolve the same selected room and player as `run`; a coarse “some room has a
+player” guard still hides target-specific no-ops. Time commands must also model
+lifecycle cleanup—for example, an alarm that deletes an empty room—before later
+preconditions are evaluated. The adapter retains the
+production model and cross-system invariant bank, while accepted join, ready,
+start, leave, disconnect, tick, and matchmaker transitions share one invariant
+seam.
+
+**The lesson: a stateful property is only command-aware when the property
+framework can see its preconditions. Do not generate an opaque array and skip
+invalid operations in a private loop; adapt the domain commands to the model
+runner so the minimized counterexample remains a valid multiplayer journey.**
+
+### Adversarial review: accepted commands need independent postconditions
+
+Exposing a precondition is not enough if the command then copies the server's
+answer into the model. The ready, unready, solo-start, forfeit and leave commands did
+that: silently dropping any of those admissible operations still passed the
+adapter's invariant bank and changed which later commands were eligible.
+Instance-local fault injection reproduced all five blind spots. The commands
+now predict their lobby/match transition and readiness changes before observing
+the server, and reject a missing effect rather than learning it as the expected
+answer. Fault-injection regressions verify that those checks remain effective.
+Independent second review found another permissive seam: an alarm that erased
+an occupied lobby was treated as normal cleanup. Reject that disappearance
+before deleting the model room; retain valid empty-room cleanup and the distinct
+active-game heartbeat-reap path. Clean leave and unclean disconnect grace must
+not be conflated.
+
+Reachability matters too: the opening wipes take 90 ticks, while generated time
+commands advanced only 1–3. Include a 90-tick step as well as short steps, and
+keep explicit adapter journeys for gameplay and empty-room cleanup/recreation.
+For ordinary gameplay, SQL contains the last persisted checkpoint, not every
+tick's live state; movement and shooting assertions should inspect the actual
+broadcast sync. This remains a sequential, mocked-Durable-Object suite, not
+evidence about concurrent requests or real workerd scheduling.

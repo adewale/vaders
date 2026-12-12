@@ -1,6 +1,6 @@
 import { useRef, useEffect } from 'react'
 import type { GameState } from '../../../shared/types'
-import { buildDrawCommands, executeDrawCommands, resetEffects } from '../renderer/canvasRenderer'
+import { buildDrawCommands, executeDrawCommands, resetEffects, setReduceMotion } from '../renderer/canvasRenderer'
 import { useCanvasScale } from '../hooks/useCanvasScale'
 import { waitForFonts } from '../typography'
 import { HintsBar } from './HintsBar'
@@ -47,6 +47,16 @@ export function GameScreen({ state, playerId, prevState = null }: GameScreenProp
   // fully unmounts. It does NOT cover staying mounted across wave transitions
   // or room changes without unmount; those paths would need an in-place reset
   // keyed on roomCode/tick drop. Deferred for now.
+  // Reduce-motion: follow the OS/browser setting live (screen shake off).
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const apply = () => setReduceMotion(query.matches)
+    apply()
+    query.addEventListener?.('change', apply)
+    return () => query.removeEventListener?.('change', apply)
+  }, [])
+
   useEffect(() => {
     return () => resetEffects()
   }, [])

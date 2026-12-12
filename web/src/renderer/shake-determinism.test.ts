@@ -14,7 +14,7 @@
 
 import { describe, it, expect, vi } from 'vitest'
 import fc from 'fast-check'
-import { executeDrawCommands, triggerShake, resetEffects, type DrawCommand } from './canvasRenderer'
+import { executeDrawCommands, triggerShake, resetEffects, setReduceMotion, type DrawCommand } from './canvasRenderer'
 
 /** ctx mock that captures every translate() call so tests can check jitter. */
 function makeCtxMock() {
@@ -164,5 +164,31 @@ describe('shake jitter determinism (no Math.random per rAF)', () => {
       ),
       { numRuns: 60 },
     )
+  })
+})
+
+describe('reduce-motion (prefers-reduced-motion)', () => {
+  it('emits no shake translate while reduce-motion is on, and shakes again when off', () => {
+    try {
+      setReduceMotion(true)
+      resetEffects()
+      triggerShake(4, 12)
+      for (let t = 100; t < 112; t++) {
+        const { ctx, translates } = makeCtxMock()
+        executeDrawCommands(ctx as unknown as CanvasRenderingContext2D, [clearCmd], t)
+        for (const tr of translates) {
+          expect(Math.abs(tr.dx)).toBe(0)
+          expect(Math.abs(tr.dy)).toBe(0)
+        }
+      }
+      setReduceMotion(false)
+      resetEffects()
+      triggerShake(4, 12)
+      const { ctx, translates } = makeCtxMock()
+      executeDrawCommands(ctx as unknown as CanvasRenderingContext2D, [clearCmd], 101)
+      expect(translates.length).toBeGreaterThan(0)
+    } finally {
+      setReduceMotion(false)
+    }
   })
 })

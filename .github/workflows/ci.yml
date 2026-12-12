@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main, master]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   lint-and-test:
     name: Lint, Type Check & Test
@@ -13,15 +17,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
 
       - name: Setup Node (for vitest/vite)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -81,14 +85,8 @@ jobs:
             exit 1
           fi
 
-      # Assertion density audit — informational, not blocking. Reviewing the
-      # visual-identity audit showed several drift bugs survived review
-      # because their tests asserted existence but not identity (one-assert
-      # smoke tests). This step prints a report of low-density tests so
-      # teams can chip away at them; `continue-on-error: true` keeps CI
-      # green until the fleet is cleaned up, at which point we flip the
-      # gate by removing that flag.
-      - name: Assertion density audit (informational)
+      # Existing descriptive report, not a semantic test-quality gate.
+      - name: Assertion count inventory (informational)
         run: node scripts/audit-assertion-density.mjs
         continue-on-error: true
 
@@ -106,15 +104,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -133,21 +131,21 @@ jobs:
   # ── Slow path (merge to main only) ──────────────────────────────
   e2e-web:
     name: E2E Tests (Web)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # the locked Playwright does not support Ubuntu 26.04
     needs: [lint-and-test, build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -158,7 +156,7 @@ jobs:
         run: cd web && npx playwright install --with-deps chromium
 
       - name: Run E2E tests
-        run: cd web && npx playwright test
+        run: cd web && npx playwright test --project=chromium
         env:
           CI: true
 
@@ -169,15 +167,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: stable
 

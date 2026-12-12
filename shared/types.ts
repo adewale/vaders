@@ -23,7 +23,7 @@ export const STANDARD_HEIGHT = 36
 export const LAYOUT = {
   PLAYER_Y: 31, // Y position for player ships (5 rows from bottom)
   PLAYER_MIN_X: 3, // Left boundary for player movement (center-based: left edge = 3-3 = 0)
-  PLAYER_MAX_X: 112, // Right boundary for player movement (120 - 7 - 1)
+  PLAYER_MAX_X: 116, // Right boundary (center-based: right edge = 116+3 = 119 = last column). Mirrors PLAYER_MIN_X.
   PLAYER_WIDTH: 7, // Width of player sprite (2-line braille sprite)
   PLAYER_HEIGHT: 2, // Height of player sprite
   BULLET_SPAWN_OFFSET: 2, // Bullet spawns this far above player
@@ -71,6 +71,10 @@ export interface Player {
   slot: PlayerSlot
   color: PlayerColor
   lastShotTick: number // Tick of last shot (for cooldown)
+  // Input buffering: tick a shot was pressed during the end of the cooldown,
+  // fired by the tick reducer when the cooldown ends (see SHOT_BUFFER_TICKS in
+  // worker/src/game/reducer.ts). Optional so older persisted states load.
+  shotQueuedTick?: number | null
   alive: boolean
   lives: number // CANONICAL per-player life counter: decremented on death in
   // the reducer, controls respawn (player respawns if lives > 0).
@@ -282,6 +286,13 @@ export const BARRIER_SHAPE_COLS = 5
 
 /** Countdown duration in seconds before coop game starts */
 export const COUNTDOWN_SECONDS = 1
+
+/**
+ * Input buffering for shots: a press that arrives within this many ticks of
+ * the cooldown ending is queued and fires the moment the cooldown ends,
+ * instead of being dropped. Used by the reducer and by the client shot gate.
+ */
+export const SHOT_BUFFER_TICKS = 4
 
 // ─── Game Config ──────────────────────────────────────────────────────────────
 

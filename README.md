@@ -2,7 +2,7 @@
 
 Multiplayer Space Invaders clone (1–4 players) built with OpenTUI and Cloudflare Durable Objects. **Play in your terminal or your browser** — one authoritative server, two frontends, same game.
 
-![Version: 1.1.0](https://img.shields.io/badge/version-1.1.0-blue)
+![Version: 1.2.0](https://img.shields.io/badge/version-1.2.0-blue)
 ![Terminal Size: 120x36](https://img.shields.io/badge/terminal-120x36-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -31,7 +31,7 @@ bun install
 bun run vaders
 ```
 
-Requires [Bun](https://bun.sh), a terminal at least 120×36, and macOS (`afplay`) or Linux (`aplay`) for audio.
+Requires [Bun](https://bun.sh) 1.4.2 or newer, a terminal at least 120×36, and macOS (`afplay`) or Linux (`aplay`) for audio. The nested compatible security overrides use lockfile v3, which older Bun releases cannot read.
 
 ### Browser support
 
@@ -61,7 +61,7 @@ TUI and browser players can share the same room. The server is authoritative at 
 ## Game modes
 
 - **Solo** — 3 lives, standard alien grid
-- **Co-op** (2–4 players) — 5 shared lives, larger grid, faster aliens, per-player slot colours
+- **Co-op** (2–4 players) — 5 lives each, larger grid, faster aliens, per-player slot colours
 
 ## Architecture
 

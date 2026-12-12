@@ -16,9 +16,14 @@ import { debugLog, clearDebugLog } from './debug'
 import { useTerminalSize, STANDARD_WIDTH, STANDARD_HEIGHT } from './hooks/useTerminalSize'
 import { useGameAudio, playShootSound, playMenuNavigateSound, playMenuSelectSound } from './hooks/useGameAudio'
 import { AudioManager, MusicManager } from './audio'
+import { resolveServerUrl } from './serverUrl'
+import { createShotGate, shotGateTimingFromConfig, canLocalPlayerShoot } from '../../client-core/src/input/shotGate'
+import { DEFAULT_CONFIG } from '../../shared/types'
 
 const VERSION = '1.0.0'
-const SERVER_URL = process.env.VADERS_SERVER ?? 'http://localhost:8787'
+// Default to the production server (matching the launcher in bin/vaders.ts) so
+// running the client directly doesn't silently target a dead localhost.
+const SERVER_URL = resolveServerUrl(process.env.VADERS_SERVER)
 const LOG_PATH = process.env.VADERS_LOG_PATH ?? ''
 
 /** Construct WebSocket URL for a room from the HTTP server URL */
@@ -286,6 +291,41 @@ function GameContainer({
     localPlayerAliveRef.current = localPlayerAlive
   }, [localPlayerAlive])
 
+  // Honest shoot sound: the sound follows the server's shot rule (fire now,
+  // fire when a buffered shot comes off cooldown, or drop). Presentation only;
+  // every press is still sent. See client-core/src/input/shotGate.ts.
+  const stateRef = useRef(state)
+  const playerIdRef = useRef(playerId)
+  stateRef.current = state
+  playerIdRef.current = playerId
+  const shotGateRef = useRef<ReturnType<typeof createShotGate> | null>(null)
+  if (!shotGateRef.current) {
+    shotGateRef.current = createShotGate(() => shotGateTimingFromConfig(stateRef.current?.config ?? DEFAULT_CONFIG))
+  }
+  const queuedShotSoundRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    return () => {
+      if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
+    }
+  }, [])
+  const playShotIfFired = useCallback(() => {
+    const gate = shotGateRef.current!
+    if (!canLocalPlayerShoot(stateRef.current, playerIdRef.current)) {
+      gate.reset()
+      return
+    }
+    const decision = gate.onPress(performance.now())
+    if (decision.kind === 'fire') {
+      playShootSound()
+    } else if (decision.kind === 'queued') {
+      if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
+      queuedShotSoundRef.current = setTimeout(() => {
+        queuedShotSoundRef.current = null
+        if (canLocalPlayerShoot(stateRef.current, playerIdRef.current)) playShootSound()
+      }, decision.delayMs)
+    }
+  }, [])
+
   // Track previous status to detect transitions
   const prevStatusRef = useRef(gameStatus)
 
@@ -495,7 +535,7 @@ function GameContainer({
           // Shoot on press only (non-repeated)
           if (key.type === 'key' && key.key === 'space' && isPress && !isRepeated) {
             shoot()
-            playShootSound()
+            playShotIfFired()
             return
           }
         }
