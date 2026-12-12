@@ -17,6 +17,7 @@ interface LaunchScreenProps {
   onCreateRoom: () => void
   onJoinRoom: (code: string) => void
   onMatchmake: () => void
+  error?: string | null
   version: string
   serverUrl: string
   logPath: string
@@ -30,6 +31,7 @@ export function LaunchScreen({
   onCreateRoom,
   onJoinRoom,
   onMatchmake,
+  error,
   version,
   serverUrl,
   logPath,
@@ -207,7 +209,7 @@ export function LaunchScreen({
           />
         </box>
 
-        <box height={1} />
+        <box height={1}>{error && <text fg={COLORS.ui.error}>{error}</text>}</box>
         <box paddingLeft={2}>
           <text fg={COLORS.ui.unselected}>↑/↓ Navigate ENTER Select M SFX N Music Q Quit</text>
           <box flexGrow={1} />

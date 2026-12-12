@@ -1,38 +1,41 @@
-import { test } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 
-test.describe('Multiplayer flow', () => {
-  // Multiplayer tests use two browser pages to simulate two players
-  // connecting to the same game room via the Cloudflare Durable Object.
+test('Create Room after solo waits for a friend and starts co-op', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByTestId('vaders-logo')).toBeVisible()
+  await page.keyboard.press('1')
+  await expect(page.getByTestId('game-canvas')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('vaders-logo')).toBeVisible()
+  await page.keyboard.press('2')
+  await expect(page.getByTestId('lobby-player-row')).toHaveCount(1)
+  const friend = await context.newPage()
+  await friend.goto(page.url())
+  for (const client of [page, friend]) {
+    await expect(client.getByTestId('lobby-player-row')).toHaveCount(2)
+    await client.keyboard.press('Enter')
+  }
+  for (const client of [page, friend]) {
+    await expect(client.getByTestId('game-canvas')).toBeVisible()
+  }
+})
 
-  test('two players join same room', async ({ browser }) => {
-    // Player 1 opens the launch screen and creates a new room
-    const page1 = await browser.newPage()
-    await page1.goto('/')
-
-    // Press '2' to select "Create Room" from the launch menu
-    await page1.keyboard.press('2')
-
-    // After room creation, the UI should display a room code (e.g. "ABC123")
-    // that Player 2 can use to join. The room code may appear in the URL
-    // (e.g. /room/ABC123) or in a visible element on screen.
-    //
-    // TODO: Extract the room code from the page:
-    // const roomCode = await page1.locator('[data-testid="room-code"]').textContent()
-
-    // Player 2 opens a second browser tab and joins with the room code
-    const page2 = await browser.newPage()
-    // TODO: Navigate to the room URL once we know the code format:
-    // await page2.goto(`/room/${roomCode}`)
-
-    // Both players should see a lobby or game screen showing 2 connected players.
-    // The player count or player list should reflect both participants.
-    //
-    // TODO: Assert player count:
-    // await expect(page1.locator('[data-testid="player-count"]')).toContainText('2')
-    // await expect(page2.locator('[data-testid="player-count"]')).toContainText('2')
-
-    // Cleanup
-    await page1.close()
-    await page2.close()
+test('Back leaves the lobby and Forward returns without creating another room', async ({ page }) => {
+  let creations = 0
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/room') creations++
   })
+  await page.goto('/')
+  await expect(page.getByTestId('vaders-logo')).toBeVisible()
+  await page.keyboard.press('2')
+  const seats = page.getByTestId('lobby-player-row')
+  await expect(seats).toHaveCount(1)
+  const room = page.url()
+  await page.goBack()
+  await expect(page.getByTestId('vaders-logo')).toBeVisible()
+  await expect(seats).toHaveCount(0)
+  await page.goForward()
+  await expect(page).toHaveURL(room)
+  await expect(seats).toHaveCount(1)
+  expect(creations).toBe(1)
 })

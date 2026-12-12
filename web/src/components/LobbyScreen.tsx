@@ -76,11 +76,16 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
     })
   }, [state.roomCode])
 
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
+
   const handleCopyLink = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(window.location.href)
       setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
     } catch {
       // Clipboard may be unavailable; fail silently.
     }
