@@ -822,9 +822,10 @@ describe('Integration: Complete 4-Player Game Flow', () => {
     expect(gameState.lives).toBe(5) // 4-player coop mode
     expect(gameState.mode).toBe('coop')
 
-    // Verify correct alien formation for 4 players (13 cols x 6 rows = 78 aliens)
+    // Verify correct alien formation for 4 players (11 cols x 6 rows = 66 aliens)
     const aliens = gameState.entities.filter((e) => e.kind === 'alien')
-    expect(aliens.length).toBe(78)
+    expect(aliens.length).toBe(66)
+    expect(Object.values(gameState.players).map((p) => p.x)).toEqual([24, 48, 72, 96])
 
     // All players should have received game_start event
     for (const ws of webSockets) {

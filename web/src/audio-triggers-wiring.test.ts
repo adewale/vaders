@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { detectAudioTriggers } from '../../client-core/src/audio/triggers'
 import { GAME_STATE_DEFAULTS } from '../../shared/state-defaults'
 import type { GameState } from '../../shared/types'
+import { WebAudioAdapter } from './adapters/WebAudioAdapter'
 
 function baseState(overrides: Partial<GameState> = {}): GameState {
   return {
@@ -22,25 +23,16 @@ function baseState(overrides: Partial<GameState> = {}): GameState {
 }
 
 describe('audio triggers → web adapter wiring', () => {
-  // Minimal fake audio adapter: spy on play() only. We're verifying the
-  // wiring, not the WebAudioAdapter's synthesis internals (which have
-  // their own test coverage).
-  let played: Array<{ sound: string; opts?: unknown }>
-  let fakeAudio: {
-    play: ReturnType<typeof vi.fn>
-    startMusic: ReturnType<typeof vi.fn>
-    stopMusic: ReturnType<typeof vi.fn>
+  const fakeAudio = {
+    play: vi.fn<WebAudioAdapter['play']>(),
+    startMusic: vi.fn<WebAudioAdapter['startMusic']>(),
+    stopMusic: vi.fn<WebAudioAdapter['stopMusic']>(),
   }
 
   beforeEach(() => {
-    played = []
-    fakeAudio = {
-      play: vi.fn((sound: string, opts?: unknown) => {
-        played.push({ sound, opts })
-      }),
-      startMusic: vi.fn(),
-      stopMusic: vi.fn(),
-    }
+    fakeAudio.play.mockClear()
+    fakeAudio.startMusic.mockClear()
+    fakeAudio.stopMusic.mockClear()
   })
 
   // Mirror of the play loop in App.tsx GameContainer's trigger useEffect.
@@ -74,8 +66,19 @@ describe('audio triggers → web adapter wiring', () => {
     playTriggers(s3, s2, null) // 3 → 2: tick
     playTriggers(s2, s1, null) // 2 → 1: tick
 
-    const ticks = played.filter((p) => p.sound === 'countdown_tick')
-    expect(ticks.length).toBe(3)
+    const ticks = fakeAudio.play.mock.calls.filter(([sound]) => sound === 'countdown_tick')
+    expect(ticks).toHaveLength(3)
+  })
+
+  it('starts music for the current wave and stops it on game over', () => {
+    const reveal = baseState({ status: 'wipe_reveal', wave: 2 })
+    const playing = baseState({ status: 'playing', wave: 2 })
+    playTriggers(reveal, playing, null)
+    expect(fakeAudio.startMusic).toHaveBeenCalledExactlyOnceWith(2)
+    expect(fakeAudio.stopMusic).not.toHaveBeenCalled()
+
+    playTriggers(playing, baseState({ status: 'game_over', wave: 2 }), null)
+    expect(fakeAudio.stopMusic).toHaveBeenCalledOnce()
   })
 
   it('does NOT play countdown_tick when countdownRemaining is unchanged', () => {
@@ -92,11 +95,10 @@ describe('audio triggers → web adapter wiring', () => {
     expect(fakeAudio.play).not.toHaveBeenCalledWith('countdown_tick')
   })
 
-  it('the real WebAudioAdapter supports the countdown_tick sound in its play() switch', async () => {
+  it('the real WebAudioAdapter supports the countdown_tick sound in its play() switch', () => {
     // Smoke check: importing the adapter and invoking play('countdown_tick')
     // must not throw even without a real AudioContext (the adapter
     // gracefully handles a missing ctx by early-returning).
-    const { WebAudioAdapter } = await import('./adapters/WebAudioAdapter')
     const adapter = new WebAudioAdapter() // no ctx
     expect(() => adapter.play('countdown_tick')).not.toThrow()
   })

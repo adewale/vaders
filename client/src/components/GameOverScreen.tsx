@@ -3,7 +3,6 @@
 
 import { useState, useEffect } from 'react'
 import type { GameState } from '../../../shared/types'
-import { getAliens } from '../../../shared/types'
 import { SYMBOLS as SYM } from '../capabilities'
 import { COLORS, getPlayerColor } from '../sprites'
 import { useTerminalSize } from '../hooks/useTerminalSize'
@@ -20,6 +19,10 @@ interface GameOverScreenProps {
   onMainMenu?: () => void
 }
 
+export function isVictory(state: GameState): boolean {
+  return state.result === 'victory'
+}
+
 export function GameOverScreen({
   state,
   currentPlayerId,
@@ -29,8 +32,7 @@ export function GameOverScreen({
 }: GameOverScreenProps) {
   const { terminalWidth, terminalHeight, gameWidth, gameHeight } = useTerminalSize()
   const players = Object.values(state.players).sort((a, b) => b.kills - a.kills)
-  const aliens = getAliens(state.entities)
-  const victory = aliens.every((a) => !a.alive)
+  const victory = isVictory(state)
   const richColor = supportsRichColor()
   const caps = getTerminalCapabilities()
 

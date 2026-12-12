@@ -14,8 +14,8 @@ export interface InputState {
 // ─── Client → Server Messages ─────────────────────────────────────────────────
 
 export type ClientMessage =
-  | { type: 'join'; name: string }
-  | { type: 'rejoin'; token: string }
+  | { type: 'join'; name: string; compactSync?: true }
+  | { type: 'rejoin'; token: string; compactSync?: true }
   | { type: 'ready' }
   | { type: 'unready' }
   | { type: 'start_solo' }
@@ -54,11 +54,14 @@ export type ServerMessage =
   | { type: 'pong'; serverTime?: number } // serverTime omitted by the runtime auto-response; no client reads it
   | { type: 'error'; code: ErrorCode; message: string }
 
-// Sync optimization:
-// - playerId: sent ONCE on initial join sync, omitted thereafter (client caches it)
-// - config: sent ONCE on initial join sync, omitted thereafter (config is static)
-// - state: sent at 30Hz but omits config field (client uses cached config)
-// This reduces per-sync payload from ~4KB to ~2KB.
+// Only sockets that opt in can receive compact ticks. Join, rejoin, match
+// start (including any difficulty override), periodic refreshes and game over
+// always carry full state. Legacy clients continue to receive ServerMessage.
+export interface CompactSync {
+  type: 'sync'
+  compact: true
+  state: Omit<GameState, 'config' | 'difficulty'>
+}
 
 // ─── Error Codes ──────────────────────────────────────────────────────────────
 

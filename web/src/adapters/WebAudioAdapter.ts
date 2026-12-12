@@ -53,6 +53,7 @@ const OSC_LAYER_VOLUME = 0.25
 const SAMPLE_VOLUME = 0.7
 // Background music sample volume.
 const MUSIC_SAMPLE_VOLUME = 0.3
+const MUSIC_BUS_GAIN = 0.5
 
 /**
  * Randomized variation: frequently repeated sounds get a small random pitch
@@ -87,6 +88,7 @@ export class WebAudioAdapter implements AudioAdapter {
   private muted = false
   private musicMuted = false
   private masterGain: GainNode | null = null
+  private effectsGain: GainNode | null = null
   private dryGain: GainNode | null = null
   private wetGain: GainNode | null = null
   private convolver: ConvolverNode | null = null
@@ -123,6 +125,8 @@ export class WebAudioAdapter implements AudioAdapter {
     if (!this.ctx) return
     this.masterGain = this.ctx.createGain()
     this.masterGain.gain.value = 0.3
+    this.effectsGain = this.ctx.createGain()
+    this.effectsGain.connect(this.masterGain)
 
     // If the runtime (or test mock) doesn't expose createConvolver, degrade
     // to a direct master→destination graph without reverb.
@@ -267,6 +271,7 @@ export class WebAudioAdapter implements AudioAdapter {
       }),
     ).then(() => {
       this.samplesLoaded = true
+      this.startSampleLoop()
     })
 
     return this.samplesLoadingPromise
@@ -278,34 +283,37 @@ export class WebAudioAdapter implements AudioAdapter {
   }
 
   startMusic(wave: number = 1): void {
-    if (!this.ctx || !this.masterGain || this.musicInterval) return
-
+    if (!this.ctx || !this.masterGain) return
     this.musicWave = Math.max(1, wave)
+    if (this.musicInterval !== null) return
     this.beatIndex = 0
     this.nextBeatTime = this.ctx.currentTime
 
     this.musicGain = this.ctx.createGain()
     // Honour an existing music-muted state so toggling mute *before* music
     // starts still produces a silent track.
-    this.musicGain.gain.value = this.musicMuted ? 0 : 0.5
+    this.musicGain.gain.value = this.musicMuted ? 0 : MUSIC_BUS_GAIN
     this.musicGain.connect(this.masterGain)
 
-    // Start background music sample (layered under synth) if available.
+    this.startSampleLoop()
+    this.musicInterval = setInterval(() => this.schedulerTick(), 25)
+  }
+
+  private startSampleLoop(): void {
+    if (!this.ctx || !this.musicGain || this.musicSampleSource) return
     const musicBuffer = this.samples.get(MUSIC_FILE)
     if (musicBuffer) {
       const src = this.ctx.createBufferSource()
       src.buffer = musicBuffer
       src.loop = true
       const g = this.ctx.createGain()
-      g.gain.value = MUSIC_SAMPLE_VOLUME
+      g.gain.value = MUSIC_SAMPLE_VOLUME / MUSIC_BUS_GAIN // preserve the mix through the music bus
       src.connect(g)
-      g.connect(this.masterGain)
+      g.connect(this.musicGain)
       src.start()
       this.musicSampleSource = src
       this.musicSampleGain = g
     }
-
-    this.musicInterval = setInterval(() => this.schedulerTick(), 25)
   }
 
   stopMusic(): void {
@@ -439,8 +447,7 @@ export class WebAudioAdapter implements AudioAdapter {
 
   setMuted(muted: boolean): void {
     this.muted = muted
-    if (!this.ctx || !this.masterGain) return
-    this.masterGain.gain.value = muted ? 0 : 0.3
+    if (this.effectsGain) this.effectsGain.gain.value = muted ? 0 : 1
   }
 
   isMuted(): boolean {
@@ -455,7 +462,7 @@ export class WebAudioAdapter implements AudioAdapter {
   setMusicMuted(muted: boolean): void {
     this.musicMuted = muted
     if (this.musicGain) {
-      this.musicGain.gain.value = muted ? 0 : 0.5
+      this.musicGain.gain.value = muted ? 0 : MUSIC_BUS_GAIN
     }
   }
 
@@ -479,14 +486,14 @@ export class WebAudioAdapter implements AudioAdapter {
 
   /** Route a node through the optional panner, then into the reverb bus. */
   private connectWithPan(node: AudioNode, panX: number): void {
-    if (!this.ctx || !this.masterGain) return
+    if (!this.ctx || !this.effectsGain) return
     if (panX !== 0 && typeof this.ctx.createStereoPanner === 'function') {
       const panner = this.ctx.createStereoPanner()
       panner.pan.value = panX
       node.connect(panner)
-      panner.connect(this.masterGain)
+      panner.connect(this.effectsGain)
     } else {
-      node.connect(this.masterGain)
+      node.connect(this.effectsGain)
     }
   }
 

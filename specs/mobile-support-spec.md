@@ -1,6 +1,39 @@
 # Vaders Mobile Support Spec
 
-Status: proposed  
+Status: implemented in the web client with the adjustments below. The original proposal follows for context.
+
+## Implementation notes
+
+- Touch-first browsers use a landscape layout from 600 × 260 CSS pixels. The proposed 720 × 432 minimum would exclude common phones. Controls sit beside the 5:3 board, with both directions on the left and Fire on the right.
+- Touch menus, room links, code entry, matchmaking, the lobby and results work in either orientation. Solo launches (including `/solo`), replays and Ready wait for a playable window. A pending lobby action can be cancelled without leaving the room. If another player joins before a pending Start Solo, the client drops that request.
+- The arrows form one steering surface. Press either half to move. Cross the centre by more than 3 CSS pixels to reverse with the same finger. A short tap holds its input for a minimum of one configured tick so the server can sample it. Leaving the surface, cancellation, menu, loss of focus or rotation to portrait clears movement immediately. Fire remains independent.
+- While a live match is hidden, the player can still use Menu. The connection stays open and the game clock continues. Orientation follows the browser dimensions, so a phone locked in portrait can stay on the prompt.
+- The existing room protocol, session token and 80-second active-seat reservation handle reconnects. The same server cooldown sets the repeat interval for held Fire.
+- Playwright covers touch flows and reconnection in `web/e2e/mobile.spec.ts` and `web/e2e/reconnection.spec.ts`. Multi-touch injection uses Chromium. Physical phone testing remains outstanding.
+
+## Portrait gameplay investigation
+
+Landscape remains the gameplay default. A local Chromium experiment put the same 5:3 canvas above the controls and used 8 CSS pixels of padding on each side. The table shows rounded CSS pixels from the rendered page. A standard shot occupies 8 of the canvas's 960 source pixels across.
+
+| Window | Board | Each arrow | Fire diameter | Shot width |
+| --- | --- | --- | --- | --- |
+| 844 × 390 landscape | 563 × 338 | 63 × 86 | 94 | 4.7 |
+| 320 × 568 | 304 × 182 | 72 × 74 | 84 | 2.5 |
+| 360 × 640 | 344 × 206 | 82 × 76 | 94 | 2.9 |
+| 375 × 667 | 359 × 215 | 85 × 79 | 98 | 3.0 |
+| 390 × 844 | 374 × 224 | 89 × 82 | 101 | 3.1 |
+| 390 × 664 | 374 × 224 | 89 × 82 | 101 | 3.1 |
+| 430 × 932 | 414 × 248 | 99 × 90 | 112 | 3.5 |
+| 768 × 1024 | 752 × 451 | 105 × 100 | 115 | 6.3 |
+
+The prototype supported a two-thumb reversal while firing and a four-player match. On the 390-pixel phone the board lost about a third of its width compared with landscape. The smallest supported landscape layout (600 × 260 without extra insets) shows a 364 × 218 board. With the same 8-pixel margins, a portrait screen needs 380 pixels of usable width to match it. This is a comparison point, not a proven usability threshold.
+
+For a phone trial, keep the field and server rules intact. Use the extra height for score, wave and lives above the board, with a separate row for player colours and a local player marker below. The prototype used 22 px text for scores and 21 px for player markers. In the scaled canvas at 390 px wide, the corresponding font sizes are only about 14 and 10 px. Keep landscape available on all phones. On smaller screens compare narrower margins against the cost of smaller shots and ships.
+
+On physical phones, compare matched waves in both orientations with the same players. Check how often players lose track of incoming shots or their own ship in four-player play, how often they miss a reversal, and whether they can steer and fire comfortably for several minutes. Check real browser bars and safe areas. Only the menus and landscape controls are enabled in the product.
+
+## Original proposal
+
 Scope: web frontend + shared client-core input/audio + protocol-compatible mobile controls  
 Non-goal: a separate simplified mobile game
 

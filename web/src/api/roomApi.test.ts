@@ -64,13 +64,13 @@ describe('createRoom', () => {
 
 describe('matchmake', () => {
   it('calls GET /matchmake and returns roomCode + wsUrl', async () => {
-    mockFetchResponse({ roomCode: 'MATCH42' })
+    mockFetchResponse({ roomCode: 'MAT042' })
 
     const result = await matchmake()
 
-    expect(result.roomCode).toBe('MATCH42')
-    expect(result.wsUrl).toContain('MATCH42')
-    expect(result.wsUrl).toMatch(/\/room\/MATCH42\/ws$/)
+    expect(result.roomCode).toBe('MAT042')
+    expect(result.wsUrl).toContain('MAT042')
+    expect(result.wsUrl).toMatch(/\/room\/MAT042\/ws$/)
 
     const fetchCall = vi.mocked(fetch).mock.calls[0]
     expect(fetchCall[0]).toContain('/matchmake')

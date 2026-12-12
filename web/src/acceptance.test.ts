@@ -395,13 +395,14 @@ describe('Effects: dissolve particles on entity death', () => {
 // ACCEPTANCE: confetti on victory — parity with TUI
 
 describe('Effects: confetti on victory', () => {
-  it('victory state (game_over + lives > 0) produces confetti commands', () => {
+  it('explicit victory produces confetti commands', () => {
     const player = makePlayer({ lives: 2, alive: true })
     const state = stateWith(
       [],
       { 'player-1': player },
       {
         status: 'game_over',
+        result: 'victory',
         lives: 2,
         tick: 50,
       },
@@ -417,14 +418,15 @@ describe('Effects: confetti on victory', () => {
     expect(confettiCommands.length).toBeGreaterThan(0)
   })
 
-  it('defeat state (game_over + lives === 0) does NOT produce confetti', () => {
+  it('defeat with lives remaining does not produce confetti', () => {
     const player = makePlayer({ lives: 0, alive: false })
     const state = stateWith(
       [],
       { 'player-1': player },
       {
         status: 'game_over',
-        lives: 0,
+        result: 'defeat',
+        lives: 3,
         tick: 50,
       },
     )
@@ -446,6 +448,7 @@ describe('Effects: confetti on victory', () => {
       { 'player-1': player },
       {
         status: 'game_over',
+        result: 'victory',
         lives: 3,
         tick: 100, // later tick for more confetti variety
       },

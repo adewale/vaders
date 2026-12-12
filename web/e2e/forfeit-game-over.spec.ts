@@ -12,7 +12,7 @@ test('forfeit (X key) triggers game over screen', async ({ page }) => {
   await page.keyboard.press('x')
 
   // Game over screen should appear
-  await expect(page.locator('text=/game over|victory/i')).toBeVisible({ timeout: 10000 })
+  await expect(page.getByTestId('game-over-headline')).toHaveText('GAME OVER')
   await expect(page.locator('[data-testid="replay-button"]')).toBeVisible()
   await expect(page.locator('[data-testid="quit-button"]')).toBeVisible()
 })

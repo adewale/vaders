@@ -1,3 +1,5 @@
+import { readRoomCode } from '../../../client-core/src/connection/roomResponse'
+
 // When VITE_SERVER_URL is unset, default to same-origin — the Worker serves
 // both the static assets and the API, so the frontend just uses its own origin.
 const SERVER_URL =
@@ -10,17 +12,13 @@ export interface RoomInfo {
 
 export async function createRoom(): Promise<RoomInfo> {
   const res = await fetch(`${SERVER_URL}/room`, { method: 'POST' })
-  if (!res.ok) throw new Error(`Failed to create room: ${res.status}`)
-  const data = await res.json()
-  const roomCode = data.roomCode
+  const roomCode = await readRoomCode(res, 'create room')
   return { roomCode, wsUrl: buildWsUrl(roomCode) }
 }
 
 export async function matchmake(): Promise<RoomInfo> {
   const res = await fetch(`${SERVER_URL}/matchmake`)
-  if (!res.ok) throw new Error(`Failed to matchmake: ${res.status}`)
-  const data = await res.json()
-  const roomCode = data.roomCode
+  const roomCode = await readRoomCode(res, 'matchmake')
   return { roomCode, wsUrl: buildWsUrl(roomCode) }
 }
 

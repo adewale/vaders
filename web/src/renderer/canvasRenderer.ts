@@ -83,6 +83,8 @@ export type DrawCommand =
       x: number
       y: number
       text: string
+      centered?: boolean
+      maxWidth?: number
       color: string
       font?: string
       shadowBlur?: number
@@ -1882,7 +1884,7 @@ export function buildDrawCommands(
   }
 
   // Confetti: trigger once when entering victory state
-  const isVictory = state.status === 'game_over' && state.lives > 0
+  const isVictory = state.status === 'game_over' && state.result === 'victory'
   if (isVictory && !confettiStarted) {
     confettiStarted = true
     confettiSystem.start()
@@ -1912,12 +1914,17 @@ export function buildDrawCommands(
   // CSS scale is applied OUTSIDE the canvas via transform — it doesn't affect
   // drawing coordinates. Font sizes can grow at smaller scales to stay readable.
   const effectiveScale = scale ?? 1
-  const hudFontSize = Math.max(28, Math.round(28 / effectiveScale))
-  const heartFontSize = Math.max(28, Math.round(28 / effectiveScale))
+  // Cap inverse scaling so the three HUD columns fit even on a phone.
+  const hudFontSize = Math.min(36, Math.max(28, Math.round(28 / effectiveScale)))
+  const heartFontSize = hudFontSize
   const hudFont = canvasFont(hudFontSize, FONT_HUD)
   const heartFont = canvasFontBold(heartFontSize, FONT_HUD)
   const canvasW = STANDARD_WIDTH * CELL_W // 960
-  const hudY = 24
+  const hudY = hudFontSize
+  const playerEntries = Object.values(state.players)
+  // Keep badges in the same row as the wave counter. The first formation
+  // starts immediately below the HUD, even at phone scale.
+  const waveX = playerEntries.length > 1 ? 288 : canvasW / 2 - 50
 
   // Score text: briefly bigger & with stronger glow while scoreBumpTicks > 0.
   const scoreIsBumping = scoreBumpTicks > 0
@@ -1929,6 +1936,7 @@ export function buildDrawCommands(
     x: 12,
     y: hudY,
     text: `SCORE: ${state.score}`,
+    maxWidth: waveX - 32,
     color: COLORS.ui.score,
     font: scoreFont,
     shadowBlur: scoreGlow,
@@ -1942,7 +1950,8 @@ export function buildDrawCommands(
     // Big outer flare — a larger, transparent-looking glow behind the wave text.
     commands.push({
       type: 'text',
-      x: canvasW / 2 - 50,
+      x: waveX,
+      maxWidth: 150,
       y: hudY,
       text: `WAVE ${state.wave}`,
       color: COLORS.ui.wave,
@@ -1953,7 +1962,8 @@ export function buildDrawCommands(
   }
   commands.push({
     type: 'text',
-    x: canvasW / 2 - 50,
+    x: waveX,
+    maxWidth: 150,
     y: hudY,
     text: `WAVE ${state.wave}`,
     color: COLORS.ui.wave,
@@ -1977,7 +1987,7 @@ export function buildDrawCommands(
   commands.push({
     type: 'text-row',
     x: canvasW - 12,
-    y: hudY,
+    y: 6,
     align: 'right',
     baseline: 'top',
     segments: [
@@ -1988,14 +1998,13 @@ export function buildDrawCommands(
   })
 
   // 9b. HUD player legend (multi-player only) — slot badges [1][2][3][4]
-  // rendered just below the wave number on the centre column. Bright when
+  // rendered alongside the wave number. Bright when
   // alive, dim when dead/offline. Solo: no legend.
   //
   // Bug #4: when a local player identity is known AND that player is in the
   // legend, emit a small underline rect below THAT badge (slot-coloured) so
   // coop players can match their on-screen avatar to their HUD badge.
   // Non-local badges are unchanged — the marker is an additive decoration.
-  const playerEntries = Object.values(state.players)
   if (playerEntries.length >= 2) {
     const badgeFontSize = Math.max(14, Math.round(hudFontSize * 0.7))
     const badgeFont = canvasFontBold(badgeFontSize, FONT_HUD)
@@ -2003,8 +2012,8 @@ export function buildDrawCommands(
     const sorted = [...playerEntries].sort((a, b) => a.slot - b.slot)
     const spacing = Math.round(badgeFontSize * 1.8) // approx px per badge
     const totalW = spacing * sorted.length
-    const startX = canvasW / 2 - totalW / 2
-    const legendY = hudY + hudFontSize + 6
+    const startX = 544 - totalW / 2
+    const legendY = hudY
     for (let i = 0; i < sorted.length; i++) {
       const p = sorted[i]
       const isAlive = p.alive && p.lives > 0
@@ -2029,7 +2038,7 @@ export function buildDrawCommands(
         // so it reads as a line, not a full bar.
         const markerW = Math.round(spacing * 0.6)
         const markerX = startX + i * spacing + Math.round((spacing - markerW) / 2) - 6
-        const markerY = legendY + badgeFontSize + 2
+        const markerY = legendY + 4
         commands.push({
           type: 'rect',
           x: markerX,
@@ -2055,10 +2064,11 @@ export function buildDrawCommands(
   if (fightFlashTicks > 0) {
     const ratio = fightFlashTicks / FLASH_DURATION_TICKS
     const alpha = Math.max(0, Math.min(1, ratio))
-    const flashFontSize = Math.max(40, Math.round(48 / (scale ?? 1)))
+    const flashFontSize = Math.min(72, Math.max(40, Math.round(48 / (scale ?? 1))))
     commands.push({
       type: 'text',
-      x: canvasW / 2 - 80,
+      x: canvasW / 2,
+      centered: true,
       y: (STANDARD_HEIGHT * CELL_H) / 2,
       text: 'FIGHT!',
       color: rgbaFromHex('#ffff00', alpha),
@@ -2070,10 +2080,11 @@ export function buildDrawCommands(
   if (clearedFlashTicks > 0) {
     const ratio = clearedFlashTicks / FLASH_DURATION_TICKS
     const alpha = Math.max(0, Math.min(1, ratio))
-    const flashFontSize = Math.max(36, Math.round(44 / (scale ?? 1)))
+    const flashFontSize = Math.min(64, Math.max(36, Math.round(44 / (scale ?? 1))))
     commands.push({
       type: 'text',
-      x: canvasW / 2 - 140,
+      x: canvasW / 2,
+      centered: true,
       y: (STANDARD_HEIGHT * CELL_H) / 2,
       text: 'WAVE CLEARED!',
       color: rgbaFromHex('#00ff88', alpha),
@@ -2176,7 +2187,19 @@ export function executeDrawCommands(ctx: CanvasRenderingContext2D, commands: Dra
             // ignore in environments that don't expose shadow properties
           }
         }
-        ctx.fillText(cmd.text, cmd.x, cmd.y)
+        if (cmd.centered) {
+          // The pixel font and monospace fallback have very different widths.
+          // Centre on the actual glyphs and keep banners inside the board.
+          const align = ctx.textAlign
+          const baseline = ctx.textBaseline
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(cmd.text, cmd.x, cmd.y, (STANDARD_WIDTH - 8) * CELL_W)
+          ctx.textAlign = align
+          ctx.textBaseline = baseline
+        } else {
+          ctx.fillText(cmd.text, cmd.x, cmd.y, cmd.maxWidth)
+        }
         if (hasGlow) {
           try {
             ctx.shadowBlur = prevBlur
@@ -2396,7 +2419,7 @@ function cycleGradient(
  */
 function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick: number, scale?: number): void {
   const effectiveScale = scale ?? 1
-  const fontSize = Math.max(32, Math.round(48 / effectiveScale))
+  const fontSize = Math.min(72, Math.max(32, Math.round(48 / effectiveScale)))
 
   // Pulse period ~30 ticks (1s at 30Hz). Alpha ramps 0.55→1.0.
   const pulse = 0.5 + 0.5 * Math.sin((tick * Math.PI) / 15)
@@ -2428,7 +2451,8 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
   // Primary announcement text. shadowBlur varies with pulse for glow effect.
   commands.push({
     type: 'text',
-    x: cx - 60,
+    x: cx,
+    centered: true,
     y: cy,
     text: `WAVE ${waveNumber}`,
     color: '#00ffff',

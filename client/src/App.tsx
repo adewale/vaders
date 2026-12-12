@@ -18,6 +18,7 @@ import { useGameAudio, playShootSound, playMenuNavigateSound, playMenuSelectSoun
 import { AudioManager, MusicManager } from './audio'
 import { resolveServerUrl } from './serverUrl'
 import { createShotGate, shotGateTimingFromConfig, canLocalPlayerShoot } from '../../client-core/src/input/shotGate'
+import { readRoomCode } from '../../client-core/src/connection/roomResponse'
 import { DEFAULT_CONFIG } from '../../shared/types'
 
 const VERSION = '1.0.0'
@@ -61,89 +62,40 @@ export function App({
     error: null,
   })
 
-  // Connect if we have initial room code, matchmake flag, or solo flag
+  const enterRoom = useCallback((code: string, autoStartSolo = false) => {
+    setAppState((s) => ({ ...s, screen: 'game', roomUrl: getRoomWsUrl(code), autoStartSolo, error: null }))
+  }, [])
+
+  const requestRoom = useCallback(
+    async (mode: 'solo' | 'create' | 'matchmake') => {
+      setAppState((s) => ({ ...s, screen: 'connecting', error: null }))
+      try {
+        const match = mode === 'matchmake'
+        const response = match
+          ? await fetch(`${SERVER_URL}/matchmake`)
+          : await fetch(`${SERVER_URL}/room`, { method: 'POST' })
+        const code = await readRoomCode(response, match ? 'matchmake' : 'create room')
+        enterRoom(code, mode === 'solo')
+      } catch (err) {
+        const error = err instanceof Error ? err.message : 'Failed to contact the room server'
+        setAppState((s) => ({ ...s, screen: 'launch', roomUrl: null, autoStartSolo: false, error }))
+      }
+    },
+    [enterRoom],
+  )
+
   useEffect(() => {
-    if (initialRoomCode) {
-      setAppState((s) => ({ ...s, screen: 'game', roomUrl: getRoomWsUrl(initialRoomCode) }))
-    } else if (initialMatchmake) {
-      fetch(`${SERVER_URL}/matchmake`)
-        .then((res) => res.json())
-        .then(({ roomCode }: { roomCode: string }) => {
-          setAppState((s) => ({ ...s, screen: 'game', roomUrl: getRoomWsUrl(roomCode) }))
-        })
-        .catch(() => {
-          setAppState((s) => ({ ...s, screen: 'launch', error: 'Failed to matchmake' }))
-        })
-    } else if (initialSolo) {
-      // Auto-create room for solo play
-      fetch(`${SERVER_URL}/room`, { method: 'POST' })
-        .then((res) => res.json())
-        .then(({ roomCode }: { roomCode: string }) => {
-          setAppState((s) => ({ ...s, screen: 'game', roomUrl: getRoomWsUrl(roomCode), autoStartSolo: true }))
-        })
-        .catch(() => {
-          setAppState((s) => ({ ...s, screen: 'launch', error: 'Failed to create room' }))
-        })
-    }
-  }, [initialRoomCode, initialMatchmake, initialSolo])
+    if (initialRoomCode) enterRoom(initialRoomCode)
+    else if (initialMatchmake) void requestRoom('matchmake')
+    else if (initialSolo) void requestRoom('solo')
+  }, [initialRoomCode, initialMatchmake, initialSolo, enterRoom, requestRoom])
 
-  // Handle launch screen actions
-  const handleStartSolo = useCallback(() => {
-    setAppState((s) => ({ ...s, screen: 'connecting' }))
-    fetch(`${SERVER_URL}/room`, { method: 'POST' })
-      .then((res) => res.json())
-      .then(({ roomCode }: { roomCode: string }) => {
-        setAppState((s) => ({ ...s, screen: 'game', roomUrl: getRoomWsUrl(roomCode), autoStartSolo: true }))
-      })
-      .catch(() => {
-        setAppState((s) => ({ ...s, screen: 'launch', error: 'Failed to create room' }))
-      })
-  }, [])
-
-  const handleCreateRoom = useCallback(() => {
-    setAppState((s) => ({ ...s, screen: 'connecting' }))
-    fetch(`${SERVER_URL}/room`, { method: 'POST' })
-      .then((res) => res.json())
-      .then(({ roomCode }: { roomCode: string }) => {
-        setAppState((s) => ({ ...s, screen: 'game', roomUrl: getRoomWsUrl(roomCode) }))
-      })
-      .catch(() => {
-        setAppState((s) => ({ ...s, screen: 'launch', error: 'Failed to create room' }))
-      })
-  }, [])
-
-  const handleJoinRoom = useCallback((code: string) => {
-    setAppState((s) => ({ ...s, screen: 'game', roomUrl: getRoomWsUrl(code) }))
-  }, [])
-
-  const handleMatchmake = useCallback(() => {
-    setAppState((s) => ({ ...s, screen: 'connecting' }))
-    fetch(`${SERVER_URL}/matchmake`)
-      .then((res) => res.json())
-      .then(({ roomCode }: { roomCode: string }) => {
-        setAppState((s) => ({ ...s, screen: 'game', roomUrl: getRoomWsUrl(roomCode) }))
-      })
-      .catch(() => {
-        setAppState((s) => ({ ...s, screen: 'launch', error: 'Failed to matchmake' }))
-      })
-  }, [])
-
-  // Handle main menu - go back to launch screen (must be before conditional returns)
+  const handleStartSolo = useCallback(() => requestRoom('solo'), [requestRoom])
+  const handleCreateRoom = useCallback(() => requestRoom('create'), [requestRoom])
+  const handleJoinRoom = useCallback((code: string) => enterRoom(code), [enterRoom])
+  const handleMatchmake = useCallback(() => requestRoom('matchmake'), [requestRoom])
   const handleMainMenu = useCallback(() => {
     setAppState((s) => ({ ...s, screen: 'launch', roomUrl: null, error: null, autoStartSolo: false }))
-  }, [])
-
-  // Handle play again - create new room and restart with same settings
-  const handlePlayAgain = useCallback(() => {
-    setAppState((s) => ({ ...s, screen: 'connecting' }))
-    fetch(`${SERVER_URL}/room`, { method: 'POST' })
-      .then((res) => res.json())
-      .then(({ roomCode }: { roomCode: string }) => {
-        setAppState((s) => ({ ...s, screen: 'game', roomUrl: getRoomWsUrl(roomCode), autoStartSolo: true }))
-      })
-      .catch(() => {
-        setAppState((s) => ({ ...s, screen: 'launch', error: 'Failed to create room' }))
-      })
   }, [])
 
   const { terminalWidth, terminalHeight, gameWidth, gameHeight, isTooSmall } = useTerminalSize()
@@ -182,6 +134,7 @@ export function App({
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}
         onMatchmake={handleMatchmake}
+        error={appState.error}
         version={VERSION}
         serverUrl={SERVER_URL}
         logPath={LOG_PATH}
@@ -203,7 +156,7 @@ export function App({
       roomUrl={appState.roomUrl}
       playerName={appState.playerName}
       autoStartSolo={appState.autoStartSolo ?? false}
-      onPlayAgain={handlePlayAgain}
+      onPlayAgain={handleStartSolo}
       onMainMenu={handleMainMenu}
     />
   )

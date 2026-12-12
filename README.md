@@ -22,7 +22,19 @@ Multiplayer Space Invaders clone (1–4 players) built with OpenTUI and Cloudfla
 
 👉 **<https://vaders.adewale-883.workers.dev>**
 
-Desktop only (viewports ≥600px). Create a room, share the link, play together.
+Create a room and share the link. Desktop, phone and terminal players can play together.
+
+### On a phone or tablet
+
+Open the site or a room link in either orientation. You can enter a name, join
+by code, create a room or use matchmaking in portrait. **Ready**, **Solo Game**
+and **Play Again** wait for a landscape window of at least 600 × 260 CSS pixels.
+
+Tap or hold an arrow to move. Slide your thumb across the arrows to reverse
+without lifting. Tap **Fire** for a shot or hold it to repeat while steering.
+Rotating to portrait releases the controls and keeps your seat. The match keeps
+running during rotation, in the menu and while the tab is in the background.
+**Menu** lets you adjust sound and music, leave your seat or forfeit for everyone.
 
 ### In your terminal
 
@@ -37,7 +49,10 @@ Requires [Bun](https://bun.sh) 1.4.2 or newer, a terminal at least 120×36, and 
 
 The web build targets **modern evergreen browsers**: the latest two major releases of Chrome, Firefox, Safari, and Edge. It uses ES2022, HTML5 Canvas, Web Audio API, WebSockets, and `crypto.randomUUID`. Older browsers are not supported.
 
-**Vaders is a keyboard-only game.** Mobile and touch input are explicitly out of scope — see `web/src/components/MobileGate.tsx` for the detection and message.
+Touch controls use Pointer Events and require a coarse primary pointer with no hover.
+Desktop and mouse-first hybrid devices retain keyboard controls. The mobile
+browser checks cover emulated touch in Chromium, WebKit and Firefox. Physical
+iOS and Android devices still need hands-on verification.
 
 ### Cross-frontend coop
 
@@ -78,6 +93,32 @@ worker/        Cloudflare Worker + Durable Object authoritative 30 Hz game serve
 `client-core/` may not import `@opentui/*`, `bun:*`, or `node:*` — a CI grep check enforces the rule. Each frontend plugs in platform adapters (`InputAdapter`, `AudioAdapter`, `FrameScheduler`, `VisualConfig`).
 
 ## Development
+
+### Verification
+
+Run `bun install --frozen-lockfile` and `bun run check:all` from the repository root.
+This generates build metadata, lints, type-checks every workspace with a TypeScript
+project, runs all unit suites and the difficulty report checks, then builds both clients.
+For browser tests, run `cd web`, `npx playwright install chromium`, then
+`CI=1 npx playwright test --project=chromium` with ports 5173 and 8787 free.
+CI mode skips the platform-specific visual snapshots.
+
+### Multiplayer behavior
+
+The default `ship-v2` uses 11 columns. The simulator accepts the original
+`ship-v1` by name for comparison. Live overrides must leave space for a move in
+both directions. Room and simulator use the final roster to distribute ships.
+
+An unexpected disconnect reserves an active seat for up to 80 seconds. A clean
+exit releases it. Room checkpoints every 15 ticks bound normal mid-wave rollback
+to 14 ticks (under half a second). Match transitions and disconnects also save
+state. If the last player and alien die together, the team keeps its points and
+loses on the current wave.
+
+Both clients request compact ticks. The server sends full settings on join,
+rejoin, match start, every 300 ticks and at game over. Older clients always
+receive full state. The four-player regression test checks a 1.5 MB budget for
+30 opening ticks across four compact clients, before transport compression.
 
 ### Running locally
 

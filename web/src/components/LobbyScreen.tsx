@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
+import { useDevice } from './DeviceGate'
 import QRCode from 'qrcode'
 import type { GameState, Player, PlayerSlot } from '../../../shared/types'
 import { COLORS } from '../../../client-core/src/sprites/colors'
@@ -12,6 +13,8 @@ interface LobbyScreenProps {
   onReady: () => void
   onUnready: () => void
   onStartSolo: () => void
+  onLeave?: () => void
+  audioControls?: React.ReactNode
 }
 
 /**
@@ -20,7 +23,7 @@ interface LobbyScreenProps {
  * solo = 1 seat, coop = 4 seats. See shared/types.ts GameState.config.
  */
 function deriveMaxPlayers(state: GameState): number {
-  const fromConfig = (state as any)?.config?.maxPlayers
+  const fromConfig = state.config?.maxPlayers
   if (typeof fromConfig === 'number' && fromConfig > 0) return fromConfig
   return state.mode === 'solo' ? 1 : 4
 }
@@ -35,7 +38,16 @@ function seatSlots(maxPlayers: number): PlayerSlot[] {
   return Array.from({ length: clamped }, (_, i) => (i + 1) as PlayerSlot)
 }
 
-export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }: LobbyScreenProps) {
+export function LobbyScreen({
+  state,
+  playerId,
+  onReady,
+  onUnready,
+  onStartSolo,
+  onLeave,
+  audioControls,
+}: LobbyScreenProps) {
+  const { touch } = useDevice()
   const players = Object.values(state.players) as Player[]
   const isReady = playerId ? state.readyPlayerIds.includes(playerId) : false
 
@@ -47,7 +59,7 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
   for (const p of players) {
     // Player.slot is the canonical position. Fall back to color-derived slot
     // if slot is missing (older test fixtures).
-    const slot = ((p as any).slot ?? slotFromColor((p as any).color)) as PlayerSlot | undefined
+    const slot = p.slot ?? slotFromColor(p.color)
     if (slot && !bySlot.has(slot)) bySlot.set(slot, p)
   }
 
@@ -63,7 +75,7 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
   const playerCount = occupied.length
   const isAlone = playerCount === 1
 
-  const [copied, setCopied] = useState(false)
+  const [copyStatus, setCopyStatus] = useState<'Copied!' | 'Share code' | null>(null)
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
   useEffect(() => {
@@ -74,15 +86,20 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
     QRCode.toCanvas(canvas, url, { width: 96, margin: 1 }, () => {
       // Ignore errors — QR is decorative; jsdom may not support canvas.
     })
-  }, [state.roomCode])
+  }, [state.roomCode, touch])
+
+  useEffect(() => {
+    if (!copyStatus) return
+    const timer = setTimeout(() => setCopyStatus(null), 2000)
+    return () => clearTimeout(timer)
+  }, [copyStatus])
 
   const handleCopyLink = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(window.location.href)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      setCopyStatus('Copied!')
     } catch {
-      // Clipboard may be unavailable; fail silently.
+      setCopyStatus('Share code')
     }
   }, [])
 
@@ -102,19 +119,24 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
   return (
     <MenuBackground>
       <div
-        className="vaders-screen"
+        className="vaders-screen lobby-screen"
         style={{
           width: '100%',
           height: '100%',
-          padding: 40,
+          padding: touch ? undefined : 40,
           fontFamily: 'var(--font-body)',
           fontSize: 18,
           boxSizing: 'border-box',
         }}
       >
-        <h2 style={{ color: COLORS.ui.title, textAlign: 'center', fontSize: 28 }}>LOBBY</h2>
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 8 }}>
-          <p style={{ color: COLORS.ui.wave, fontSize: 24, margin: 0 }}>Room: {state.roomCode}</p>
+        {!touch && <h2 style={{ color: COLORS.ui.title, textAlign: 'center', fontSize: 28 }}>LOBBY</h2>}
+        <div
+          className="room-share"
+          style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 8 }}
+        >
+          <p style={{ color: COLORS.ui.wave, fontSize: touch ? 20 : 24, margin: 0 }}>
+            {touch ? state.roomCode : `Room: ${state.roomCode}`}
+          </p>
           <button
             type="button"
             onClick={handleCopyLink}
@@ -130,24 +152,26 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
               margin: 0,
             }}
           >
-            {copied ? 'Copied!' : 'Copy Link'}
+            {copyStatus ?? 'Copy Link'}
           </button>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
-          <canvas
-            ref={qrCanvasRef}
-            data-testid="room-qr"
-            width={96}
-            height={96}
-            style={{ background: '#fff', borderRadius: 4, imageRendering: 'pixelated' }}
-          />
-        </div>
-
+        {!touch && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+            <canvas
+              ref={qrCanvasRef}
+              data-testid="room-qr"
+              width={96}
+              height={96}
+              style={{ background: '#fff', borderRadius: 4, imageRendering: 'pixelated' }}
+            />
+          </div>
+        )}
         <div
+          className="lobby-seats"
           style={{
-            marginTop: 24,
+            marginTop: touch ? 0 : 24,
             border: `1px solid ${COLORS.ui.border}`,
-            padding: 16,
+            padding: touch ? 10 : 16,
             background: 'rgba(0, 0, 0, 0.45)',
             borderRadius: 4,
           }}
@@ -175,7 +199,7 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
               >
                 <PlayerShipIcon slot={slot} />
                 <span style={{ color: slotColor, fontWeight: 700 }}>[{slot}]</span>
-                <span style={{ color: slotColor }}>
+                <span className="player-label" style={{ color: slotColor }}>
                   {p.name}
                   {isYou ? ' (you)' : ''}
                 </span>
@@ -218,7 +242,7 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
           </p>
         )}
 
-        <div style={{ textAlign: 'center', marginTop: 24 }}>
+        <div className="lobby-actions" style={{ textAlign: 'center', marginTop: touch ? 0 : 24 }}>
           <p data-testid="lobby-ready-ticker" style={{ color: tickerColor, margin: '0 0 12px 0', fontSize: 16 }}>
             {tickerText}
           </p>
@@ -237,7 +261,7 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
             }}
           >
             {isReady ? 'Unready' : 'Ready'}
-            {isAlone && !isReady && (
+            {isAlone && !isReady && !touch && (
               <span style={{ fontSize: 13, color: COLORS.ui.label, marginLeft: 8 }}>(wait for others)</span>
             )}
           </button>
@@ -254,8 +278,8 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
               style={{
                 padding: '8px 24px',
                 cursor: 'pointer',
-                fontSize: 14,
-                marginLeft: 16,
+                fontSize: touch ? 18 : 14,
+                marginLeft: touch ? 0 : 16,
                 width: 'auto',
                 display: 'inline-block',
                 color: COLORS.ui.selectedText,
@@ -265,6 +289,12 @@ export function LobbyScreen({ state, playerId, onReady, onUnready, onStartSolo }
               Start Solo
             </button>
           )}
+          {touch && (
+            <button type="button" onClick={onLeave}>
+              Leave
+            </button>
+          )}
+          {audioControls}
         </div>
 
         <HintsBar

@@ -6,11 +6,12 @@ import type {
   GameState,
   GameConfig,
   ClientMessage,
+  CompactSync,
   ServerMessage,
   ServerEvent,
   InputState,
 } from '../../../shared/types'
-import { applyPlayerInput } from '../../../shared/types'
+import { applyPlayerInput, RECONNECT_CLOSE_CODE } from '../../../shared/types'
 import { type Liveness, createLiveness, markAlive, isConnectionStale, PING_INTERVAL } from './liveness'
 
 // Application-level heartbeat. Browsers cannot send WebSocket protocol ping
@@ -126,8 +127,8 @@ export function useGameConnection(roomUrl: string, playerName: string) {
           ws.send(
             JSON.stringify(
               rejoinToken
-                ? ({ type: 'rejoin', token: rejoinToken } satisfies ClientMessage)
-                : ({ type: 'join', name: playerName } satisfies ClientMessage),
+                ? ({ type: 'rejoin', token: rejoinToken, compactSync: true } satisfies ClientMessage)
+                : ({ type: 'join', name: playerName, compactSync: true } satisfies ClientMessage),
             ),
           )
 
@@ -137,16 +138,18 @@ export function useGameConnection(roomUrl: string, playerName: string) {
           }
           pingIntervalRef.current = setInterval(() => {
             if (isConnectionStale(livenessRef.current, Date.now())) {
-              ws.close()
+              ws.close(RECONNECT_CLOSE_CODE, 'Heartbeat timeout')
               return
             }
             ws.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage))
           }, PING_INTERVAL)
         }
 
+        // Scope cached settings to one socket, including on reconnect.
+        let settings: Pick<GameState, 'config' | 'difficulty'> | undefined
         ws.onmessage = (event) => {
           try {
-            const msg: ServerMessage = JSON.parse(event.data)
+            const msg: ServerMessage | CompactSync = JSON.parse(event.data)
 
             if (msg.type === 'pong') {
               markAlive(livenessRef.current, Date.now())
@@ -154,19 +157,28 @@ export function useGameConnection(roomUrl: string, playerName: string) {
             }
 
             if (msg.type === 'sync') {
-              // Track game status for reconnection decisions
-              gameStatusRef.current = msg.state.status
-              if (msg.rejoinToken) {
-                rejoinTokenRef.current = msg.rejoinToken
-                writeStoredRejoinToken(roomUrl, msg.rejoinToken)
+              let game: GameState
+              if ('compact' in msg) {
+                if (!settings) return // wait for the next full refresh
+                game = { ...msg.state, ...settings }
+              } else {
+                game = msg.state
+                settings = { config: game.config, difficulty: game.difficulty }
+                if (msg.rejoinToken) {
+                  rejoinTokenRef.current = msg.rejoinToken
+                  writeStoredRejoinToken(roomUrl, msg.rejoinToken)
+                }
               }
+              gameStatusRef.current = game.status
+              const playerId = 'playerId' in msg ? msg.playerId : undefined
               setState((s) => ({
                 ...s,
                 prevState: s.serverState,
-                serverState: msg.state,
+                serverState: game,
+                gameResult: game.status === 'game_over' ? (game.result ?? s.gameResult) : null,
                 lastSyncTime: Date.now(),
-                playerId: msg.playerId ?? s.playerId,
-                config: msg.config ?? s.config,
+                playerId: playerId ?? s.playerId,
+                config: game.config,
               }))
               return
             }
@@ -176,7 +188,7 @@ export function useGameConnection(roomUrl: string, playerName: string) {
                 clearStoredRejoinToken(roomUrl)
                 rejoinTokenRef.current = null
                 if (ws.readyState === WebSocket.OPEN) {
-                  ws.send(JSON.stringify({ type: 'join', name: playerName } satisfies ClientMessage))
+                  ws.send(JSON.stringify({ type: 'join', name: playerName, compactSync: true } satisfies ClientMessage))
                 }
                 return
               }

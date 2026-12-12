@@ -5,8 +5,7 @@
 // **Why this exists**: `shared/types.ts` declares `GameConfig` with a set
 // of tunable fields (tick rate, bullet speed, cooldowns, etc). These are
 // server-authoritative — the server applies them in the reducer — and
-// the client OPTIONALLY reads a subset for display (currently only
-// `maxPlayers` in the lobby screen).
+// the web client reads a subset for lobby capacity and touch timing.
 //
 // The drift pattern: add a new field to `GameConfig` to expose it to
 // the UI, forget to actually wire the UI reader. TypeScript doesn't
@@ -107,10 +106,6 @@ function walkProduction(root: string): string[] {
 // should be able to see WHY the field is legal to leave orphaned.
 
 const GAMECONFIG_SERVER_ONLY_FIELDS: Record<string, string> = {
-  // Reducer-internal: how fast the server advances its game loop. The
-  // client doesn't need to know — it just renders `sync` frames as they
-  // arrive, interpolated at 60Hz via requestAnimationFrame.
-  tickIntervalMs: 'server-only: server tick cadence; client uses rAF for render pacing',
   // All of the `base*` tuning parameters feed the server reducer and are
   // never directly displayed. If a future UI shows a settings panel (e.g.,
   // "Slow aliens"), lift them to UI consumers and remove the entries.
@@ -146,8 +141,9 @@ describe('GameConfig field-surface coverage', () => {
     expect(gameConfigFields.has('maxPlayers')).toBe(true)
     expect(gameConfigFields.has('tickIntervalMs')).toBe(true)
     expect(gameConfigFields.has('baseBulletSpeed')).toBe(true)
-    // At least the one real UI consumer: maxPlayers in LobbyScreen.
+    // Lobby capacity and minimum steering tap duration.
     expect(reads.has('maxPlayers')).toBe(true)
+    expect(reads.has('tickIntervalMs')).toBe(true)
   })
 
   it('every GameConfig field is read by the web OR classified as server-only', () => {

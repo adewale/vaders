@@ -68,6 +68,11 @@ describe('GameOverScreen - share score', () => {
     cleanup()
   })
 
+  it('shows defeat on a forfeit with lives remaining', () => {
+    render(<GameOverScreen state={makeState({ lives: 3, result: 'defeat' })} playerId="p1" onReplay={() => {}} onQuit={() => {}} />)
+    expect(screen.getByTestId('game-over-headline').textContent).toBe('GAME OVER')
+  })
+
   it('renders a Share Score button', () => {
     render(<GameOverScreen state={makeState()} playerId="p1" onReplay={() => {}} onQuit={() => {}} />)
     expect(screen.getByRole('button', { name: /share score/i })).toBeDefined()
@@ -569,7 +574,8 @@ describe('GameOverScreen - caption casing (#12)', () => {
     // must still render ALL CAPS as intentional emphasis.
     const state = makeState({
       mode: 'coop',
-      lives: 1, // victory
+      lives: 1,
+      result: 'victory',
       players: {
         p1: makePlayer({ id: 'p1', slot: 1, name: 'Alice', kills: 7 }),
         p2: makePlayer({ id: 'p2', slot: 2, name: 'Bob', kills: 3 }),

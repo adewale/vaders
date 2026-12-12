@@ -1,5 +1,6 @@
+import { useDevice } from './DeviceGate'
 import type React from 'react'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
 import { AlienParade } from './AlienParade'
@@ -23,6 +24,7 @@ interface LaunchScreenProps {
    * unrelated keys (M/N/?/Escape/etc.).
    */
   onMenuSound?: (kind: 'navigate' | 'select') => void
+  audioControls?: React.ReactNode
   error?: string | null
 }
 
@@ -104,8 +106,10 @@ export function LaunchScreen({
   onToggleMute,
   onToggleMusicMute,
   onMenuSound,
+  audioControls,
   error,
 }: LaunchScreenProps) {
+  const { touch } = useDevice()
   const [joinMode, setJoinMode] = useState(false)
   const [roomCode, setRoomCode] = useState('')
   const [playerName, setPlayerName] = useState<string>(() => loadPlayerName())
@@ -114,9 +118,22 @@ export function LaunchScreen({
 
   const enterJoinMode = useCallback(() => {
     setJoinMode(true)
-    // Focus the paste-friendly input next tick.
-    setTimeout(() => roomInputRef.current?.focus(), 0)
   }, [])
+
+  // Focus in the tap's own turn so mobile browsers can open the keyboard.
+  useLayoutEffect(() => {
+    if (joinMode) roomInputRef.current?.focus()
+  }, [joinMode])
+
+  useLayoutEffect(() => {
+    if (!touch) return
+    const showField = () => {
+      const input = document.activeElement
+      if (input instanceof HTMLInputElement) input.scrollIntoView({ block: 'center' })
+    }
+    window.addEventListener('resize', showField)
+    return () => window.removeEventListener('resize', showField)
+  }, [touch])
 
   const activateIndex = useCallback(
     (idx: number) => {
@@ -258,7 +275,9 @@ export function LaunchScreen({
     ],
   )
 
-  useEffect(() => {
+  // Accept shortcuts as soon as the menu is painted, including a fast
+  // Escape → Create Room when returning from a solo game.
+  useLayoutEffect(() => {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [handleKeyDown])
@@ -282,11 +301,11 @@ export function LaunchScreen({
     <MenuBackground>
       <style>{STYLESHEET}</style>
       <div
-        className="vaders-screen"
+        className="vaders-screen launch-screen"
         style={{
           width: '100%',
           height: '100%',
-          padding: 40,
+          padding: touch ? undefined : 40,
           fontFamily: 'var(--font-body)',
           fontSize: 18,
           boxSizing: 'border-box',
@@ -303,7 +322,7 @@ export function LaunchScreen({
             color: 'transparent',
             textAlign: 'center',
             fontFamily: 'var(--font-display)',
-            fontSize: 56,
+            fontSize: touch ? undefined : 56,
             margin: 0,
             letterSpacing: '0.2em',
           }}
@@ -311,11 +330,14 @@ export function LaunchScreen({
           V A D E R S
         </h1>
 
-        <div style={{ marginTop: 16 }}>
+        <div className="parade" style={{ marginTop: touch ? 0 : 16 }}>
           <AlienParade />
         </div>
 
-        <div style={{ marginTop: 12, display: 'flex', justifyContent: 'center', gap: 8, alignItems: 'center' }}>
+        <div
+          className="player-name"
+          style={{ marginTop: touch ? 0 : 12, display: 'flex', justifyContent: 'center', gap: 8, alignItems: 'center' }}
+        >
           <label htmlFor="player-name" style={{ color: COLORS.ui.label, fontSize: 16 }}>
             Name:
           </label>
@@ -336,14 +358,20 @@ export function LaunchScreen({
           />
         </div>
 
+        {audioControls}
         <div
-          style={{
-            marginTop: 24,
-            border: `1px solid ${COLORS.ui.border}`,
-            padding: 16,
-            background: 'rgba(0, 0, 0, 0.45)',
-            borderRadius: 4,
-          }}
+          className="launch-options"
+          style={
+            touch
+              ? undefined
+              : {
+                  marginTop: 24,
+                  border: `1px solid ${COLORS.ui.border}`,
+                  padding: 16,
+                  background: 'rgba(0, 0, 0, 0.45)',
+                  borderRadius: 4,
+                }
+          }
         >
           <MenuItem
             hotkey="1"
@@ -367,25 +395,33 @@ export function LaunchScreen({
           />
           {joinMode ? (
             <div
-              className="vaders-menu-item"
+              className="vaders-menu-item join-code"
               data-testid="menu-item"
               data-selected={selectedIndex === 2 ? 'true' : 'false'}
               style={{
                 cursor: 'default',
                 alignItems: 'center',
-                ...(selectedIndex === 2 ? SELECTED_STYLE : {}),
+                ...(!touch && selectedIndex === 2 ? SELECTED_STYLE : {}),
               }}
             >
-              <span style={{ color: COLORS.ui.hotkey, width: 16, display: 'inline-block' }}>
-                {selectedIndex === 2 ? '\u25B6' : ' '}
-              </span>
-              <span style={{ color: COLORS.ui.hotkey }}>[3]</span>
-              <span style={{ color: COLORS.ui.selectedText, width: 144 }}>JOIN ROOM</span>
-              <label htmlFor="room-code-input" style={{ color: COLORS.ui.label }}>
-                Code:
-              </label>
+              {!touch && (
+                <>
+                  <span style={{ color: COLORS.ui.hotkey, width: 16, display: 'inline-block' }}>
+                    {selectedIndex === 2 ? '\u25B6' : ' '}
+                  </span>
+                  <span style={{ color: COLORS.ui.hotkey }}>[3]</span>
+                  <span style={{ color: COLORS.ui.selectedText, width: 144 }}>JOIN ROOM</span>
+                  <label htmlFor="room-code-input" style={{ color: COLORS.ui.label }}>
+                    Code:
+                  </label>
+                </>
+              )}
               <input
                 id="room-code-input"
+                placeholder={touch ? 'CODE' : undefined}
+                autoComplete="off"
+                autoCapitalize="characters"
+                enterKeyHint="go"
                 aria-label="Room code"
                 ref={roomInputRef}
                 value={roomCode}
@@ -399,11 +435,21 @@ export function LaunchScreen({
                   padding: '4px 8px',
                   fontFamily: 'var(--font-body)',
                   fontSize: 18,
-                  width: 110,
+                  width: touch ? '100%' : 110,
                   textTransform: 'uppercase',
                   letterSpacing: 2,
                 }}
               />
+              {touch && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={roomCode.length !== 6}
+                  onClick={() => onJoinRoom(roomCode)}
+                >
+                  Join
+                </button>
+              )}
             </div>
           ) : (
             <MenuItem
@@ -431,30 +477,32 @@ export function LaunchScreen({
 
         {error && <p style={{ color: COLORS.ui.error, textAlign: 'center', marginTop: 16, fontSize: 16 }}>{error}</p>}
 
-        <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 24, fontSize: 16 }}>
-          MENU &nbsp; ↑/↓ Navigate &nbsp; ENTER Select &nbsp; 1-4 Quick select
-        </p>
-        <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 4, fontSize: 16 }}>
-          AUDIO &nbsp; M Mute SFX &nbsp; N Mute Music &nbsp; ? Help
-        </p>
+        {!touch && (
+          <>
+            <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 24, fontSize: 16 }}>
+              MENU &nbsp; ↑/↓ Navigate &nbsp; ENTER Select &nbsp; 1-4 Quick select
+            </p>
+            <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 4, fontSize: 16 }}>
+              AUDIO &nbsp; M Mute SFX &nbsp; N Mute Music &nbsp; ? Help
+            </p>
 
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 40,
-            left: 40,
-            right: 40,
-            display: 'flex',
-            justifyContent: 'space-between',
-          }}
-        >
-          <span style={{ color: COLORS.ui.dim, fontSize: 14 }} title={`Built ${BUILD_INFO.buildTime}`}>
-            v{BUILD_INFO.version} · {BUILD_INFO.commitHash}
-          </span>
-          <span style={{ color: COLORS.ui.dim, fontSize: 14 }}>1-4 Players</span>
-        </div>
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 40,
+                left: 40,
+                right: 40,
+                display: 'flex',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span style={{ color: COLORS.ui.dim, fontSize: 14 }} title={`Built ${BUILD_INFO.buildTime}`}>
+                v{BUILD_INFO.version} · {BUILD_INFO.commitHash}
+              </span>
+              <span style={{ color: COLORS.ui.dim, fontSize: 14 }}>1-4 Players</span>
+            </div>
 
-        {/*
+            {/*
           Homepage-only footer: source-code + platform credit. Rendered
           only on LaunchScreen by explicit design — lobby, game, and
           game-over screens keep their UI uncluttered. Small font
@@ -465,37 +513,39 @@ export function LaunchScreen({
           anchor behaviour; target=_blank opens externally; rel
           noopener prevents the new tab from controlling this tab.
         */}
-        <div
-          data-testid="homepage-footer"
-          style={{
-            position: 'absolute',
-            bottom: 8,
-            left: 0,
-            right: 0,
-            textAlign: 'center',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontSize: 11,
-            color: 'rgba(255, 255, 255, 0.45)',
-            letterSpacing: 0,
-          }}
-        >
-          <a
-            href="https://github.com/adewale/vaders"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: 'inherit', textDecoration: 'none', display: 'block' }}
-          >
-            github.com/adewale/vaders
-          </a>
-          <a
-            href="https://developers.cloudflare.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: 'inherit', textDecoration: 'none', display: 'block' }}
-          >
-            Built on the Cloudflare Developer Platform
-          </a>
-        </div>
+            <div
+              data-testid="homepage-footer"
+              style={{
+                position: 'absolute',
+                bottom: 8,
+                left: 0,
+                right: 0,
+                textAlign: 'center',
+                fontFamily: 'system-ui, -apple-system, sans-serif',
+                fontSize: 11,
+                color: 'rgba(255, 255, 255, 0.45)',
+                letterSpacing: 0,
+              }}
+            >
+              <a
+                href="https://github.com/adewale/vaders"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: 'inherit', textDecoration: 'none', display: 'block' }}
+              >
+                github.com/adewale/vaders
+              </a>
+              <a
+                href="https://developers.cloudflare.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: 'inherit', textDecoration: 'none', display: 'block' }}
+              >
+                Built on the Cloudflare Developer Platform
+              </a>
+            </div>
+          </>
+        )}
       </div>
     </MenuBackground>
   )
@@ -521,6 +571,7 @@ function MenuItem({
   onClick?: () => void
   selected?: boolean
 }) {
+  const { touch } = useDevice()
   return (
     <button
       type="button"
@@ -528,14 +579,20 @@ function MenuItem({
       data-testid="menu-item"
       data-selected={selected ? 'true' : 'false'}
       onClick={onClick}
-      style={selected ? SELECTED_STYLE : undefined}
+      style={!touch && selected ? SELECTED_STYLE : undefined}
     >
-      <span aria-hidden="true" style={{ color: COLORS.ui.selected, width: 16, display: 'inline-block' }}>
-        {selected ? '\u25B6' : ' '}
-      </span>
-      <span style={{ color: COLORS.ui.hotkey }}>[{hotkey}]</span>
-      <span style={{ color: COLORS.ui.selectedText, width: 144, display: 'inline-block' }}>{label}</span>
-      <span style={{ color: COLORS.ui.label }}>{desc}</span>
+      {touch ? (
+        label
+      ) : (
+        <>
+          <span aria-hidden="true" style={{ color: COLORS.ui.selected, width: 16, display: 'inline-block' }}>
+            {selected ? '\u25B6' : ' '}
+          </span>
+          <span style={{ color: COLORS.ui.hotkey }}>[{hotkey}]</span>
+          <span style={{ color: COLORS.ui.selectedText, width: 144, display: 'inline-block' }}>{label}</span>
+          <span style={{ color: COLORS.ui.label }}>{desc}</span>
+        </>
+      )}
     </button>
   )
 }

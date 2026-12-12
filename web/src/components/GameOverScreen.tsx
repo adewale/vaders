@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react'
+import { useDevice } from './DeviceGate'
 import type { GameState, Player, PlayerSlot } from '../../../shared/types'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
@@ -43,7 +44,8 @@ interface GameOverScreenProps {
 }
 
 export function GameOverScreen({ state, playerId, onReplay, onQuit }: GameOverScreenProps) {
-  const isVictory = state.lives > 0
+  const { touch } = useDevice()
+  const isVictory = state.result === 'victory'
   const player = playerId ? state.players[playerId] : null
   const leaderboard = useMemo(() => rankPlayers(state.players), [state.players])
 
@@ -73,18 +75,22 @@ export function GameOverScreen({ state, playerId, onReplay, onQuit }: GameOverSc
   return (
     <MenuBackground>
       <div
-        className="vaders-screen"
-        style={{
-          width: '100%',
-          height: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontFamily: 'var(--font-body)',
-          fontSize: 18,
-          boxSizing: 'border-box',
-        }}
+        className="vaders-screen results-screen"
+        style={
+          touch
+            ? undefined
+            : {
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: 'var(--font-body)',
+                fontSize: 18,
+                boxSizing: 'border-box',
+              }
+        }
       >
         <h1
           data-testid="game-over-headline"
@@ -92,7 +98,7 @@ export function GameOverScreen({ state, playerId, onReplay, onQuit }: GameOverSc
           style={{
             color: isVictory ? COLORS.ui.success : COLORS.ui.error,
             fontFamily: 'var(--font-display)',
-            fontSize: 64,
+            fontSize: touch ? undefined : 64,
             letterSpacing: '0.18em',
             fontWeight: 'bold',
             textShadow: isVictory
@@ -105,12 +111,13 @@ export function GameOverScreen({ state, playerId, onReplay, onQuit }: GameOverSc
         </h1>
 
         <div
+          className="match-score"
           style={{
-            marginTop: 24,
+            marginTop: touch ? 0 : 24,
             color: COLORS.ui.selectedText,
             textAlign: 'center',
             border: `1px solid ${COLORS.ui.border}`,
-            padding: '16px 32px',
+            padding: touch ? 8 : '16px 32px',
             background: 'rgba(0, 0, 0, 0.45)',
             borderRadius: 4,
           }}
@@ -128,10 +135,10 @@ export function GameOverScreen({ state, playerId, onReplay, onQuit }: GameOverSc
           <div
             data-testid="leaderboard"
             style={{
-              marginTop: 16,
-              minWidth: 360,
+              marginTop: touch ? 0 : 16,
+              minWidth: touch ? 0 : 360,
               border: `1px solid ${COLORS.ui.border}`,
-              padding: '12px 20px',
+              padding: touch ? 8 : '12px 20px',
               background: 'rgba(0, 0, 0, 0.45)',
               borderRadius: 4,
               display: 'flex',
@@ -181,7 +188,7 @@ export function GameOverScreen({ state, playerId, onReplay, onQuit }: GameOverSc
                   <span data-testid="slot-badge" style={{ color: slotColor, fontWeight: 'bold' }}>
                     [{p.slot}]
                   </span>
-                  <span style={{ color: slotColor, flexGrow: 1 }}>
+                  <span className="player-label" style={{ color: slotColor, flexGrow: 1 }}>
                     {p.name}
                     {isYou ? ' (you)' : ''}
                   </span>
@@ -200,7 +207,7 @@ export function GameOverScreen({ state, playerId, onReplay, onQuit }: GameOverSc
           </div>
         )}
 
-        <div style={{ marginTop: 32, display: 'flex', gap: 16 }}>
+        <div className="match-actions" style={{ marginTop: touch ? 0 : 32, display: 'flex', gap: 16 }}>
           <button
             type="button"
             onClick={onReplay}
@@ -233,7 +240,7 @@ export function GameOverScreen({ state, playerId, onReplay, onQuit }: GameOverSc
               background: 'rgba(0, 0, 0, 0.55)',
             }}
           >
-            Quit
+            {touch ? 'Menu' : 'Quit'}
           </button>
           <button
             type="button"
