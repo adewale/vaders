@@ -4,7 +4,7 @@
 import { describe, test, expect } from 'bun:test'
 import { getGameOverMenuItemCount } from './GameOverScreen'
 import type { GameState, Player, PlayerSlot, AlienEntity } from '../../../shared/types'
-import { DEFAULT_CONFIG, getAliens } from '../../../shared/types'
+import { DEFAULT_DIFFICULTY, DEFAULT_CONFIG, getAliens } from '../../../shared/types'
 
 // ─── Test Helpers ─────────────────────────────────────────────────────────────
 
@@ -49,6 +49,8 @@ function createMockGameState(overrides: Partial<GameState> = {}): GameState {
     status: 'game_over',
     tick: 500,
     rngSeed: 12345,
+    nextEntityId: 1,
+    difficulty: structuredClone(DEFAULT_DIFFICULTY),
     countdownRemaining: null,
     players: { 'player-1': createMockPlayer() },
     readyPlayerIds: [],
