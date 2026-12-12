@@ -79,6 +79,32 @@ worker/        Cloudflare Worker + Durable Object authoritative 30 Hz game serve
 
 ## Development
 
+### Verification
+
+Run `bun install --frozen-lockfile` and `bun run check:all` from the repository root.
+This generates build metadata, lints, type-checks every workspace with a TypeScript
+project, runs all unit suites and the difficulty report checks, then builds both clients.
+For browser tests, run `cd web`, `npx playwright install chromium`, then
+`CI=1 npx playwright test --project=chromium` with ports 5173 and 8787 free.
+CI mode skips the platform-specific visual snapshots.
+
+### Multiplayer behavior
+
+The default `ship-v2` uses 11 columns. The simulator accepts the original
+`ship-v1` by name for comparison. Live overrides must leave space for a move in
+both directions. Room and simulator use the final roster to distribute ships.
+
+An unexpected disconnect reserves an active seat for up to 80 seconds. A clean
+exit releases it. Room checkpoints every 15 ticks bound normal mid-wave rollback
+to 14 ticks (under half a second). Match transitions and disconnects also save
+state. If the last player and alien die together, the team keeps its points and
+loses on the current wave.
+
+Both clients request compact ticks. The server sends full settings on join,
+rejoin, match start, every 300 ticks and at game over. Older clients always
+receive full state. The four-player regression test checks a 1.5 MB budget for
+30 opening ticks across four compact clients, before transport compression.
+
 ### Running locally
 
 ```bash

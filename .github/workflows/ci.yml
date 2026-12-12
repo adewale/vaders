@@ -44,15 +44,12 @@ jobs:
       - name: Generate deploy metadata
         run: node scripts/write-build-info.mjs
 
-      - name: Lint & format check
+      - name: Lint
         run: bun run lint
 
       # ── Type checks ───────────────────────────────────────────────
-      - name: Type check (client)
-        run: cd client && bun run typecheck
-
-      - name: Type check (worker)
-        run: cd worker && bun run typecheck
+      - name: Type check all workspaces
+        run: bun run typecheck
 
       # ── Fast path tests (every commit) ─────────────────────────────
       - name: Run shared tests
@@ -69,6 +66,9 @@ jobs:
 
       - name: Run web unit tests
         run: cd web && npx vitest run
+
+      - name: Verify difficulty report calculations
+        run: bun run test:report
 
       # ── Isolation checks ───────────────────────────────────────────
       - name: No OpenTUI in client-core
@@ -161,7 +161,7 @@ jobs:
           CI: true
 
   spritesheet:
-    name: Spritesheet freshness
+    name: Spritesheet generation
     runs-on: ubuntu-latest
     needs: lint-and-test
 
