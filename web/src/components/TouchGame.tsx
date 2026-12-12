@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { InputState } from '../../../shared/types'
 import { WebTouchInputAdapter } from '../adapters/WebTouchInputAdapter'
-import { useDevice } from './DeviceGate'
+import { PlayPrompt, useDevice } from './DeviceGate'
 
 interface TouchGameProps {
   children: ReactNode
@@ -11,6 +11,7 @@ interface TouchGameProps {
   multiplayer: boolean
   onMove: (held: InputState) => void
   onShoot: () => void
+  tickMs: number
   cooldownMs: number
   onForfeit: () => void
   onLeave: () => void
@@ -24,6 +25,7 @@ export function TouchGame({
   multiplayer,
   onMove,
   onShoot,
+  tickMs,
   cooldownMs,
   onForfeit,
   onLeave,
@@ -34,37 +36,47 @@ export function TouchGame({
   const binding = useRef<ReturnType<WebTouchInputAdapter['attach']> | null>(null)
   useLayoutEffect(() => {
     if (menu || blocked || !panel.current) return
-    const adapter = new WebTouchInputAdapter(onMove, onShoot, cooldownMs)
+    const adapter = new WebTouchInputAdapter(onMove, onShoot, cooldownMs, tickMs)
     binding.current = adapter.attach(panel.current, playing)
     return () => {
       binding.current?.detach()
       binding.current = null
     }
-  }, [menu, blocked, onMove, onShoot, cooldownMs])
+  }, [menu, blocked, onMove, onShoot, cooldownMs, tickMs])
 
   useLayoutEffect(() => {
     binding.current?.setEnabled(playing)
   }, [playing])
 
   return (
-    <div className="touch-game" ref={panel}>
-      <div className="touch-move" inert={menu}>
-        <button type="button" data-action="left" aria-label="Move left">
-          ◀
-        </button>
-        <button type="button" data-action="right" aria-label="Move right">
-          ▶
-        </button>
+    <>
+      <div className="touch-game" ref={panel} style={blocked ? { display: 'none' } : undefined}>
+        <div className="touch-move" inert={menu}>
+          <button type="button" data-action="left" aria-label="Move left">
+            ◀
+          </button>
+          <button type="button" data-action="right" aria-label="Move right">
+            ▶
+          </button>
+        </div>
+        {children}
+        <div className="touch-actions" inert={menu}>
+          <button type="button" className="touch-menu" onClick={() => setMenu(true)}>
+            Menu
+          </button>
+          <button type="button" data-action="fire">
+            Fire
+          </button>
+        </div>
       </div>
-      {children}
-      <div className="touch-actions" inert={menu}>
-        <button type="button" className="touch-menu" onClick={() => setMenu(true)}>
-          Menu
-        </button>
-        <button type="button" data-action="fire">
-          Fire
-        </button>
-      </div>
+      {blocked && !menu && (
+        <PlayPrompt>
+          <small>The match is still running.</small>
+          <button type="button" onClick={() => setMenu(true)}>
+            Menu
+          </button>
+        </PlayPrompt>
+      )}
       {menu && (
         <div className="game-options">
           <p>Game still in progress</p>
@@ -84,6 +96,6 @@ export function TouchGame({
           </button>
         </div>
       )}
-    </div>
+    </>
   )
 }

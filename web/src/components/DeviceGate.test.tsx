@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, act } from '@testing-library/react'
-import { DeviceGate } from './DeviceGate'
+import { DeviceGate, useDevice } from './DeviceGate'
 
 function viewport(width: number, height: number, coarse = true, hover = false) {
   vi.stubGlobal('innerWidth', width)
@@ -13,10 +13,15 @@ function viewport(width: number, height: number, coarse = true, hover = false) {
   })
 }
 
+function Screen() {
+  const { blocked } = useDevice()
+  return <div data-testid="game">{blocked ? 'Menus' : 'Playing'}</div>
+}
+
 function renderGame() {
   render(
     <DeviceGate>
-      <div data-testid="game">Playing</div>
+      <Screen />
     </DeviceGate>,
   )
 }
@@ -36,19 +41,19 @@ describe('DeviceGate', () => {
     expect(screen.queryByTestId('device-prompt')).toBeNull()
   })
 
-  it('defers the initial join in portrait and keeps a live room mounted across rotation', () => {
+  it('keeps touch menus mounted and gates only gameplay across rotation', () => {
     viewport(390, 844)
     renderGame()
-    expect(screen.getByTestId('device-prompt').textContent).toMatch(/Rotate/)
-    expect(screen.queryByTestId('game')).toBeNull()
-    viewport(844, 390)
     const game = screen.getByTestId('game')
     expect(game.closest('.touch-layout')).toBeTruthy()
-    viewport(390, 844)
-    expect(game.parentElement?.style.display).toBe('none')
-    viewport(844, 390)
-    expect(screen.getByTestId('game')).toBe(game)
+    expect(game.textContent).toBe('Menus')
     expect(screen.queryByTestId('device-prompt')).toBeNull()
+    viewport(844, 390)
+    expect(game.textContent).toBe('Playing')
+    viewport(390, 844)
+    expect(screen.getByTestId('game')).toBe(game)
+    expect(game.textContent).toBe('Menus')
+    expect(game.parentElement?.style.display).toBe('contents')
   })
 
   it('keeps Join tappable between the keyboard shrinking the viewport and the next resize', () => {
@@ -69,11 +74,11 @@ describe('DeviceGate', () => {
     expect(screen.queryByTestId('device-prompt')).toBeNull()
   })
 
-  it('explains small landscape windows and supports short phone screens', () => {
+  it('requires 600 × 260 for landscape gameplay while allowing smaller menus', () => {
     viewport(600, 259)
     renderGame()
-    expect(screen.getByTestId('device-prompt').textContent).toMatch(/600 × 260/)
+    expect(screen.getByTestId('game').textContent).toBe('Menus')
     viewport(600, 260)
-    expect(screen.getByTestId('game')).toBeTruthy()
+    expect(screen.getByTestId('game').textContent).toBe('Playing')
   })
 })

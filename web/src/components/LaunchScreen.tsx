@@ -118,9 +118,22 @@ export function LaunchScreen({
 
   const enterJoinMode = useCallback(() => {
     setJoinMode(true)
-    // Focus the paste-friendly input next tick.
-    setTimeout(() => roomInputRef.current?.focus(), 0)
   }, [])
+
+  // Focus in the tap's own turn so mobile browsers can open the keyboard.
+  useLayoutEffect(() => {
+    if (joinMode) roomInputRef.current?.focus()
+  }, [joinMode])
+
+  useLayoutEffect(() => {
+    if (!touch) return
+    const showField = () => {
+      const input = document.activeElement
+      if (input instanceof HTMLInputElement) input.scrollIntoView({ block: 'center' })
+    }
+    window.addEventListener('resize', showField)
+    return () => window.removeEventListener('resize', showField)
+  }, [touch])
 
   const activateIndex = useCallback(
     (idx: number) => {

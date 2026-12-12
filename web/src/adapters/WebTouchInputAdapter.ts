@@ -6,6 +6,7 @@ export class WebTouchInputAdapter {
     private move: (held: InputState) => void,
     private shoot: () => void,
     private cooldownMs: number,
+    private tickMs: number,
   ) {}
 
   attach(panel: HTMLElement, enabled = true) {
@@ -13,14 +14,33 @@ export class WebTouchInputAdapter {
     const neutral = tracker.read()
     let previous = neutral
     let repeat: ReturnType<typeof setInterval> | undefined
+    let stopTimer: ReturnType<typeof setTimeout> | undefined
+    let tapUntil = 0
     const events = new AbortController()
     const options = { signal: events.signal }
     const buttons = panel.querySelectorAll<HTMLButtonElement>('button[data-action]')
+    const steering = panel.querySelector<HTMLElement>('.touch-move')!
 
-    const sync = () => {
+    const stop = () => {
+      clearTimeout(stopTimer)
+      stopTimer = undefined
+      this.move({ left: false, right: false })
+    }
+    const sync = (lifted = false) => {
       const next = enabled ? tracker.read() : neutral
       if (previous.left !== next.left || previous.right !== next.right) {
-        this.move({ left: next.left, right: next.right })
+        if (next.left || next.right) {
+          clearTimeout(stopTimer)
+          stopTimer = undefined
+          tapUntil = previous.left || previous.right ? 0 : performance.now() + this.tickMs
+          this.move({ left: next.left, right: next.right })
+        } else {
+          // The server samples held movement on ticks. Keep a quick tap
+          // visible for one tick, but never delay reversals or cancellation.
+          const remaining = tapUntil - performance.now()
+          if (lifted && remaining > 0) stopTimer = setTimeout(stop, Math.ceil(remaining))
+          else stop()
+        }
       }
       if (next.firing && !previous.firing) {
         this.shoot()
@@ -36,10 +56,11 @@ export class WebTouchInputAdapter {
 
     const release = (event: PointerEvent) => {
       tracker.release(event.pointerId)
-      sync()
+      sync(event.type === 'pointerup')
     }
     const reset = () => {
       tracker.clear()
+      if (stopTimer !== undefined) stop()
       sync()
     }
     for (const button of buttons) {
@@ -54,18 +75,27 @@ export class WebTouchInputAdapter {
         },
         options,
       )
-      // Captured fingers don't emit pointerleave when sliding off the key.
+      // Capture stays on the original button even when a thumb crosses the seam.
+      const target = button.dataset.action === 'fire' ? button : steering
       button.addEventListener(
         'pointermove',
         (event) => {
-          const rect = button.getBoundingClientRect()
+          const rect = target.getBoundingClientRect()
           if (
             event.clientX < rect.left ||
             event.clientX > rect.right ||
             event.clientY < rect.top ||
             event.clientY > rect.bottom
-          )
-            release(event)
+          ) {
+            return release(event)
+          }
+          if (target === steering) {
+            const offset = event.clientX - (rect.left + rect.right) / 2
+            // Keep the current direction through small movements at the seam.
+            if (Math.abs(offset) <= 3) return
+            tracker.slide(event.pointerId, offset < 0 ? 'left' : 'right')
+            sync()
+          }
         },
         options,
       )
@@ -87,6 +117,7 @@ export class WebTouchInputAdapter {
       // Only replay a direction if a finger is still on the button.
       setEnabled(value: boolean) {
         enabled = value
+        if (!enabled && stopTimer !== undefined) stop()
         sync()
       },
       detach() {

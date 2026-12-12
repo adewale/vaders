@@ -26,14 +26,15 @@ Create a room and share the link. Desktop, phone and terminal players can play t
 
 ### On a phone or tablet
 
-Open the site or a room link in landscape. On touch-first devices the board
-sits between the direction buttons and **Fire**. Hold a direction with one thumb
-and tap or hold **Fire** with the other. **Menu** has sound, music, leave and
-forfeit controls. Leaving exits your seat. Forfeiting ends the game for everyone.
+Open the site or a room link in either orientation. You can enter a name, join
+by code, create a room or use matchmaking in portrait. **Ready**, **Solo Game**
+and **Play Again** wait for a landscape window of at least 600 × 260 CSS pixels.
 
-The game needs at least 600 × 260 CSS pixels of browser space. Rotating to
-portrait releases the controls and keeps the room open. Matches continue
-during rotation, while the menu is open and while the tab is in the background.
+Tap or hold an arrow to move. Slide your thumb across the arrows to reverse
+without lifting. Tap **Fire** for a shot or hold it to repeat while steering.
+Rotating to portrait releases the controls and keeps your seat. The match keeps
+running during rotation, in the menu and while the tab is in the background.
+**Menu** lets you adjust sound and music, leave your seat or forfeit for everyone.
 
 ### In your terminal
 

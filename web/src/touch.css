@@ -5,6 +5,9 @@
   padding: 20px;
   text-align: center;
   max-width: 100%;
+  max-height: 100%;
+  overflow: auto;
+  grid-template-columns: minmax(0, 400px);
   color: #aadeea;
 }
 
@@ -177,6 +180,41 @@
 .touch-layout .match-actions {
   grid-column: 1 / -1;
   justify-content: center;
+  flex-wrap: wrap;
+}
+
+/* Keep a narrow portrait layout even when the software keyboard makes
+   the viewport wider than it is tall. */
+@media (orientation: portrait), (max-width: 599px) {
+  .touch-layout .vaders-screen {
+    grid-template-columns: minmax(0, 360px);
+    grid-template-rows: auto;
+    row-gap: clamp(10px, 2.5dvh, 26px);
+  }
+  .touch-layout .vaders-logo {
+    font-size: clamp(18px, 6.4vw, 27px);
+  }
+  .touch-layout .launch-options,
+  .touch-layout .lobby-actions,
+  .touch-layout [data-testid="leaderboard"] {
+    grid-area: auto;
+  }
+  .touch-layout .launch-screen > .touch-row {
+    order: 1;
+  }
+  .touch-layout .launch-options .vaders-menu-item {
+    min-height: clamp(46px, 8dvh, 60px);
+  }
+  .touch-layout .lobby-seats,
+  .touch-layout .results-screen {
+    font-size: clamp(15px, 4.5vw, 18px);
+  }
+  .touch-layout .results-screen h1 {
+    font-size: clamp(19px, 7vw, 28px);
+  }
+  .touch-layout .match-actions > button.vaders-menu-item {
+    flex: 1 1 100%;
+  }
 }
 
 .touch-game {
@@ -206,7 +244,12 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 6px;
+}
+.touch-game .touch-move {
+  align-self: center;
+  margin-top: min(32dvh, 170px);
+}
+.touch-game .touch-actions {
   padding-top: min(32dvh, 170px);
 }
 
@@ -225,6 +268,14 @@
     inset 0 -5px #0a4b69,
     inset 0 0 16px #119fc333;
   border-radius: 13px;
+}
+.touch-game [data-action="left"] {
+  border-radius: 13px 0 0 13px;
+  border-right-width: 1px;
+}
+.touch-game [data-action="right"] {
+  border-radius: 0 13px 13px 0;
+  border-left-width: 1px;
 }
 .touch-game [data-action="fire"] {
   color: #ff8ba8;
@@ -253,6 +304,9 @@
   inset: 0;
   display: grid;
   place-content: center;
+  align-content: safe center;
+  overflow: auto;
+  padding: var(--safe-y) var(--safe-x) var(--bottom);
   justify-items: stretch;
   text-align: center;
   background: #000d;

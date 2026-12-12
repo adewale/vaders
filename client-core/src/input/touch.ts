@@ -9,6 +9,11 @@ export function createTouchTracker() {
       held.delete(id)
       held.set(id, action)
     },
+    slide(id: number, direction: 'left' | 'right') {
+      // Preserve press order and never reactivate a cancelled pointer.
+      const action = held.get(id)
+      if (action === 'left' || action === 'right') held.set(id, direction)
+    },
     release(id: number) {
       held.delete(id)
     },

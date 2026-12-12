@@ -2,7 +2,7 @@ import { type ReactNode, useState, useCallback, useEffect, useLayoutEffect, useR
 import { LaunchScreen, PLAYER_NAME_STORAGE_KEY } from './components/LaunchScreen'
 import { LobbyScreen } from './components/LobbyScreen'
 import { TouchGame } from './components/TouchGame'
-import { useDevice } from './components/DeviceGate'
+import { PlayPrompt, useDevice } from './components/DeviceGate'
 import { GameScreen } from './components/GameScreen'
 import { GameOverScreen } from './components/GameOverScreen'
 import { LoadingSpinner } from './components/LoadingSpinner'
@@ -41,6 +41,8 @@ export function App() {
 
 function AppInner() {
   const route = useRoute()
+  const { touch, blocked } = useDevice()
+  const [soloRequested, setSoloRequested] = useState(false)
   const [screen, setScreen] = useState<AppScreen>('launch')
   const [serverUrl, setServerUrl] = useState<string>('')
   const [playerName, setPlayerName] = useState<string>(() => {
@@ -80,6 +82,7 @@ function AppInner() {
   useLayoutEffect(() => {
     requestId.current++
     setSoloMode(false)
+    setSoloRequested(route.type === 'solo')
     setLaunchError(null)
     if (route.type === 'room') {
       setServerUrl(buildWsUrl(route.code))
@@ -87,9 +90,17 @@ function AppInner() {
     } else {
       setServerUrl('')
       setScreen('launch')
-      if (route.type !== 'launch') void openRoom(route.type, true)
+      if (route.type === 'matchmake') void openRoom('matchmake', true)
     }
   }, [route, openRoom])
+
+  // A solo link, launch or replay mustn't start a clock behind the prompt.
+  useLayoutEffect(() => {
+    if (soloRequested && !blocked) {
+      setSoloRequested(false)
+      void openRoom('solo')
+    }
+  }, [soloRequested, blocked, openRoom])
 
   // ── Audio: initialize lazily; resume() on user gesture ────────────────
   // Browsers block AudioContext playback until a user gesture; calling
@@ -119,7 +130,6 @@ function AppInner() {
       .catch(() => {})
   }, [getAudio])
 
-  const { touch } = useDevice()
   const [muted, setMuted] = useState(false)
   const [musicMuted, setMusicMuted] = useState(false)
   const toggleAudio = useCallback(
@@ -176,8 +186,8 @@ function AppInner() {
 
   const handleStartSolo = useCallback(() => {
     prepareLaunch()
-    void openRoom('solo')
-  }, [prepareLaunch, openRoom])
+    setSoloRequested(true)
+  }, [prepareLaunch])
 
   const handleCreateRoom = useCallback(() => {
     prepareLaunch()
@@ -204,6 +214,16 @@ function AppInner() {
     // require pressing the browser-back button twice.
     navigateTo('/', { replace: true })
   }, [refreshPlayerName])
+
+  if (soloRequested && blocked) {
+    return (
+      <PlayPrompt>
+        <button type="button" onClick={handleBackToLaunch}>
+          Back to menu
+        </button>
+      </PlayPrompt>
+    )
+  }
 
   if (screen === 'launch') {
     return (
@@ -294,7 +314,7 @@ function GameContainer({
   audioControls: ReactNode
   toggleAudio: (channel: 'sfx' | 'music') => void
 }) {
-  const { touch } = useDevice()
+  const { touch, blocked, portrait } = useDevice()
   const {
     serverState,
     prevState,
@@ -333,15 +353,29 @@ function GameContainer({
     w.__VADERS_CONNECTED__ = connected
   }, [serverState, playerId, lastEvent, connected])
 
-  // ── Auto-start solo mode after connecting ─────────────────────────────
-
-  const soloSentRef = useRef(false)
+  // Joining is safe in portrait. Ready and Start Solo can both start a
+  // countdown, so defer those actions until the player can see the board.
+  type StartAction = 'ready' | 'start_solo'
+  const [pendingStart, setPendingStart] = useState<StartAction | null>(soloMode ? 'start_solo' : null)
+  const requestStart = useCallback(
+    (action: StartAction) => {
+      if (blocked) setPendingStart(action)
+      else send({ type: action })
+    },
+    [blocked, send],
+  )
   useEffect(() => {
-    if (soloMode && connected && serverState?.status === 'waiting' && !soloSentRef.current) {
-      soloSentRef.current = true
-      send({ type: 'start_solo' })
+    if (!pendingStart || !connected || !serverState) return
+    if (
+      serverState.status !== 'waiting' ||
+      (pendingStart === 'start_solo' && Object.keys(serverState.players).length > 1)
+    ) {
+      setPendingStart(null)
+    } else if (!blocked) {
+      setPendingStart(null)
+      send({ type: pendingStart })
     }
-  }, [soloMode, connected, serverState?.status, send])
+  }, [pendingStart, blocked, connected, serverState, send])
 
   // ── Input handling ──────────────────────────────────────────────────────
 
@@ -418,13 +452,14 @@ function GameContainer({
           // Toggle ready based on current state
           if (curState?.status === 'waiting') {
             const isReady = curPlayerId ? curState.readyPlayerIds.includes(curPlayerId) : false
-            send(isReady ? { type: 'unready' } : { type: 'ready' })
+            if (isReady) send({ type: 'unready' })
+            else requestStart('ready')
           }
           return
         }
         if (key === 'solo') {
           if (serverStateRef.current?.status === 'waiting') {
-            send({ type: 'start_solo' })
+            requestStart('start_solo')
           }
           return
         }
@@ -458,7 +493,7 @@ function GameContainer({
       tracker.cleanup()
       if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
     }
-  }, [send, updateInput, fire, onBackToLaunch, getAudio, kickSamples, toggleAudio])
+  }, [send, requestStart, updateInput, fire, onBackToLaunch, getAudio, kickSamples, toggleAudio])
 
   // ── Tab visibility: release all keys when tab hidden ──────────────────
 
@@ -626,6 +661,20 @@ function GameContainer({
   )
 
   if (state.status === 'waiting') {
+    if (pendingStart && blocked) {
+      return (
+        <PlayPrompt>
+          {portrait && (
+            <small>
+              {pendingStart === 'ready' ? 'You’ll be ready when you rotate.' : 'Solo starts when you rotate.'}
+            </small>
+          )}
+          <button type="button" onClick={soloMode ? onBackToLaunch : () => setPendingStart(null)}>
+            Cancel
+          </button>
+        </PlayPrompt>
+      )
+    }
     return (
       <ErrorBoundary name="Lobby">
         <LobbyScreen
@@ -633,9 +682,9 @@ function GameContainer({
           playerId={playerId}
           audioControls={audioControls}
           onLeave={onBackToLaunch}
-          onReady={() => send({ type: 'ready' })}
+          onReady={() => requestStart('ready')}
           onUnready={() => send({ type: 'unready' })}
-          onStartSolo={() => send({ type: 'start_solo' })}
+          onStartSolo={() => requestStart('start_solo')}
         />
         {overlays}
       </ErrorBoundary>
@@ -664,6 +713,7 @@ function GameContainer({
           playing={state.status === 'playing' && !!playerId && !!state.players[playerId]?.alive}
           onMove={updateInput}
           onShoot={fire}
+          tickMs={state.config.tickIntervalMs}
           cooldownMs={shotGateTimingFromConfig(state.config).cooldownMs}
           onForfeit={() => send({ type: 'forfeit' })}
           onLeave={onBackToLaunch}
