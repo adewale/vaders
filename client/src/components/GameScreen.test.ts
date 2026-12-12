@@ -16,6 +16,7 @@ import type {
 } from '../../../shared/types'
 import {
   DEFAULT_CONFIG,
+  DEFAULT_DIFFICULTY,
   STANDARD_WIDTH,
   STANDARD_HEIGHT,
   getAliens,
@@ -77,6 +78,8 @@ function createMockGameState(overrides: Partial<GameState> = {}): GameState {
     status: 'playing',
     tick: 0,
     rngSeed: 12345,
+    nextEntityId: 1,
+    difficulty: structuredClone(DEFAULT_DIFFICULTY),
     countdownRemaining: null,
     players: { 'player-1': createMockPlayer() },
     readyPlayerIds: [],

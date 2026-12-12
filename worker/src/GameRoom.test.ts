@@ -1398,9 +1398,13 @@ describe('Wave Transition', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     ws.send.mockClear()
+    ctx.storage.sql.exec.mockClear()
 
     // Trigger a tick - should detect all aliens dead and trigger wave_complete
     await gameRoom2.alarm()
+    const writes = ctx.storage.sql.exec.mock.calls.filter(([sql]) => sql.includes('INSERT OR REPLACE INTO game_state'))
+    expect(writes).toHaveLength(1)
+    expect(JSON.parse(ctx._sqlData.game_state.data)).toMatchObject({ wave: 2, status: 'wipe_exit' })
 
     // Check for wave_complete event
     const waveCompleteCall = ws.send.mock.calls.find((call: unknown[]) => {

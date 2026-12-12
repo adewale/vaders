@@ -1224,7 +1224,7 @@ export class GameRoom extends DurableObject<Env> {
     for (const event of tickResult.events) {
       this.broadcast(event)
       if (event.type === 'event' && event.name === 'wave_complete') {
-        this.nextWave()
+        this.logWaveComplete()
       }
     }
     if (tickResult.persist) this.persistState()
@@ -1277,18 +1277,9 @@ export class GameRoom extends DurableObject<Env> {
     }
   }
 
-  private nextWave() {
+  private logWaveComplete() {
     if (!this.game) return
-    // The wave transition itself (wave increment, barrier-only entity prune,
-    // wipe_exit start) happens in the reducer in the same TICK that emits
-    // wave_complete — this method is only the side effects: persistence and
-    // the wide event. By the time we observe the event, this.game already
-    // holds the post-transition state.
-    this.persistState()
-
-    // Wide event: a wave was cleared and the next one is starting. Emitted
-    // once per wave completion (nextWave is called from tick() on the
-    // wave_complete reducer event).
+    // The reducer has advanced the wave. tickResult.persist handles the single state write.
     const survivors = Object.values(this.game.players).filter((p) => p.alive).length
     this.log('wave_complete', {
       wave: this.game.wave - 1,

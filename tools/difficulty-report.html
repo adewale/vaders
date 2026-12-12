@@ -373,13 +373,13 @@ function renderControls() {
   pcSel.innerHTML = dims.playerCounts
     .map((pc) => `<button data-pc="${pc}" class="${pc === state.playerCount ? "active" : ""}">${pc}p</button>`)
     .join("");
-  pcSel.querySelectorAll("button").forEach((b) =>
+  pcSel.querySelectorAll("button").forEach((b) => {
     b.addEventListener("click", () => {
       state.playerCount = parseInt(b.dataset.pc);
       renderControls();
       render();
-    })
-  );
+    });
+  });
 }
 
 document.getElementById("policySel").addEventListener("change", (e) => { state.policy = e.target.value; render(); });

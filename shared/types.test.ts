@@ -696,7 +696,7 @@ describe('validateDifficultyConfig', () => {
   })
 
   test('rejects missing or empty name', () => {
-    const config = structuredClone(DEFAULT_DIFFICULTY) as Record<string, unknown>
+    const config: Record<string, unknown> = { ...DEFAULT_DIFFICULTY }
     config.name = ''
     expect(validateDifficultyConfig(config)).toContain('name must be a non-empty string')
     delete config.name
@@ -704,7 +704,7 @@ describe('validateDifficultyConfig', () => {
   })
 
   test('rejects missing base block and bad base numbers', () => {
-    const noBase = structuredClone(DEFAULT_DIFFICULTY) as Record<string, unknown>
+    const noBase: Record<string, unknown> = { ...DEFAULT_DIFFICULTY }
     delete noBase.base
     expect(validateDifficultyConfig(noBase)).toContain('base must be an object')
 
@@ -750,13 +750,13 @@ describe('validateDifficultyConfig', () => {
   })
 
   test('rejects invalid livesMode', () => {
-    const config = structuredClone(DEFAULT_DIFFICULTY) as Record<string, unknown>
+    const config: Record<string, unknown> = { ...DEFAULT_DIFFICULTY }
     config.livesMode = 'infinite'
     expect(validateDifficultyConfig(config)).toContain("livesMode must be 'shared' or 'per-player'")
   })
 
   test('rejects missing waveRamp block and bad ramp numbers', () => {
-    const noRamp = structuredClone(DEFAULT_DIFFICULTY) as Record<string, unknown>
+    const noRamp: Record<string, unknown> = { ...DEFAULT_DIFFICULTY }
     delete noRamp.waveRamp
     expect(validateDifficultyConfig(noRamp)).toContain('waveRamp must be an object')
 
