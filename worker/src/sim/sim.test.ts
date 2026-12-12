@@ -9,9 +9,9 @@ import { describe, it, expect } from 'vitest'
 import { DEFAULT_DIFFICULTY, validateDifficultyConfig, getBarriers } from '../../../shared/types'
 import { validateGameState } from '../../../shared/state-defaults'
 import { runSimGame, buildInitialSimState, type GameResult } from './runner'
-import { BUILTIN_CONFIGS } from './cli'
+import { BUILTIN_CONFIGS, parseArgs } from './cli'
 import { aggregateCell, quantiles } from './experiment'
-import { formatMarkdownReport } from './report'
+import { formatJsonReport, formatMarkdownReport } from './report'
 import type { BotPolicyName } from './bot'
 
 function median(values: number[]): number {
@@ -21,15 +21,18 @@ function median(values: number[]): number {
 // ─── Built-in configs ─────────────────────────────────────────────────────────
 
 describe('sim built-in configs', () => {
-  const names = [
-    'ship-v1',
-    'ship-v2',
-    'ship-v2.1',
-    'ship-v2.2',
-    'easier-multi',
-    'flat',
-    'classic-ramp',
-  ]
+  const names = ['ship-v2', 'ship-v2.1', 'ship-v2.2', 'easier-multi', 'flat', 'classic-ramp']
+
+  it('uses the live default and retains replay settings even for a run capped before play', () => {
+    expect(parseArgs([]).configs).toEqual([DEFAULT_DIFFICULTY.name])
+    const result = runSimGame({ difficulty: DEFAULT_DIFFICULTY, playerCount: 3, policy: 'novice', tickCap: 1, seed: 1 })
+    const cell = aggregateCell([result])
+    expect(cell.defeatBeforeWave2Rate).toBeNull()
+    expect(formatMarkdownReport([cell])).toContain('unknown')
+    const metadata = { configs: [DEFAULT_DIFFICULTY], tickCap: 1, policyVersion: 1, revision: 'test' }
+    const output = formatJsonReport({ results: [result], aggregates: [cell] }, metadata)
+    expect(JSON.parse(output).metadata).toEqual(metadata)
+  })
 
   it('registers every shipped config as a built-in', () => {
     expect(Object.keys(BUILTIN_CONFIGS).sort()).toEqual([...names].sort())
@@ -39,8 +42,8 @@ describe('sim built-in configs', () => {
     expect(validateDifficultyConfig(BUILTIN_CONFIGS[name])).toEqual([])
   })
 
-  it('ship-v1.json is DEFAULT_DIFFICULTY exactly', () => {
-    expect(BUILTIN_CONFIGS['ship-v1']).toEqual(DEFAULT_DIFFICULTY)
+  it('ship-v2.json is DEFAULT_DIFFICULTY exactly', () => {
+    expect(BUILTIN_CONFIGS['ship-v2']).toEqual(DEFAULT_DIFFICULTY)
   })
 })
 
@@ -52,11 +55,11 @@ describe('buildInitialSimState', () => {
     expect(validateGameState(state)).toEqual([])
     expect(state.status).toBe('wipe_hold')
     expect(state.rngSeed).toBe(1234)
-    expect(getBarriers(state.entities)).toHaveLength(3) // ship-v1 solo: 3 barriers
+    expect(getBarriers(state.entities)).toHaveLength(3) // ship-v2 solo: 3 barriers
 
     const state4 = buildInitialSimState(DEFAULT_DIFFICULTY, 4, 1234)
     expect(Object.keys(state4.players)).toHaveLength(4)
-    expect(getBarriers(state4.entities)).toHaveLength(4) // ship-v1 4p: 4 barriers
+    expect(getBarriers(state4.entities)).toHaveLength(4) // ship-v2 4p: 4 barriers
     expect(state4.maxLives).toBe(5)
   })
 })
@@ -70,14 +73,20 @@ describe('sim determinism', () => {
   })
 
   it('same seed/config/policy twice → deep-equal GameResult (2p competent)', () => {
-    const opts = { difficulty: DEFAULT_DIFFICULTY, playerCount: 2, policy: 'competent' as const, seed: 42, tickCap: 2500 }
+    const opts = {
+      difficulty: DEFAULT_DIFFICULTY,
+      playerCount: 2,
+      policy: 'competent' as const,
+      seed: 42,
+      tickCap: 2500,
+    }
     expect(runSimGame(opts)).toEqual(runSimGame(opts))
   })
 })
 
 // ─── Skill ordering + wave progression (spec §3.7) ────────────────────────────
 
-describe('bot skill ordering on ship-v1 solo', () => {
+describe('bot skill ordering on ship-v2 solo', () => {
   const SEEDS = 20
   const TICK_CAP = 4000 // games that outlive the cap count as survivalTicks = cap
 
@@ -120,7 +129,7 @@ describe('bot skill ordering on ship-v1 solo', () => {
       expect(cell.defeatBeforeWave2Rate).toBeLessThanOrEqual(1)
     }
     const markdown = formatMarkdownReport(aggregates)
-    expect(markdown).toContain('## Config: ship-v1')
+    expect(markdown).toContain('## Config: ship-v2')
     expect(markdown).toContain('| 1 | competent | 20 |')
     expect(markdown).not.toContain('NaN')
   })

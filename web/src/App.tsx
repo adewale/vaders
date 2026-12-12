@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { LaunchScreen, PLAYER_NAME_STORAGE_KEY } from './components/LaunchScreen'
 import { LobbyScreen } from './components/LobbyScreen'
 import { GameScreen } from './components/GameScreen'
@@ -50,40 +50,44 @@ function AppInner() {
   })
   const [launchError, setLaunchError] = useState<string | null>(null)
   const [soloMode, setSoloMode] = useState(false)
-  const routeHandled = useRef(false)
+  // Discard responses from an earlier navigation if Back or another action
+  // wins the race. A history entry for a room only reconnects to its code.
+  const requestId = useRef(0)
+  const openRoom = useCallback(async (mode: 'solo' | 'create' | 'matchmake', replace = false) => {
+    const id = ++requestId.current
+    setLaunchError(null)
+    try {
+      const { roomCode, wsUrl } = await (mode === 'solo'
+        ? createSoloRoom()
+        : mode === 'create'
+          ? createRoom()
+          : matchmake())
+      if (requestId.current !== id) return
+      if (mode === 'solo') {
+        setServerUrl(wsUrl)
+        setSoloMode(true)
+        setScreen('game')
+      } else {
+        navigateTo(`/room/${roomCode}`, { replace })
+      }
+    } catch (err) {
+      if (requestId.current === id) setLaunchError(err instanceof Error ? err.message : 'Unable to open room')
+    }
+  }, [])
 
-  // Handle initial route on mount
-  useEffect(() => {
-    if (routeHandled.current) return
-    routeHandled.current = true
-
-    if (route.type === 'solo') {
-      createSoloRoom()
-        .then(({ wsUrl }) => {
-          setServerUrl(wsUrl)
-          setSoloMode(true)
-          setScreen('game')
-        })
-        .catch((err) => setLaunchError(err.message))
-    } else if (route.type === 'room') {
+  useLayoutEffect(() => {
+    requestId.current++
+    setSoloMode(false)
+    setLaunchError(null)
+    if (route.type === 'room') {
       setServerUrl(buildWsUrl(route.code))
       setScreen('game')
-    } else if (route.type === 'matchmake') {
-      matchmake()
-        .then(({ roomCode, wsUrl }) => {
-          // Replace `/?matchmake=true` with `/room/XYZ` — pressing back from
-          // the room should return to the launch screen, not re-trigger
-          // matchmaking.
-          navigateTo(`/room/${roomCode}`, { replace: true })
-          setServerUrl(wsUrl)
-          setScreen('game')
-        })
-        .catch((err) => {
-          setLaunchError(err.message)
-        })
+    } else {
+      setServerUrl('')
+      setScreen('launch')
+      if (route.type !== 'launch') void openRoom(route.type, true)
     }
-    // 'launch' → stay on launch screen
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [route, openRoom])
 
   // ── Audio: initialize lazily; resume() on user gesture ────────────────
   // Browsers block AudioContext playback until a user gesture; calling
@@ -121,78 +125,42 @@ function AppInner() {
     }
   }, [])
 
-  const handleStartSolo = useCallback(async () => {
-    setLaunchError(null)
+  const prepareLaunch = useCallback(() => {
     getAudio().resume()
     kickSamples()
     refreshPlayerName()
-    try {
-      const { wsUrl } = await createSoloRoom()
-      setServerUrl(wsUrl)
-      setSoloMode(true)
-      setScreen('game')
-    } catch (err: any) {
-      setLaunchError(err.message)
-    }
   }, [getAudio, kickSamples, refreshPlayerName])
 
-  const handleCreateRoom = useCallback(async () => {
-    setLaunchError(null)
-    getAudio().resume()
-    kickSamples()
-    refreshPlayerName()
-    try {
-      const { roomCode, wsUrl } = await createRoom()
-      navigateTo(`/room/${roomCode}`)
-      setServerUrl(wsUrl)
-      setScreen('game')
-    } catch (err: any) {
-      setLaunchError(err.message)
-    }
-  }, [getAudio, kickSamples, refreshPlayerName])
+  const handleStartSolo = useCallback(() => {
+    prepareLaunch()
+    void openRoom('solo')
+  }, [prepareLaunch, openRoom])
+
+  const handleCreateRoom = useCallback(() => {
+    prepareLaunch()
+    void openRoom('create')
+  }, [prepareLaunch, openRoom])
 
   const handleJoinRoom = useCallback(
     (code: string) => {
-      setLaunchError(null)
-      getAudio().resume()
-      kickSamples()
-      refreshPlayerName()
+      prepareLaunch()
       navigateTo(`/room/${code}`)
-      setServerUrl(buildWsUrl(code))
-      setScreen('game')
     },
-    [getAudio, kickSamples, refreshPlayerName],
+    [prepareLaunch],
   )
 
-  const handleMatchmake = useCallback(async () => {
-    setLaunchError(null)
-    getAudio().resume()
-    kickSamples()
-    refreshPlayerName()
-    try {
-      const { roomCode, wsUrl } = await matchmake()
-      navigateTo(`/room/${roomCode}`)
-      setServerUrl(wsUrl)
-      setScreen('game')
-    } catch (err: any) {
-      setLaunchError(err.message)
-    }
-  }, [getAudio, kickSamples, refreshPlayerName])
+  const handleMatchmake = useCallback(() => {
+    prepareLaunch()
+    void openRoom('matchmake')
+  }, [prepareLaunch, openRoom])
 
   const handleBackToLaunch = useCallback(() => {
-    setScreen('launch')
-    setServerUrl('')
-    // Refresh player name from storage in case it changed on the launch screen.
-    try {
-      setPlayerName(localStorage.getItem(PLAYER_NAME_STORAGE_KEY) || 'Player')
-    } catch {
-      // ignore
-    }
+    refreshPlayerName()
     // Use replace so error-recovery paths back to `/` don't stack entries.
     // If the user was on `/room/XYZ` and hit an error, going back shouldn't
     // require pressing the browser-back button twice.
     navigateTo('/', { replace: true })
-  }, [])
+  }, [refreshPlayerName])
 
   if (screen === 'launch') {
     return (
@@ -293,7 +261,6 @@ function GameContainer({
     reconnecting,
     error,
     lastEvent,
-    gameResult,
     send,
     updateInput,
     shoot,
@@ -523,6 +490,8 @@ function GameContainer({
     if (triggers.startMusic) audio.startMusic(serverState.wave)
     if (triggers.stopMusic) audio.stopMusic()
   }, [serverState, prevState, playerId, getAudio])
+
+  useEffect(() => () => getAudio().stopMusic(), [getAudio])
 
   // ── Screen routing ────────────────────────────────────────────────────
 

@@ -27,8 +27,8 @@
  * Statistical grounding:
  *  - Per-wave hazard follows Aponte, Levieux & Natkin (2011): difficulty as
  *    P(failure at task). Here the "task" is surviving wave w given you
- *    reached it. Cap-outcome games that reached wave w count as at-risk but
- *    not as deaths (right-censoring within the wave).
+ *    reached it. Report the observed fraction among resolved attempts. Count
+ *    unfinished final waves separately because their outcome is unknown.
  *  - Kaplan-Meier survival treats tick-capped games as right-censored at
  *    their survivalTicks: they reduce the at-risk count after their censor
  *    time but never count as deaths.
@@ -129,8 +129,8 @@
    * Per-wave hazard for one cell of filtered games:
    *   reached(w) = games with finalWave >= w
    *   diedIn(w)  = defeats with finalWave == w
-   *   hazard(w)  = diedIn(w) / reached(w)
-   * Returns [{wave, reached, diedIn, hazard, lowConfidence}] for waves
+   *   hazard(w)  = diedIn(w) / (reached(w) - unfinished(w))
+   * Returns [{wave, reached, diedIn, unfinished, resolved, hazard, lowConfidence}] for waves
    * 1..max(finalWave). Empty array when there are no games.
    */
   function computeHazard(games) {
@@ -142,12 +142,16 @@
       const diedIn = games.filter(
         (g) => g.outcome === "defeat" && g.finalWave === w
       ).length;
+      const unfinished = games.filter((g) => g.outcome === "cap" && g.finalWave === w).length;
+      const resolved = reached - unfinished;
       rows.push({
         wave: w,
         reached,
         diedIn,
-        hazard: reached > 0 ? diedIn / reached : null,
-        lowConfidence: reached < LOW_CONFIDENCE_N,
+        unfinished,
+        resolved,
+        hazard: resolved ? diedIn / resolved : null,
+        lowConfidence: resolved < LOW_CONFIDENCE_N,
       });
     }
     return rows;
@@ -290,12 +294,14 @@
     if (games.length === 0) return null;
     const defeats = games.filter((g) => g.outcome === "defeat");
     const caps = games.filter((g) => g.outcome === "cap");
+    const halfway = computeKM(games).points.find((point) => point.s <= 0.5 + Number.EPSILON);
+    const firstWaveResolved = games.length - caps.filter((g) => g.finalWave === 1).length;
     return {
       games: games.length,
       medianFinalWave: median(games.map((g) => g.finalWave)),
-      medianSurvivalSeconds: ticksToSeconds(median(games.map((g) => g.survivalTicks))),
+      medianSurvivalSeconds: halfway ? ticksToSeconds(halfway.t) : null,
       defeatBeforeWave2Rate:
-        defeats.filter((g) => g.finalWave < 2).length / games.length,
+        firstWaveResolved ? defeats.filter((g) => g.finalWave < 2).length / firstWaveResolved : null,
       capRate: caps.length / games.length,
     };
   }

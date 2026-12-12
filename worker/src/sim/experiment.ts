@@ -21,8 +21,8 @@ export interface CellAggregate {
   games: number
   finalWave: QuantileStats
   survivalTicks: QuantileStats
-  /** Fraction of games that ended in defeat before reaching wave 2. */
-  defeatBeforeWave2Rate: number
+  /** Wave-one losses among resolved attempts, excluding games capped in wave one. */
+  defeatBeforeWave2Rate: number | null
   /** Mean lives lost during wave 1 (per game). */
   meanLivesLostWave1: number
   outcomes: { defeat: number; cap: number }
@@ -58,12 +58,16 @@ export function aggregateCell(results: GameResult[]): CellAggregate {
   const first = results[0]
   let defeatBeforeWave2 = 0
   let livesLostWave1 = 0
+  let unfinishedWaveOne = 0
   let defeats = 0
   let caps = 0
 
   for (const r of results) {
     if (r.outcome === 'defeat') defeats++
-    else caps++
+    else {
+      caps++
+      if (r.finalWave === 1) unfinishedWaveOne++
+    }
     if (r.outcome === 'defeat' && r.finalWave < 2) defeatBeforeWave2++
     livesLostWave1 += r.livesLostByWave[1] ?? 0
   }
@@ -75,7 +79,8 @@ export function aggregateCell(results: GameResult[]): CellAggregate {
     games: results.length,
     finalWave: quantiles(results.map((r) => r.finalWave)),
     survivalTicks: quantiles(results.map((r) => r.survivalTicks)),
-    defeatBeforeWave2Rate: defeatBeforeWave2 / results.length,
+    defeatBeforeWave2Rate:
+      results.length > unfinishedWaveOne ? defeatBeforeWave2 / (results.length - unfinishedWaveOne) : null,
     meanLivesLostWave1: livesLostWave1 / results.length,
     outcomes: { defeat: defeats, cap: caps },
   }

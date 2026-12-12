@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
 import { AlienParade } from './AlienParade'
@@ -258,7 +258,9 @@ export function LaunchScreen({
     ],
   )
 
-  useEffect(() => {
+  // Accept shortcuts as soon as the menu is painted, including a fast
+  // Escape → Create Room when returning from a solo game.
+  useLayoutEffect(() => {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [handleKeyDown])

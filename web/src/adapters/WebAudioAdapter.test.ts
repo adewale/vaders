@@ -127,8 +127,8 @@ function installFetchMock(ok = true) {
       arrayBuffer: () => Promise.resolve(new ArrayBuffer(16)),
     } as any)
   })
-  // @ts-expect-error — jsdom global
-  globalThis.fetch = fetchFn
+
+  vi.stubGlobal('fetch', fetchFn)
   return fetchFn
 }
 
@@ -180,29 +180,21 @@ describe('WebAudioAdapter', () => {
     vi.useRealTimers()
   })
 
-  it('setMuted(true) sets master gain to 0 (audible muting)', () => {
+  it('mutes only the effects bus and restores it independently', () => {
     const { ctx, gainNodes } = createMockAudioContext()
     const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
-
-    // After construction, the master gain is the first gain node
-    const masterGain = gainNodes[0]
-    expect(masterGain.gain.value).toBe(0.3)
-
+    adapter.startMusic()
+    const [master, effects] = gainNodes
+    const music = gainNodes.at(-1)
     adapter.setMuted(true)
-    expect(masterGain.gain.value).toBe(0)
+    expect(effects.gain.value).toBe(0)
+    expect(master.gain.value).toBe(0.3)
+    expect(music.gain.value).toBe(0.5)
     expect(adapter.isMuted()).toBe(true)
-  })
-
-  it('setMuted(false) restores master gain', () => {
-    const { ctx, gainNodes } = createMockAudioContext()
-    const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
-    const masterGain = gainNodes[0]
-
-    adapter.setMuted(true)
     adapter.setMuted(false)
-
-    expect(masterGain.gain.value).toBe(0.3)
+    expect(effects.gain.value).toBe(1)
     expect(adapter.isMuted()).toBe(false)
+    adapter.stopMusic()
   })
 
   it('setMusicMuted(true) silences musicGain without touching master', () => {
@@ -459,8 +451,7 @@ describe('WebAudioAdapter', () => {
 
   describe('loadSamples', () => {
     afterEach(() => {
-      // @ts-expect-error clean up global
-      globalThis.fetch = undefined
+      vi.unstubAllGlobals()
     })
 
     it('loadSamples fetches all sound files', async () => {
@@ -602,6 +593,28 @@ describe('WebAudioAdapter', () => {
       expect(oscillators.length).toBe(stoppedCount)
     })
 
+    it.each([true, false])('routes late and preloaded loops through the music mute (late=%s)', async (late) => {
+      installFetchMock(true)
+      const { ctx, bufferSources } = createMockAudioContext()
+      const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
+      adapter.setMusicMuted(true)
+      if (!late) await adapter.loadSamples()
+      adapter.startMusic(1)
+      if (late) await adapter.loadSamples()
+      const loop = bufferSources.find((s) => s.loop)
+      const sampleGain = loop.connect.mock.calls[0][0]
+      const music = sampleGain.connect.mock.calls[0][0]
+      expect(music.gain.value).toBe(0)
+      adapter.setMusicMuted(false)
+      expect(music.gain.value).toBe(0.5)
+      adapter.startMusic(2)
+      expect((adapter as unknown as { musicWave: number }).musicWave).toBe(2)
+      expect(bufferSources.filter((s) => s.loop)).toHaveLength(1)
+      adapter.stopMusic()
+      expect(loop.stop).toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
     it('startMusic uses background music sample if loaded', async () => {
       installFetchMock(true)
       const { ctx, bufferSources } = createMockAudioContext()
@@ -617,8 +630,7 @@ describe('WebAudioAdapter', () => {
       expect(newSources.some((s: any) => s.loop === true)).toBe(true)
 
       adapter.stopMusic()
-      // @ts-expect-error
-      globalThis.fetch = undefined
+      vi.unstubAllGlobals()
     })
   })
 })

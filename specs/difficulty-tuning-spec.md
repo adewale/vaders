@@ -11,10 +11,15 @@ the first wave. Separately, waves never get harder — `nextWave()` respawns the
 same grid at the same speed and shoot rate, so the only across-wave pressure is
 barrier decay (barriers persist between waves with accumulated damage).
 
-A static model of the current scaling (see `tools/difficulty-curve.html`)
-estimates wave-1 difficulty per player at roughly **1.8× solo for 2p, 4.2× for
-3p, and 7.5× for 4p**, driven by two compounding factors: the shared lives pool
-divides by player count while the alien shoot rate multiplies by up to 2.5×.
+The original 13-column formation hit both horizontal limits in three- and
+four-player games. The shipped `ship-v2` formation uses 11 columns for every
+group size. The simulator keeps the original `ship-v1` by name for historical
+comparisons. Live overrides and custom files must allow horizontal movement.
+
+Each player has an independent life counter. The legacy `shared` setting gives
+each player the listed starting count. The `per-player` setting multiplies
+each grant by the roster size. A team with no lives left loses immediately,
+even if the last shot also clears the formation. Points from that shot count.
 
 This spec covers three deliverables that together give us a repeatable tuning
 loop:
@@ -50,12 +55,12 @@ validates the winner. Section 6 defines how we judge results at each stage.
 
 | Concern | Location | Notes |
 |---------|----------|-------|
-| Scaling table (speed/shoot/grid/lives) | `worker/src/game/scaling.ts` `getScaledConfig()` | Hardcoded object literal |
+| Scaling table (speed/shoot/grid/lives) | `worker/src/game/scaling.ts` `getScaledConfig()` | Reads the match difficulty snapshot |
 | Base rates | `shared/types.ts` `DEFAULT_CONFIG` | `baseAlienShootRate: 0.016`, `baseAlienMoveIntervalTicks: 18` |
 | Barrier count | `worker/src/GameRoom.ts` `createBarriers()` | `min(4, playerCount + 2)` |
-| Barrier persistence across waves | `worker/src/GameRoom.ts` `nextWave()` | Keeps barriers, discards everything else |
-| Wave progression | `worker/src/GameRoom.ts` `nextWave()` | Increments counter only — **no difficulty change** |
-| Lives | `getScaledConfig()` | 3 solo / 5 shared co-op, hardcoded |
+| Barrier persistence across waves | `worker/src/game/reducer.ts` | Keeps barriers, discards everything else |
+| Wave progression | `worker/src/game/reducer.ts` | Increments counter only — **no difficulty change** |
+| Lives | `getScaledConfig()` | 3 solo / 5 per player in co-op by default |
 
 ### Properties that make simulation cheap
 
@@ -104,7 +109,7 @@ export interface DifficultyConfig {
     shootMult: number
     cols: number
     rows: number
-    lives: number                       // total pool (shared) — see livesMode
+    lives: number                       // grant per player before livesMode scaling
     barriers: number
   }>
   livesMode: 'shared' | 'per-player'    // per-player multiplies lives by count
@@ -116,9 +121,7 @@ export interface DifficultyConfig {
 }
 ```
 
-`DEFAULT_DIFFICULTY: DifficultyConfig` reproduces today's exact values
-(including `waveRamp` of all zeros and `livesMode: 'shared'`) so behavior is
-unchanged until we deliberately change it.
+`DEFAULT_DIFFICULTY` matches `ship-v2`, with a zero wave ramp and fixed grants.
 
 ### 2.3 Code changes
 

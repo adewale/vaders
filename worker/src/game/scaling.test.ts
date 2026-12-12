@@ -10,19 +10,17 @@ import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, STANDARD_WIDTH, type DifficultyConf
 // ============================================================================
 
 describe('getScaledConfig', () => {
-  // GOLDEN TESTS (spec §2.4 / Gate 1): DEFAULT_DIFFICULTY must reproduce the
-  // pre-extraction hardcoded values bit-for-bit. Any drift here means the
-  // config refactor changed shipped behavior — that is a failure, not a tune.
+  // Pin the shipped geometry and timing, including the 3p/4p formation fix.
   describe('DEFAULT_DIFFICULTY reproduces shipped values (golden)', () => {
     const golden = {
       1: { alienMoveIntervalTicks: 18, shootMult: 1.0, alienCols: 11, alienRows: 5, lives: 3, barriers: 3 },
       2: { alienMoveIntervalTicks: 14, shootMult: 1.5, alienCols: 11, alienRows: 5, lives: 5, barriers: 4 },
-      3: { alienMoveIntervalTicks: 12, shootMult: 2.0, alienCols: 13, alienRows: 5, lives: 5, barriers: 4 },
-      4: { alienMoveIntervalTicks: 10, shootMult: 2.5, alienCols: 13, alienRows: 6, lives: 5, barriers: 4 },
+      3: { alienMoveIntervalTicks: 12, shootMult: 2.0, alienCols: 11, alienRows: 5, lives: 5, barriers: 4 },
+      4: { alienMoveIntervalTicks: 10, shootMult: 2.5, alienCols: 11, alienRows: 6, lives: 5, barriers: 4 },
     } as const
 
     for (const playerCount of [1, 2, 3, 4] as const) {
-      it(`${playerCount} player(s): exact pre-refactor values`, () => {
+      it(`${playerCount} player(s): exact ship-v2 values`, () => {
         const expected = golden[playerCount]
         const scaled = getScaledConfig(playerCount, 1, DEFAULT_DIFFICULTY)
 
@@ -49,8 +47,8 @@ describe('getScaledConfig', () => {
       expect(DEFAULT_DIFFICULTY.base.alienMoveIntervalTicks).toBe(DEFAULT_CONFIG.baseAlienMoveIntervalTicks)
     })
 
-    it('is named ship-v1 with shared lives and a zero wave ramp', () => {
-      expect(DEFAULT_DIFFICULTY.name).toBe('ship-v1')
+    it('is named ship-v2 with shared lives and a zero wave ramp', () => {
+      expect(DEFAULT_DIFFICULTY.name).toBe('ship-v2')
       expect(DEFAULT_DIFFICULTY.livesMode).toBe('shared')
       expect(DEFAULT_DIFFICULTY.waveRamp).toEqual({ speedPctPerWave: 0, shootPctPerWave: 0, maxWaveForRamp: 8 })
     })

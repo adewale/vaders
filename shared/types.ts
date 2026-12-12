@@ -15,6 +15,9 @@ interface Position {
 
 // ─── Layout Constants ─────────────────────────────────────────────────────────
 
+// Application close code for a stale connection that the client will retry.
+export const RECONNECT_CLOSE_CODE = 4000
+
 /** Standard game dimensions - fixed size for all players */
 export const STANDARD_WIDTH = 120
 export const STANDARD_HEIGHT = 36
@@ -75,6 +78,7 @@ export interface Player {
   // fired by the tick reducer when the cooldown ends (see SHOT_BUFFER_TICKS in
   // worker/src/game/reducer.ts). Optional so older persisted states load.
   shotQueuedTick?: number | null
+  rejoinUntil?: number // UTC epoch ms, only while the disconnected seat is reserved
   alive: boolean
   lives: number // CANONICAL per-player life counter: decremented on death in
   // the reducer, controls respawn (player respawns if lives > 0).
@@ -338,7 +342,7 @@ export interface ScaledConfig {
   alienShootProbability: number // Probability per tick (~0.017 to 0.042)
   alienCols: number // Grid columns (11-15 based on player count)
   alienRows: number // Grid rows (5-6 based on player count)
-  lives: number // Shared lives pool (3 solo, 5 coop with DEFAULT_DIFFICULTY)
+  lives: number // Starting lives per player (3 solo, 5 coop with DEFAULT_DIFFICULTY)
   barriers: number // Number of barriers placed at game start
 }
 
@@ -370,15 +374,9 @@ export interface DifficultyConfig {
   }
 }
 
-/**
- * The shipped difficulty document. Reproduces the pre-extraction hardcoded
- * values bit-for-bit (scaling table, 3/5 lives, min(4, playerCount + 2)
- * barriers, no wave ramp) — golden tests in worker/src/game/scaling.test.ts
- * enforce this. Tuning changes ship as deliberate new configs, never as
- * silent edits here.
- */
+/** ship-v2 keeps space for a horizontal step in both directions at every player count. */
 export const DEFAULT_DIFFICULTY: DifficultyConfig = {
-  name: 'ship-v1',
+  name: 'ship-v2',
   base: {
     alienShootRate: 0.016, // matches DEFAULT_CONFIG.baseAlienShootRate
     alienMoveIntervalTicks: 18, // matches DEFAULT_CONFIG.baseAlienMoveIntervalTicks
@@ -386,8 +384,8 @@ export const DEFAULT_DIFFICULTY: DifficultyConfig = {
   perPlayerCount: {
     1: { speedMult: 1.0, shootMult: 1.0, cols: 11, rows: 5, lives: 3, barriers: 3 }, // base rate
     2: { speedMult: 1.25, shootMult: 1.5, cols: 11, rows: 5, lives: 5, barriers: 4 }, // 50% more shooting
-    3: { speedMult: 1.5, shootMult: 2.0, cols: 13, rows: 5, lives: 5, barriers: 4 }, // 2x shooting
-    4: { speedMult: 1.75, shootMult: 2.5, cols: 13, rows: 6, lives: 5, barriers: 4 }, // 2.5x shooting
+    3: { speedMult: 1.5, shootMult: 2.0, cols: 11, rows: 5, lives: 5, barriers: 4 }, // 2x shooting
+    4: { speedMult: 1.75, shootMult: 2.5, cols: 11, rows: 6, lives: 5, barriers: 4 }, // 2.5x shooting
   },
   livesMode: 'shared',
   waveRamp: {
@@ -422,7 +420,8 @@ export function validateDifficultyConfig(value: unknown): string[] {
     issues.push('base must be an object')
   } else {
     if (!isFiniteNonNegative(base.alienShootRate)) issues.push('base.alienShootRate must be a finite number >= 0')
-    if (!isFinitePositive(base.alienMoveIntervalTicks)) issues.push('base.alienMoveIntervalTicks must be a finite number > 0')
+    if (!isFinitePositive(base.alienMoveIntervalTicks))
+      issues.push('base.alienMoveIntervalTicks must be a finite number > 0')
   }
 
   const perPlayerCount = c.perPlayerCount as Record<string, unknown> | undefined
@@ -435,12 +434,15 @@ export function validateDifficultyConfig(value: unknown): string[] {
         issues.push(`perPlayerCount.${count} is missing`)
         continue
       }
-      if (!isFinitePositive(entry.speedMult)) issues.push(`perPlayerCount.${count}.speedMult must be a finite number > 0`)
-      if (!isFinitePositive(entry.shootMult)) issues.push(`perPlayerCount.${count}.shootMult must be a finite number > 0`)
+      if (!isFinitePositive(entry.speedMult))
+        issues.push(`perPlayerCount.${count}.speedMult must be a finite number > 0`)
+      if (!isFinitePositive(entry.shootMult))
+        issues.push(`perPlayerCount.${count}.shootMult must be a finite number > 0`)
       if (!isFinitePositive(entry.cols)) issues.push(`perPlayerCount.${count}.cols must be a finite number > 0`)
       if (!isFinitePositive(entry.rows)) issues.push(`perPlayerCount.${count}.rows must be a finite number > 0`)
       if (!isFinitePositive(entry.lives)) issues.push(`perPlayerCount.${count}.lives must be a finite number > 0`)
-      if (!isFiniteNonNegative(entry.barriers)) issues.push(`perPlayerCount.${count}.barriers must be a finite number >= 0`)
+      if (!isFiniteNonNegative(entry.barriers))
+        issues.push(`perPlayerCount.${count}.barriers must be a finite number >= 0`)
     }
   }
 
@@ -452,12 +454,52 @@ export function validateDifficultyConfig(value: unknown): string[] {
   if (typeof waveRamp !== 'object' || waveRamp === null) {
     issues.push('waveRamp must be an object')
   } else {
-    if (!isFiniteNonNegative(waveRamp.speedPctPerWave)) issues.push('waveRamp.speedPctPerWave must be a finite number >= 0')
-    if (!isFiniteNonNegative(waveRamp.shootPctPerWave)) issues.push('waveRamp.shootPctPerWave must be a finite number >= 0')
+    if (!isFiniteNonNegative(waveRamp.speedPctPerWave))
+      issues.push('waveRamp.speedPctPerWave must be a finite number >= 0')
+    if (!isFiniteNonNegative(waveRamp.shootPctPerWave))
+      issues.push('waveRamp.shootPctPerWave must be a finite number >= 0')
     if (!isFinitePositive(waveRamp.maxWaveForRamp)) issues.push('waveRamp.maxWaveForRamp must be a finite number > 0')
   }
 
+  if (issues.length) return issues
+
+  const config = value as DifficultyConfig
+  const { alienShootRate, alienMoveIntervalTicks } = config.base
+  const { maxWaveForRamp, shootPctPerWave, speedPctPerWave } = config.waveRamp
+  if (alienShootRate > 1) issues.push('base.alienShootRate must be at most 1')
+  if (!Number.isSafeInteger(alienMoveIntervalTicks)) issues.push('base.alienMoveIntervalTicks must be an integer')
+  if (!Number.isSafeInteger(maxWaveForRamp)) issues.push('waveRamp.maxWaveForRamp must be an integer')
+  for (const count of [1, 2, 3, 4] as const) {
+    const entry = config.perPlayerCount[count]
+    const path = `perPlayerCount.${count}`
+    for (const key of ['rows', 'cols', 'lives', 'barriers'] as const) {
+      if (!Number.isSafeInteger(entry[key])) issues.push(`${path}.${key} must be an integer`)
+    }
+    const left = formationStartX(entry.cols, STANDARD_WIDTH)
+    const right = left + (entry.cols - 1) * LAYOUT.ALIEN_COL_SPACING
+    if (left - ALIEN_MOVE_STEP <= LAYOUT.ALIEN_MIN_X || right + ALIEN_MOVE_STEP >= LAYOUT.ALIEN_MAX_X) {
+      issues.push(`${path}.cols leaves no room to move`)
+    }
+    const bottom = LAYOUT.ALIEN_START_Y + (entry.rows - 1) * LAYOUT.ALIEN_ROW_SPACING
+    if (bottom + LAYOUT.ALIEN_HEIGHT > LAYOUT.BARRIER_Y) issues.push(`${path}.rows overlaps the barriers`)
+    if (entry.barriers * BARRIER_SHAPE_COLS * HITBOX.BARRIER_SEGMENT_WIDTH > STANDARD_WIDTH) {
+      issues.push(`${path}.barriers exceeds screen width`)
+    }
+    const ramp = maxWaveForRamp - 1
+    const chance = alienShootRate * (entry.shootMult * (1 + shootPctPerWave * ramp))
+    if (!Number.isFinite(chance) || chance > 1) issues.push(`${path} shot probability exceeds 1`)
+    if (
+      !Number.isFinite(entry.speedMult * (1 + speedPctPerWave * ramp)) ||
+      !Number.isFinite(alienMoveIntervalTicks / entry.speedMult)
+    )
+      issues.push(`${path} invalid move interval`)
+  }
   return issues
+}
+
+function formationStartX(cols: number, width: number): number {
+  const gridWidth = (cols - 1) * LAYOUT.ALIEN_COL_SPACING + LAYOUT.ALIEN_WIDTH
+  return Math.floor((width - gridWidth) / 2)
 }
 
 /** Event names that can be emitted during gameplay (matches ServerEvent.name) */
@@ -486,6 +528,7 @@ export interface GameState {
   roomCode: string // 6-char base36 (0-9, A-Z) user-visible room code
   mode: 'solo' | 'coop'
   status: GameStatus
+  result: 'victory' | 'defeat' | null
   tick: number
   rngSeed: number // Seeded RNG state for determinism
 
@@ -588,9 +631,7 @@ export function createAlienFormation(
   idGenerator?: () => string,
 ): AlienEntity[] {
   const aliens: AlienEntity[] = []
-  // Calculate grid width using sprite width
-  const gridWidth = (cols - 1) * LAYOUT.ALIEN_COL_SPACING + LAYOUT.ALIEN_WIDTH
-  const startX = Math.floor((screenWidth - gridWidth) / 2)
+  const startX = formationStartX(cols, screenWidth)
 
   let idCounter = 0
   const generateId = idGenerator || (() => `alien-${idCounter++}`)

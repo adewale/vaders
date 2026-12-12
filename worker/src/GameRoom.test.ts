@@ -3,7 +3,9 @@
 
 import { describe, it, expect, vi, type Mock } from 'vitest'
 import { GameRoom, type Env } from './GameRoom'
-import { COUNTDOWN_SECONDS, DEFAULT_DIFFICULTY, WIPE_TIMING } from '../../shared/types'
+import { buildInitialSimState } from './sim/runner'
+import { createTestAlien, createTestBullet } from './test-utils'
+import { COUNTDOWN_SECONDS, DEFAULT_DIFFICULTY, WIPE_TIMING, LAYOUT, getAliens } from '../../shared/types'
 import type { DifficultyConfig, GameState } from '../../shared/types'
 
 // Response type helpers
@@ -719,7 +721,7 @@ describe('WebSocket Message Handling', () => {
         expect(invalid).toBeDefined()
         expect(invalid?.reason).toBe('json_parse_failed')
         // The game still started normally on defaults
-        expect(findLoggedEvent(consoleLogSpy, 'game_start')?.difficultyConfigName).toBe('ship-v1')
+        expect(findLoggedEvent(consoleLogSpy, 'game_start')?.difficultyConfigName).toBe('ship-v2')
       } finally {
         consoleLogSpy.mockRestore()
       }
@@ -1705,9 +1707,9 @@ describe('4-Player Room Full Scenario', () => {
     state = JSON.parse(ctx._sqlData.game_state.data) as GameState
     expect(state.status).toBe('playing')
 
-    // 4-player config should have 13 columns and 6 rows of aliens (13*6 = 78 aliens)
+    // 4-player config should have 11 columns and 6 rows of aliens
     const aliens = state.entities.filter((e) => e.kind === 'alien')
-    expect(aliens.length).toBe(78) // 13 cols * 6 rows
+    expect(aliens.length).toBe(66) // 11 cols * 6 rows
 
     // Should have 5 shared lives (coop mode)
     expect(state.lives).toBe(5)
@@ -2761,5 +2763,230 @@ describe('Error Handling', () => {
       expect(errorCall).toBeDefined()
       expect(JSON.parse(errorCall![0]).message).toBe('Already in room')
     })
+  })
+})
+
+describe('room lifecycle and recovery', () => {
+  const current = (room: GameRoom) => (room as unknown as { game: GameState }).game
+  async function lobby(count: number, compactClients = 0) {
+    const room = await createInitializedGameRoom()
+    const peers = Array.from({ length: count }, createMockWebSocket)
+    room.ctx._webSockets.push(...peers)
+    for (const [index, ws] of peers.entries()) {
+      await room.gameRoom.webSocketMessage(
+        ws as unknown as WebSocket,
+        JSON.stringify({
+          type: 'join',
+          name: 'TestPlayer',
+          compactSync: index < compactClients || undefined,
+        }),
+      )
+    }
+    const send = (index: number, type: string, payload = {}) =>
+      room.gameRoom.webSocketMessage(peers[index] as unknown as WebSocket, JSON.stringify({ type, ...payload }))
+    const leave = async (index: number, clean = true) => {
+      room.ctx._webSockets.splice(room.ctx._webSockets.indexOf(peers[index]), 1)
+      await room.gameRoom.webSocketClose(peers[index] as unknown as WebSocket, clean ? 1000 : 1006, '', clean)
+    }
+    const start = async () => {
+      if (count === 1) await send(0, 'start_solo')
+      else {
+        for (let i = 0; i < count; i++) await send(i, 'ready')
+        for (let i = 0; i < COUNTDOWN_SECONDS; i++) await room.gameRoom.alarm()
+      }
+      await completeWipePhases(room.gameRoom)
+    }
+    const state = () => current(room.gameRoom)
+    const frames = (index: number) => peers[index].send.mock.calls.map(([msg]) => JSON.parse(msg))
+    return { ...room, peers, send, leave, start, state, frames }
+  }
+
+  it.each([
+    1, 2, 3, 4,
+  ])('matches simulator spawns and moves sideways before dropping with %i players', async (count) => {
+    const { start, state, gameRoom } = await lobby(count)
+    await start()
+    const positions = (s: GameState) => Object.values(s.players).map((p) => p.x)
+    expect(positions(state())).toEqual(positions(buildInitialSimState(DEFAULT_DIFFICULTY, count, 1)))
+    const first = getAliens(state().entities)[0]
+    for (let i = 0; i < 20 && first.x === getAliens(state().entities)[0].x; i++) await gameRoom.alarm()
+    const moved = getAliens(state().entities)[0]
+    expect(moved.x).toBeGreaterThan(first.x)
+    expect(moved.y).toBe(first.y)
+  })
+
+  it.each([
+    true,
+    false,
+  ])('keeps ready survivors moving through countdown (departing player ready=%s)', async (ready) => {
+    const { send, leave, state, ctx, gameRoom } = await lobby(3)
+    await send(0, 'ready')
+    await send(2, 'ready')
+    if (ready) await send(1, 'ready')
+    await leave(1)
+    expect(state().status).toBe('countdown')
+    expect(ctx._alarm()).not.toBeNull()
+    for (let i = 0; i < COUNTDOWN_SECONDS; i++) await gameRoom.alarm()
+    expect(Object.values(state().players).map((p) => [p.slot, p.x])).toEqual([
+      [1, 40],
+      [3, 80],
+    ])
+  })
+
+  it('refreshes discovery after unready and runs the countdown through a registry outage', async () => {
+    const { send, env, ctx, state, gameRoom, frames } = await lobby(2)
+    const { register } = (env.MATCHMAKER as unknown as { get(): { register: Mock } }).get()
+    await send(0, 'ready')
+    await send(1, 'ready')
+    await send(0, 'unready')
+    expect(register).toHaveBeenLastCalledWith('TEST01', 2, 'waiting', expect.anything())
+    expect(ctx._alarm()).toBeNull()
+    register.mockRejectedValueOnce(new Error('registry unavailable'))
+    await send(0, 'ready')
+    expect(ctx._alarm()).not.toBeNull()
+    expect(frames(0).some((m) => m.code === 'invalid_message')).toBe(false)
+    for (let i = 0; i < COUNTDOWN_SECONDS; i++) await gameRoom.alarm()
+    expect(state().status).toBe('wipe_hold')
+    await Promise.all(ctx.waitUntil.mock.calls.map(([promise]) => promise))
+    expect(register).toHaveBeenLastCalledWith('TEST01', 2, 'wipe_hold', expect.anything())
+  })
+
+  it.each([true, false])('reconstructs only unexpired reservations (expired=%s)', async (expired) => {
+    const { start, leave, ctx, env, frames, state } = await lobby(2)
+    await start()
+    const { rejoinToken, playerId } = frames(0)[0]
+    state().score = 123
+    await leave(0, false)
+    const deadline = state().players[playerId].rejoinUntil!
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(deadline + (expired ? 1 : -1))
+    try {
+      const restored = new GameRoom(ctx as unknown as DurableObjectState, env)
+      await ctx.blockConcurrencyWhile.mock.results.at(-1)!.value
+      const socket = createMockWebSocket()
+      ctx._webSockets.push(socket)
+      await restored.webSocketMessage(
+        socket as unknown as WebSocket,
+        JSON.stringify({ type: 'rejoin', token: rejoinToken }),
+      )
+      const reply = JSON.parse(socket.send.mock.calls[0][0])
+      if (expired) {
+        expect(reply.code).toBe('invalid_rejoin')
+        expect(current(restored).players[playerId]).toBeUndefined()
+      } else {
+        expect(reply.playerId).toBe(playerId)
+        expect(reply.state.score).toBe(123)
+        expect(reply.state.players[playerId].slot).toBe(1)
+        expect(reply.state.players[playerId].rejoinUntil).toBeUndefined()
+      }
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('ignores a delayed close on a replaced connection', async () => {
+    const { start, peers, state, frames, gameRoom, ctx } = await lobby(1)
+    await start()
+    const { rejoinToken, playerId } = frames(0)[0]
+    const replacement = createMockWebSocket()
+    ctx._webSockets.push(replacement)
+    await gameRoom.webSocketMessage(
+      replacement as unknown as WebSocket,
+      JSON.stringify({ type: 'rejoin', token: rejoinToken }),
+    )
+    await gameRoom.webSocketClose(peers[0] as unknown as WebSocket, 1000, '', true)
+    expect(state().status).toBe('playing')
+    expect(state().players[playerId].rejoinUntil).toBeUndefined()
+  })
+
+  it('discards pending movement and shots on unexpected disconnect', async () => {
+    const { start, state, leave, send, gameRoom } = await lobby(1)
+    await start()
+    const ship = () => Object.values(state().players)[0]
+    const origin = ship().x
+    ship().shotQueuedTick = state().tick
+    await send(0, 'input', { held: { left: false, right: true } })
+    await send(0, 'shoot')
+    await leave(0, false)
+    for (let i = 0; i < 8; i++) await gameRoom.alarm()
+    expect(ship().x).toBe(origin)
+    expect(ship().shotQueuedTick).toBeNull()
+    expect(state().entities.some((e) => e.kind === 'bullet' && e.ownerId === ship().id)).toBe(false)
+  })
+
+  it('recovers a full mid-wave checkpoint with less than half a second of rollback', async () => {
+    const { start, send, gameRoom, ctx, env, state } = await lobby(1)
+    await start()
+    await send(0, 'input', { held: { left: false, right: true } })
+    state().score = 100
+    for (let i = 0; i < 45; i++) await gameRoom.alarm()
+    const checkpoint = structuredClone(state())
+    for (let i = 0; i < 14; i++) await gameRoom.alarm()
+    const restored = new GameRoom(ctx as unknown as DurableObjectState, env)
+    await ctx.blockConcurrencyWhile.mock.results.at(-1)!.value
+    expect(current(restored)).toEqual(checkpoint)
+    expect(state().tick - current(restored).tick).toBeLessThan(15)
+  })
+
+  it.each([
+    false,
+    true,
+  ])('emits one terminal defeat on last life (simultaneous wave clear=%s)', async (simultaneous) => {
+    const { start, state, gameRoom, frames, ctx } = await lobby(1)
+    await start()
+    const player = Object.values(state().players)[0]
+    player.lives = 1
+    state().entities = [createTestAlien('a', 10, 6), createTestBullet('down', player.x, LAYOUT.PLAYER_Y - 1, null, 1)]
+    if (simultaneous) state().entities.push(createTestBullet('up', 11, 7, player.id, -1))
+    await gameRoom.alarm()
+    expect(state()).toMatchObject({ status: 'game_over', result: 'defeat', wave: 1 })
+    if (simultaneous) expect(state().score).toBeGreaterThan(0)
+    expect(frames(0).filter((m) => m.name === 'game_over')).toHaveLength(1)
+    expect(frames(0).some((m) => m.name === 'wave_complete')).toBe(false)
+    expect(JSON.parse(ctx._sqlData.game_state.data).result).toBe('defeat')
+  })
+
+  it('keeps full sync compatibility and bounds four-player tick traffic and checkpoint writes', async () => {
+    const { start, frames, peers, gameRoom, ctx, state, send } = await lobby(4, 3)
+    await start()
+    const baseline = frames(0).find((m) => m.type === 'sync' && m.state.status === 'wipe_hold')
+    expect(baseline.state.difficulty).toEqual(DEFAULT_DIFFICULTY)
+    for (const ws of peers) ws.send.mockClear()
+    ctx.storage.sql.exec.mockClear()
+    for (let tick = 0; tick < 30; tick++) await gameRoom.alarm()
+    const compact = frames(0).filter((m) => m.type === 'sync')
+    const full = frames(3).filter((m) => m.type === 'sync')
+    expect(compact).toHaveLength(30)
+    const encoder = new TextEncoder()
+    const bytes = (message: unknown) => encoder.encode(JSON.stringify(message)).length
+    for (const [i, frame] of compact.entries()) {
+      expect(frame.compact).toBe(true)
+      expect(frame.state).not.toHaveProperty('config')
+      expect(frame.state).not.toHaveProperty('difficulty')
+      expect({ ...frame.state, config: baseline.state.config, difficulty: baseline.state.difficulty }).toEqual(
+        full[i].state,
+      )
+      expect(bytes(full[i]) - bytes(frame)).toBeGreaterThan(700)
+    }
+    expect(compact.reduce((n, m) => n + bytes(m), 0) * 4).toBeLessThan(1_500_000)
+    const writes = ctx.storage.sql.exec.mock.calls.filter(([q]) => q.includes('INSERT OR REPLACE INTO game_state'))
+    expect(writes).toHaveLength(2)
+    state().tick = 299
+    await gameRoom.alarm()
+    expect(frames(0).at(-1).state.config).toEqual(baseline.state.config)
+    await send(0, 'forfeit')
+    expect(frames(0).at(-1).state).toMatchObject({ result: 'defeat', difficulty: DEFAULT_DIFFICULTY })
+  })
+
+  it('expires never-joined rooms and drains the last player during a wipe', async () => {
+    const empty = await lobby(0)
+    expect(empty.ctx._alarm()).not.toBeNull()
+    await empty.gameRoom.alarm()
+    expect(empty.ctx._sqlData.game_state).toBeUndefined()
+    const game = await lobby(1)
+    await game.send(0, 'start_solo')
+    await game.leave(0)
+    expect(game.state().status).toBe('game_over')
+    await game.gameRoom.alarm()
+    expect(game.ctx._sqlData.game_state).toBeUndefined()
   })
 })

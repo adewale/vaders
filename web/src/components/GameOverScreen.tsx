@@ -43,7 +43,7 @@ interface GameOverScreenProps {
 }
 
 export function GameOverScreen({ state, playerId, onReplay, onQuit }: GameOverScreenProps) {
-  const isVictory = state.lives > 0
+  const isVictory = state.result === 'victory'
   const player = playerId ? state.players[playerId] : null
   const leaderboard = useMemo(() => rankPlayers(state.players), [state.players])
 

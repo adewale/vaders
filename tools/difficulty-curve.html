@@ -195,8 +195,8 @@
         <div class="pc-label pc1">cols</div>
         <div><input type="number" id="c_1" step="1" value="11"></div>
         <div><input type="number" id="c_2" step="1" value="11"></div>
-        <div><input type="number" id="c_3" step="1" value="13"></div>
-        <div><input type="number" id="c_4" step="1" value="13"></div>
+        <div><input type="number" id="c_3" step="1" value="11"></div>
+        <div><input type="number" id="c_4" step="1" value="11"></div>
         <div></div>
 
         <div class="pc-label pc1">rows</div>
@@ -272,7 +272,7 @@
       <div class="note">
         <strong>Difficulty score</strong> = (threat-per-sec ÷ effective-lives-per-player) × pace ÷ barrier-protection.
         Higher scores suggest harder waves. The estimate excludes invasions.
-        Formations with 13 or more columns can descend on every move and end the game early.
+        The server rejects formations with 13 or more columns because they cannot move horizontally.
       </div>
     </div>
 
@@ -497,8 +497,8 @@ const PRESETS = {
     pc: {
       1: { s: 1.0,  sh: 1.0, c: 11, r: 5, l: 3, b: 3 },
       2: { s: 1.25, sh: 1.5, c: 11, r: 5, l: 5, b: 4 },
-      3: { s: 1.5,  sh: 2.0, c: 13, r: 5, l: 5, b: 4 },
-      4: { s: 1.75, sh: 2.5, c: 13, r: 6, l: 5, b: 4 },
+      3: { s: 1.5,  sh: 2.0, c: 11, r: 5, l: 5, b: 4 },
+      4: { s: 1.75, sh: 2.5, c: 11, r: 6, l: 5, b: 4 },
     },
     livesMode: "shared",
   },
@@ -509,7 +509,7 @@ const PRESETS = {
       1: { s: 1.0,  sh: 1.0, c: 11, r: 5, l: 3, b: 3 },
       2: { s: 1.1,  sh: 1.2, c: 11, r: 5, l: 6, b: 4 },
       3: { s: 1.2,  sh: 1.4, c: 12, r: 5, l: 8, b: 4 },
-      4: { s: 1.3,  sh: 1.6, c: 13, r: 5, l: 10, b: 4 },
+      4: { s: 1.3,  sh: 1.6, c: 11, r: 5, l: 10, b: 4 },
     },
     livesMode: "shared",
   },
@@ -531,7 +531,7 @@ const PRESETS = {
       1: { s: 1.0,  sh: 1.0, c: 11, r: 5, l: 3, b: 3 },
       2: { s: 1.1,  sh: 1.2, c: 11, r: 5, l: 3, b: 4 },
       3: { s: 1.2,  sh: 1.4, c: 12, r: 5, l: 3, b: 4 },
-      4: { s: 1.3,  sh: 1.6, c: 13, r: 5, l: 3, b: 4 },
+      4: { s: 1.3,  sh: 1.6, c: 11, r: 5, l: 3, b: 4 },
     },
     livesMode: "per-player",
   },

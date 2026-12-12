@@ -123,7 +123,7 @@ describe('in-place replay: state reset triggers on tick rewind', () => {
   it('confettiStarted is cleared on tick rewind so a second victory re-fires', () => {
     resetEffects()
     // Drive the renderer into a victory state (confettiStarted = true).
-    const victory = state(100, { status: 'game_over', lives: 3 })
+    const victory = state(100, { status: 'game_over', result: 'victory', lives: 3 })
     buildDrawCommands(victory, null, null)
     // Stopping + un-victorying within the same match should not clear;
     // only a full restart should.
@@ -322,7 +322,7 @@ describe('in-place replay: EVERY match-scoped accumulator resets on tick rewind'
     // Separately: confettiStarted flips on victory entry. Do this after
     // the main snapshot because victory advances ticks (shimmers decay)
     // and we want to prove confettiStarted also resets.
-    const victory = state(13, { status: 'game_over', lives: 3 })
+    const victory = state(13, { status: 'game_over', result: 'victory', lives: 3 })
     buildDrawCommands(victory, null, t12)
     expect(_getMatchStateForTests().confettiStarted).toBe(true)
 

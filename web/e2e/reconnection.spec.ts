@@ -1,37 +1,49 @@
 import { test, expect } from '@playwright/test'
+import type { GameWindow } from './gameWindow'
+import { RECONNECT_CLOSE_CODE } from '../../shared/types'
 
-test.describe('Reconnection', () => {
-  // These tests verify that the web client can recover from a temporary
-  // network interruption. The client should detect the dropped WebSocket
-  // connection, show a reconnecting indicator, and automatically
-  // re-establish the connection when the network is restored.
+type WithSocket = GameWindow & { gameSocket: WebSocket }
 
-  test('reconnects after brief disconnect', async ({ page, context }) => {
-    // Start a solo game so we have an active WebSocket connection
-    await page.goto('/')
-    await page.locator('text=SOLO GAME').waitFor({ state: 'visible' })
-    await page.click('body')
-    await page.keyboard.press('1')
-    await expect(page.locator('[data-testid="game-canvas"]')).toBeVisible({ timeout: 10000 })
-
-    // Simulate a network interruption by toggling the browser offline.
-    // This will cause the WebSocket connection to drop.
-    //
-    // TODO: Use Playwright's network control to go offline:
-    // await context.setOffline(true)
-
-    // The client should detect the disconnect and show a reconnecting
-    // indicator (e.g. a "Reconnecting..." overlay or status message)
-    //
-    // TODO: await expect(page.locator('[data-testid="reconnecting"]')).toBeVisible({ timeout: 5000 })
-
-    // Restore the network connection
-    // TODO: await context.setOffline(false)
-
-    // The client should automatically reconnect and resume showing
-    // the game state. The reconnecting indicator should disappear.
-    //
-    // TODO: await expect(page.locator('[data-testid="reconnecting"]')).not.toBeVisible({ timeout: 10000 })
-    // TODO: await expect(page.locator('[data-testid="game-canvas"]')).toBeVisible()
+test('a dropped connection resumes the same active seat and clock', async ({ page }) => {
+  // Capture only the game socket. Closing it with the watchdog's retry code
+  // exercises the normal close, reconnect, token and rejoin path.
+  await page.addInitScript(() => {
+    const NativeSocket = window.WebSocket
+    window.WebSocket = class extends NativeSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        if (this.url.includes('/room/')) {
+          const w = window as WithSocket
+          w.gameSocket = this
+        }
+      }
+    }
   })
+  await page.goto('/solo')
+  await page.waitForFunction(() => (window as WithSocket).__VADERS_STATE__?.status === 'playing')
+  const seat = await page.evaluate((code) => {
+    const w = window as WithSocket
+    const before = { id: w.__VADERS_PLAYER_ID__, tick: w.__VADERS_STATE__.tick, room: w.__VADERS_STATE__.roomCode }
+    w.gameSocket.close(code, 'Heartbeat timeout')
+    return before
+  }, RECONNECT_CLOSE_CODE)
+  expect(seat.id).toBeTruthy()
+  await expect(page.getByTestId('loading-spinner')).toContainText('Reconnecting')
+  await page.waitForFunction(
+    ({ id, tick, room }) => {
+      const w = window as WithSocket
+      const game = w.__VADERS_STATE__
+      return (
+        w.__VADERS_CONNECTED__ &&
+        w.__VADERS_PLAYER_ID__ === id &&
+        game?.roomCode === room &&
+        game.tick > tick &&
+        game.players[id] &&
+        Object.keys(game.players).length === 1
+      )
+    },
+    seat,
+    { timeout: 12000 },
+  )
+  await expect(page.getByTestId('game-canvas')).toBeVisible()
 })

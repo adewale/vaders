@@ -654,6 +654,10 @@ describe('registry bounding', () => {
       createRequest('POST', '/register', { roomCode: 'NEWBIE', playerCount: 0, status: 'waiting' }),
     )
     expect(rejected.status).toBe(503)
+    await matchmaker.find()
+    await matchmaker.unregister('ABSENT')
+    await matchmaker.register('ABSENT', 0, 'game_over')
+    expect(mockState.storage.put).not.toHaveBeenCalled()
     const stored = mockState._storage.get('rooms') as Record<string, unknown>
     expect(stored.NEWBIE).toBeUndefined()
     expect(Object.keys(stored).length).toBe(MAX_TRACKED_ROOMS)
@@ -663,5 +667,8 @@ describe('registry bounding', () => {
       createRequest('POST', '/register', { roomCode: 'R00000', playerCount: 2, status: 'waiting' }),
     )
     expect(updated.status).toBe(200)
+    expect(mockState.storage.put).toHaveBeenCalledTimes(1)
+    const bytes = new TextEncoder().encode(JSON.stringify(stored)).length
+    expect(bytes).toBeLessThan(96 * 1024) // leave headroom under the 128 KiB KV limit
   })
 })

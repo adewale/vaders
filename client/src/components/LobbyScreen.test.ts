@@ -40,6 +40,7 @@ function createMockGameState(overrides: Partial<GameState> = {}): GameState {
   return {
     roomCode: 'XYZ789',
     mode: 'coop',
+    result: null,
     status: 'waiting',
     tick: 0,
     rngSeed: 12345,

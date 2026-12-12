@@ -133,7 +133,7 @@
 <details>
   <summary>How to read this report</summary>
   <div class="panel">
-    <p><strong>Per-wave hazard</strong> — Following Aponte, Levieux &amp; Natkin (2011), difficulty is the <em>probability of failure at a task</em>: each point is the chance a game that reached wave w is lost during wave w. This is the headline view — compare configs at the same player count.</p>
+    <p><strong>Per-wave hazard</strong> measures the loss rate among games that finished the wave, either by clearing it or losing. Capped games on their last wave have unknown outcomes. A high number of unfinished games can bias this estimate.</p>
     <p><strong>Kaplan-Meier survival</strong> — Standard survival analysis as used in game analytics (e.g. Drachen et&nbsp;al.): the fraction of games still going after t seconds. Games that hit the simulation tick cap are right-censored (they leave the at-risk pool but never count as losses), so the curve is honest about unfinished games.</p>
     <p><strong>Flow channel</strong> — Csikszentmihalyi's flow model, as adapted for game pacing by Jenova Chen and Jesse Schell: challenge over time should stay inside a band between boredom (too easy) and anxiety (too hard). Here the challenge proxy is mean lives lost per wave; tune the band edges to your taste and check whether the curve stays inside. <em>Caveat seen in real data:</em> a config can show low lives-lost yet 100% hazard (instant defeat by alien invasion) — always read this view together with the hazard view.</p>
   </div>
@@ -180,13 +180,12 @@
   </div>
 
   <div class="chart-wrap headline">
-    <h3>Per-wave hazard — chance of losing during each wave (if you got there)</h3>
+    <h3>Loss rate among completed attempts</h3>
     <canvas id="hazardChart"></canvas>
     <div class="empty-note hidden" id="hazardEmpty"></div>
     <div class="note">
-      One line per config at the selected player count. Dashed/faded segments mean fewer than 10 games
-      reached that wave — treat those points as low-confidence. A flat-ish line is a constant-pressure game;
-      a spike means a wall at that wave; hazard 1.0 means no game survives that wave.
+      Dashed lines mark fewer than 10 completed attempts. A gap means there are no resolved outcomes.
+      <div id="unfinishedWaves"></div>
     </div>
   </div>
 
@@ -460,8 +459,13 @@ function selectedCells() {
 }
 
 function renderHazard(cells) {
+  document.getElementById("unfinishedWaves").textContent = "";
   if (setEmpty("hazardEmpty", "hazardChart", cells.length ? null : `No games for ${state.playerCount}p / ${state.policy}.`)) return;
+  const notes = document.getElementById("unfinishedWaves");
   const perConfig = cells.map((c) => ({ name: c.configName, rows: L.computeHazard(c.games) }));
+  notes.textContent = perConfig.flatMap(p => p.rows.filter(r => r.unfinished).map(r =>
+    `${p.name} W${r.wave} · ${r.unfinished} of ${r.reached} unfinished`
+  )).join("  •  ");
   const maxWave = Math.max(...perConfig.map((p) => p.rows.length));
   const labels = Array.from({ length: maxWave }, (_, i) => `W${i + 1}`);
 
@@ -498,15 +502,15 @@ function renderHazard(cells) {
           callbacks: {
             label: (c) => {
               const r = c.dataset.meta.rows[c.dataIndex];
-              if (!r) return null;
-              return `${c.dataset.label}: ${(r.hazard * 100).toFixed(1)}% lost in this wave (${r.diedIn}/${r.reached} games${r.lowConfidence ? ", LOW CONFIDENCE" : ""})`;
+              if (!r || r.hazard === null) return null;
+              return `${c.dataset.label}: ${(r.hazard * 100).toFixed(1)}% lost in this wave (${r.diedIn}/${r.resolved} completed, ${r.unfinished} unfinished${r.lowConfidence ? ", LOW CONFIDENCE" : ""})`;
             },
           },
         },
       },
       scales: {
-        ...baseScales("Wave", "Chance of losing during this wave"),
-        y: { ...baseScales("", "Chance of losing during this wave").y, min: 0, max: 1, ticks: { color: MUTED, callback: (v) => `${(v * 100).toFixed(0)}%` } },
+        ...baseScales("Wave", "Loss rate among completed attempts"),
+        y: { ...baseScales("", "Loss rate among completed attempts").y, min: 0, max: 1, ticks: { color: MUTED, callback: (v) => `${(v * 100).toFixed(0)}%` } },
       },
       animation: { duration: 150 },
     },
@@ -687,8 +691,9 @@ function renderSummary() {
               <div class="pc"><span>${c.playerCount} player${c.playerCount > 1 ? "s" : ""} · ${c.games} games</span>${c.isAnchor ? '<span class="tag">anchor</span>' : ""}</div>
               <div class="big">wave ${c.medianFinalWave}<span class="unit"> median</span></div>
               <div class="rows">
-                lost before wave 2: <b class="${earlyCls}">${(c.defeatBeforeWave2Rate * 100).toFixed(0)}%</b><br>
-                hit sim cap (survived): <b>${(c.capRate * 100).toFixed(0)}%</b><br>
+                lost before wave 2: <b class="${earlyCls}">${c.defeatBeforeWave2Rate === null ? "unknown" : `${(c.defeatBeforeWave2Rate * 100).toFixed(0)}%`}</b><br>
+                median survival · <b>${c.medianSurvivalSeconds === null ? "not reached" : `${c.medianSurvivalSeconds.toFixed(1)}s`}</b><br>
+                unfinished at cap · <b>${(c.capRate * 100).toFixed(0)}%</b><br>
                 vs anchor: <b>${c.vsAnchor === null ? "—" : c.vsAnchor.toFixed(2) + "×"}</b>
               </div>
             </div>`;
