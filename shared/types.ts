@@ -358,7 +358,7 @@ export interface DifficultyConfig {
       shootMult: number
       cols: number
       rows: number
-      lives: number // total pool (shared) — see livesMode
+      lives: number // starting lives for each player before livesMode scaling
       barriers: number
     }
   >

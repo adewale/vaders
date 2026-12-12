@@ -166,9 +166,10 @@
     <div class="panel">
       <h3>Per-player-count scaling</h3>
       <div class="toggle">
-        <button id="livesShared" class="active">Lives: shared pool</button>
-        <button id="livesPer">Lives: per player</button>
+        <button id="livesShared" class="active">Fixed per player</button>
+        <button id="livesPer">Scale by group size</button>
       </div>
+      <div class="note">Each player gets the listed lives in fixed mode (shared), or that amount multiplied by the player count in scaled mode (per-player).</div>
       <div class="pcgrid">
         <div></div>
         <div class="head">1p</div>
@@ -242,7 +243,7 @@
       <div class="note">
         <strong>Currently zero ramp ships in the game.</strong> Speed and shoot rate are constant from wave 1 onwards.
         Only barriers degrade across waves (they persist with their accumulated damage).
-        Use the bottom two sliders to model a hypothetical ramp.
+        Speed and shoot bonuses stop increasing at wave 8. Barrier loss is an estimate.
       </div>
     </div>
 
@@ -270,8 +271,8 @@
       <canvas id="curve"></canvas>
       <div class="note">
         <strong>Difficulty score</strong> = (threat-per-sec ÷ effective-lives-per-player) × pace ÷ barrier-protection.
-        Higher = harder. The dashed line is the "fun zone" — solo at wave 1.
-        If 4p starts already above the dashed line, multiplayer is harder than solo from the first second.
+        Higher scores suggest harder waves. The estimate excludes invasions.
+        Formations with 13 or more columns can descend on every move and end the game early.
       </div>
     </div>
 
@@ -336,15 +337,17 @@ function readInputs() {
 // Compute per-wave-1 derived metrics for a single player count
 function metricsAt(cfg, pc, wave) {
   const p = cfg.pc[pc];
-  const speedMult = p.speedMult * (1 + cfg.waveSpeedRamp * (wave - 1));
-  const shootMult = p.shootMult * (1 + cfg.waveShootRamp * (wave - 1));
+  const rampWaves = Math.min(wave, 8) - 1;
+  const speedMult = p.speedMult * (1 + cfg.waveSpeedRamp * rampWaves);
+  const shootMult = p.shootMult * (1 + cfg.waveShootRamp * rampWaves);
   const moveInterval = Math.max(1, Math.floor(cfg.baseMove / speedMult));
   const shootProb = cfg.baseShoot * shootMult;
   const aliens = p.cols * p.rows;
-  const alienShotsPerSec = aliens * shootProb * TICK_HZ;
+  // Only the lowest surviving alien in each column can shoot.
+  const alienShotsPerSec = p.cols * Math.min(1, shootProb) * TICK_HZ;
   const moveStepsPerSec = TICK_HZ / moveInterval;
-  const totalLives = p.lives;
-  const livesPerPlayer = livesMode === "shared" ? totalLives / pc : totalLives;
+  const livesPerPlayer = livesMode === "shared" ? p.lives : p.lives * pc;
+  const totalLives = livesPerPlayer * pc;
   const barrierHpFresh = p.barriers * BARRIER_HP_PER_BARRIER;
   const barrierProtection = Math.max(0.05, 1 - cfg.barrierLoss * (wave - 1)); // floor at 5% so we don't div-by-zero
   // Difficulty score: threat per second per life, scaled by pace, divided by barrier protection
@@ -353,7 +356,7 @@ function metricsAt(cfg, pc, wave) {
   // Time-to-loss (very rough): how many seconds until lives are exhausted assuming N% of bullets hit
   const hitRate = 0.05; // assume 5% of alien shots hit (rest miss / barriers)
   const lossPerSec = alienShotsPerSec * hitRate;
-  const ttd = livesPerPlayer / Math.max(0.001, lossPerSec);
+  const ttd = totalLives / Math.max(0.001, lossPerSec);
   return {
     speedMult, shootMult, moveInterval, shootProb, aliens,
     alienShotsPerSec, moveStepsPerSec, totalLives, livesPerPlayer,
@@ -515,9 +518,9 @@ const PRESETS = {
     waveSpeedRamp: 0, waveShootRamp: 0, barrierLoss: 0.30,
     pc: {
       1: { s: 1.0, sh: 1.0, c: 11, r: 5, l: 3, b: 3 },
-      2: { s: 1.0, sh: 1.0, c: 11, r: 5, l: 6, b: 4 },
-      3: { s: 1.0, sh: 1.0, c: 11, r: 5, l: 9, b: 4 },
-      4: { s: 1.0, sh: 1.0, c: 11, r: 5, l: 12, b: 4 },
+      2: { s: 1.0, sh: 1.0, c: 11, r: 5, l: 3, b: 4 },
+      3: { s: 1.0, sh: 1.0, c: 11, r: 5, l: 3, b: 4 },
+      4: { s: 1.0, sh: 1.0, c: 11, r: 5, l: 3, b: 4 },
     },
     livesMode: "per-player",
   },
@@ -526,9 +529,9 @@ const PRESETS = {
     waveSpeedRamp: 0.08, waveShootRamp: 0.10, barrierLoss: 0.30,
     pc: {
       1: { s: 1.0,  sh: 1.0, c: 11, r: 5, l: 3, b: 3 },
-      2: { s: 1.1,  sh: 1.2, c: 11, r: 5, l: 6, b: 4 },
-      3: { s: 1.2,  sh: 1.4, c: 12, r: 5, l: 9, b: 4 },
-      4: { s: 1.3,  sh: 1.6, c: 13, r: 5, l: 12, b: 4 },
+      2: { s: 1.1,  sh: 1.2, c: 11, r: 5, l: 3, b: 4 },
+      3: { s: 1.2,  sh: 1.4, c: 12, r: 5, l: 3, b: 4 },
+      4: { s: 1.3,  sh: 1.6, c: 13, r: 5, l: 3, b: 4 },
     },
     livesMode: "per-player",
   },
@@ -565,7 +568,7 @@ function init() {
   charts.threat = makeBar("threat", "Alien shots per second (wave 1)", v => v.toFixed(2));
   charts.pace = makeBar("pace", "Alien move steps per second (wave 1)", v => v.toFixed(2));
   charts.livesPerPlayer = makeBar("livesPerPlayer", "Effective lives per player", v => v.toFixed(1));
-  charts.ttd = makeBar("ttd", "Est. seconds-to-loss (5% hit rate)", v => v.toFixed(0) + "s");
+  charts.ttd = makeBar("ttd", "Seconds to exhaust lives (5% hit rate)", v => v.toFixed(0) + "s");
   charts.curve = makeLine();
 
   document.querySelectorAll("input").forEach(el => {

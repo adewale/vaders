@@ -29,8 +29,8 @@ export function getScaledConfig(playerCount: number, wave: number, difficulty: D
   const speedMult = entry.speedMult * (1 + speedPctPerWave * rampWaves)
   const shootMult = entry.shootMult * (1 + shootPctPerWave * rampWaves)
 
-  // The game's lives mechanics are a shared pool; 'per-player' mode just
-  // sizes the pool proportionally to player count.
+  // GameRoom and the simulator give each player this many lives.
+  // The 'per-player' config mode scales that grant by group size.
   const lives = difficulty.livesMode === 'per-player' ? entry.lives * playerCount : entry.lives
 
   return {
