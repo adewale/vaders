@@ -1,6 +1,8 @@
-import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { type ReactNode, useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { LaunchScreen, PLAYER_NAME_STORAGE_KEY } from './components/LaunchScreen'
 import { LobbyScreen } from './components/LobbyScreen'
+import { TouchGame } from './components/TouchGame'
+import { useDevice } from './components/DeviceGate'
 import { GameScreen } from './components/GameScreen'
 import { GameOverScreen } from './components/GameOverScreen'
 import { LoadingSpinner } from './components/LoadingSpinner'
@@ -117,6 +119,47 @@ function AppInner() {
       .catch(() => {})
   }, [getAudio])
 
+  const { touch } = useDevice()
+  const [muted, setMuted] = useState(false)
+  const [musicMuted, setMusicMuted] = useState(false)
+  const toggleAudio = useCallback(
+    (channel: 'sfx' | 'music') => {
+      const audio = getAudio()
+      audio.resume()
+      if (channel === 'sfx') {
+        audio.setMuted(!audio.isMuted())
+        setMuted(audio.isMuted())
+      } else {
+        audio.setMusicMuted(!audio.isMusicMuted())
+        setMusicMuted(audio.isMusicMuted())
+      }
+    },
+    [getAudio],
+  )
+
+  // Opening a room link bypasses the launch menu. A touch release is a
+  // trusted activation on mobile browsers, including Safari.
+  useEffect(() => {
+    if (!touch) return
+    const unlock = () => {
+      getAudio().resume()
+      kickSamples()
+    }
+    window.addEventListener('pointerup', unlock, true)
+    return () => window.removeEventListener('pointerup', unlock, true)
+  }, [touch, getAudio, kickSamples])
+
+  const audioControls = touch && (
+    <div className="touch-row">
+      <button type="button" aria-pressed={!muted} onClick={() => toggleAudio('sfx')}>
+        SFX {muted ? 'off' : 'on'}
+      </button>
+      <button type="button" aria-pressed={!musicMuted} onClick={() => toggleAudio('music')}>
+        Music {musicMuted ? 'off' : 'on'}
+      </button>
+    </div>
+  )
+
   const refreshPlayerName = useCallback(() => {
     try {
       setPlayerName(localStorage.getItem(PLAYER_NAME_STORAGE_KEY) || 'Player')
@@ -170,16 +213,9 @@ function AppInner() {
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
           onMatchmake={handleMatchmake}
-          onToggleMute={() => {
-            const audio = getAudio()
-            audio.resume()
-            audio.setMuted(!audio.isMuted())
-          }}
-          onToggleMusicMute={() => {
-            const audio = getAudio()
-            audio.resume()
-            audio.setMusicMuted(!audio.isMusicMuted())
-          }}
+          audioControls={audioControls}
+          onToggleMute={() => toggleAudio('sfx')}
+          onToggleMusicMute={() => toggleAudio('music')}
           onMenuSound={(kind) => {
             const audio = getAudio()
             audio.resume()
@@ -207,6 +243,8 @@ function AppInner() {
         onReplay={handleStartSolo}
         getAudio={getAudio}
         kickSamples={kickSamples}
+        audioControls={audioControls}
+        toggleAudio={toggleAudio}
       />
       <PauseOverlay />
       <ControlsCheatsheet />
@@ -243,6 +281,8 @@ function GameContainer({
   onReplay,
   getAudio,
   kickSamples,
+  audioControls,
+  toggleAudio,
 }: {
   serverUrl: string
   playerName: string
@@ -251,7 +291,10 @@ function GameContainer({
   onReplay: () => void
   getAudio: () => WebAudioAdapter
   kickSamples: () => void
+  audioControls: ReactNode
+  toggleAudio: (channel: 'sfx' | 'music') => void
 }) {
+  const { touch } = useDevice()
   const {
     serverState,
     prevState,
@@ -318,6 +361,41 @@ function GameContainer({
   serverStateRef.current = serverState
   playerIdRef.current = playerId
 
+  const fire = useCallback(() => {
+    shoot()
+    // Mirror the TUI's `playShootSound()` (client/src/hooks/useGameAudio.ts)
+    // so the local player hears their own shots. Pan stereo from the
+    // local player's x: center (x=60) = 0, left edge = -1, right edge = +1.
+    // Skip pan (and the sound) if we don't yet know which player we are
+    // — without a slot the pan would be ambiguous.
+    //
+    // The sound follows the server's shot rule: it plays now if the
+    // cooldown has ended, plays when a buffered shot fires, and stays
+    // silent for presses the server will drop or ignore.
+    const playLocalShot = () => {
+      const curState = serverStateRef.current
+      const curPlayerId = playerIdRef.current
+      if (!curPlayerId || !canLocalPlayerShoot(curState, curPlayerId)) return
+      const player = curState?.players[curPlayerId]
+      const panX = player ? Math.max(-1, Math.min(1, player.x / 60 - 1)) : 0
+      getAudio().play('shoot', { panX })
+    }
+    if (!canLocalPlayerShoot(serverStateRef.current, playerIdRef.current)) {
+      shotGateRef.current.reset()
+      return
+    }
+    const decision = shotGateRef.current.onPress(performance.now())
+    if (decision.kind === 'fire') {
+      playLocalShot()
+    } else if (decision.kind === 'queued') {
+      if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
+      queuedShotSoundRef.current = setTimeout(() => {
+        queuedShotSoundRef.current = null
+        playLocalShot()
+      }, decision.delayMs)
+    }
+  }, [shoot, getAudio])
+
   useEffect(() => {
     const tracker = trackerRef.current
     const adapter = new WebInputAdapter()
@@ -331,43 +409,7 @@ function GameContainer({
         kickSamples()
 
         if (key === 'shoot') {
-          shoot()
-          // Mirror the TUI's `playShootSound()` (client/src/hooks/useGameAudio.ts)
-          // so the local player hears their own shots. Pan stereo from the
-          // local player's x: center (x=60) = 0, left edge = -1, right edge = +1.
-          // Skip pan (and the sound) if we don't yet know which player we are
-          // — without a slot the pan would be ambiguous.
-          //
-          // The sound follows the server's shot rule: it plays now if the
-          // cooldown has ended, plays when a buffered shot fires, and stays
-          // silent for presses the server will drop or ignore.
-          const playLocalShot = () => {
-            const curState = serverStateRef.current
-            const curPlayerId = playerIdRef.current
-            if (!curPlayerId || !canLocalPlayerShoot(curState, curPlayerId)) return
-            const player = curState?.players[curPlayerId]
-            const panX = player ? Math.max(-1, Math.min(1, player.x / 60 - 1)) : 0
-            getAudio().play('shoot', { panX })
-          }
-          if (!canLocalPlayerShoot(serverStateRef.current, playerIdRef.current)) {
-            shotGateRef.current.reset()
-            return
-          }
-          const decision = shotGateRef.current.onPress(performance.now())
-          if (decision.kind === 'fire') {
-            playLocalShot()
-          } else if (decision.kind === 'queued') {
-            if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
-            queuedShotSoundRef.current = setTimeout(() => {
-              queuedShotSoundRef.current = null
-              playLocalShot()
-            }, decision.delayMs)
-          }
-          // NOTE: teammate shoot audio is not played here. `detectAudioTriggers`
-          // (client-core/src/audio/triggers.ts) does not derive a 'shoot'
-          // trigger from bullet-count changes, so other players' shots are
-          // currently silent on the web frontend. Follow-up: add a bullet-
-          // spawn detector keyed to the shooter's ship x for stereo pan.
+          fire()
           return
         }
         if (key === 'enter' || key === 'ready') {
@@ -394,17 +436,8 @@ function GameContainer({
           onBackToLaunch()
           return
         }
-        if (key === 'mute') {
-          const audio = getAudio()
-          audio.setMuted(!audio.isMuted())
-          return
-        }
-        if (key === 'mute-music') {
-          // Wired in every post-launch screen (Lobby / Game / GameOver)
-          // so `[N] Mute Music` in HintsBars reflects reality. LaunchScreen
-          // has its own handler via the `onToggleMusicMute` prop.
-          const audio = getAudio()
-          audio.setMusicMuted(!audio.isMusicMuted())
+        if (key === 'mute' || key === 'mute-music') {
+          toggleAudio(key === 'mute' ? 'sfx' : 'music')
           return
         }
       }
@@ -425,7 +458,7 @@ function GameContainer({
       tracker.cleanup()
       if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
     }
-  }, [send, updateInput, shoot, onBackToLaunch, getAudio, kickSamples])
+  }, [send, updateInput, fire, onBackToLaunch, getAudio, kickSamples, toggleAudio])
 
   // ── Tab visibility: release all keys when tab hidden ──────────────────
 
@@ -500,8 +533,10 @@ function GameContainer({
     return (
       <div
         style={{
-          width: 960,
-          height: 576,
+          width: 'min(960px, 100%)',
+          height: 'min(576px, 100%)',
+          padding: 16,
+          textAlign: 'center',
           background: '#000',
           display: 'flex',
           flexDirection: 'column',
@@ -544,8 +579,10 @@ function GameContainer({
     return (
       <div
         style={{
-          width: 960,
-          height: 576,
+          width: 'min(960px, 100%)',
+          height: 'min(576px, 100%)',
+          padding: 16,
+          textAlign: 'center',
           background: '#000',
           display: 'flex',
           flexDirection: 'column',
@@ -594,6 +631,8 @@ function GameContainer({
         <LobbyScreen
           state={state}
           playerId={playerId}
+          audioControls={audioControls}
+          onLeave={onBackToLaunch}
           onReady={() => send({ type: 'ready' })}
           onUnready={() => send({ type: 'unready' })}
           onStartSolo={() => send({ type: 'start_solo' })}
@@ -614,9 +653,26 @@ function GameContainer({
 
   // countdown, wipe_exit, wipe_hold, wipe_reveal, playing
   const renderState = getRenderState() ?? state
+  const board = <GameScreen state={renderState} playerId={playerId} prevState={prevState} />
   return (
     <ErrorBoundary name="Game">
-      <GameScreen state={renderState} playerId={playerId} prevState={prevState} />
+      {touch ? (
+        <TouchGame
+          audio={audioControls}
+          countdown={state.status === 'countdown'}
+          multiplayer={Object.keys(state.players).length > 1}
+          playing={state.status === 'playing' && !!playerId && !!state.players[playerId]?.alive}
+          onMove={updateInput}
+          onShoot={fire}
+          cooldownMs={shotGateTimingFromConfig(state.config).cooldownMs}
+          onForfeit={() => send({ type: 'forfeit' })}
+          onLeave={onBackToLaunch}
+        >
+          {board}
+        </TouchGame>
+      ) : (
+        board
+      )}
       {overlays}
     </ErrorBoundary>
   )

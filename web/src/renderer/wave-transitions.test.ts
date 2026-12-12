@@ -102,6 +102,16 @@ describe('#7 Full-screen wave announcement', () => {
     expect(t.text).toMatch(/WAVE\s+4/i)
   })
 
+  it('centres the entire wave title even at the smallest phone scale', () => {
+    const state = stateWith([], {}, { status: 'wipe_hold', wipeWaveNumber: 12 })
+    expect(findKind(buildDrawCommands(state, null, null, 0.38), 'wave-announce')).toMatchObject({
+      text: 'WAVE 12',
+      centered: true,
+      x: 480,
+      y: 288,
+    })
+  })
+
   it('wipe_hold emits a decorative border rect tagged kind: wave-announce-border', () => {
     const state = stateWith(
       [],
@@ -354,6 +364,17 @@ describe('#11 HUD player legend', () => {
     })
     return players
   }
+
+  it('keeps all four badges and the local marker above the first alien row on phones', () => {
+    const players = playerMap([1, 2, 3, 4])
+    const commands = buildDrawCommands(stateWith([], players), Object.keys(players)[0], null, 0.38)
+    const badges = commands.filter((c) => 'kind' in c && c.kind?.startsWith('hud-player-legend'))
+    expect(badges).toHaveLength(5)
+    for (const badge of badges) {
+      if (!('y' in badge)) throw new Error('Badge has no position')
+      expect(badge.y).toBeLessThan(48)
+    }
+  })
 
   it('solo (1 player): NO legend rendered', () => {
     const state = stateWith([], playerMap([1]), { status: 'playing', tick: 10 })

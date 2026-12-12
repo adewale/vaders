@@ -1,10 +1,11 @@
+import './touch.css'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { MobileGate } from './components/MobileGate'
+import { DeviceGate } from './components/DeviceGate'
 
 const root = createRoot(document.getElementById('root')!)
 root.render(
-  <MobileGate>
+  <DeviceGate>
     <App />
-  </MobileGate>,
+  </DeviceGate>,
 )

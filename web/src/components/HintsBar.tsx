@@ -1,3 +1,4 @@
+import { useDevice } from './DeviceGate'
 import type React from 'react'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 
@@ -19,7 +20,7 @@ export interface HintsBarProps {
  * owning screen or App.tsx.
  */
 export function HintsBar({ hints, screen }: HintsBarProps): React.ReactElement | null {
-  if (hints.length === 0) return null
+  if (useDevice().touch || hints.length === 0) return null
 
   return (
     <footer

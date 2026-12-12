@@ -6,6 +6,7 @@
 //
 // Children render on top, centered over the canvas.
 
+import { useDevice } from './DeviceGate'
 import type React from 'react'
 import { useEffect, useRef } from 'react'
 import { StarfieldSystem } from '../../../client-core/src/animation/starfield'
@@ -114,6 +115,7 @@ interface MenuBackgroundProps {
 }
 
 export function MenuBackground({ children }: MenuBackgroundProps) {
+  const { touch } = useDevice()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
   useEffect(() => {
@@ -166,8 +168,8 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
     <div
       style={{
         position: 'relative',
-        width: WIDTH,
-        height: HEIGHT,
+        width: touch ? '100%' : WIDTH,
+        height: touch ? '100%' : HEIGHT,
         background: '#000',
         overflow: 'hidden',
       }}
@@ -182,8 +184,8 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
           position: 'absolute',
           top: 0,
           left: 0,
-          width: WIDTH,
-          height: HEIGHT,
+          width: '100%',
+          height: '100%',
           zIndex: 0,
           pointerEvents: 'none',
         }}
@@ -192,8 +194,8 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
         style={{
           position: 'relative',
           zIndex: 1,
-          width: WIDTH,
-          height: HEIGHT,
+          width: '100%',
+          height: '100%',
         }}
       >
         {children}

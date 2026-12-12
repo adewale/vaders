@@ -3,6 +3,7 @@ import type { GameState } from '../../../shared/types'
 import { buildDrawCommands, executeDrawCommands, resetEffects, setReduceMotion } from '../renderer/canvasRenderer'
 import { useCanvasScale } from '../hooks/useCanvasScale'
 import { waitForFonts } from '../typography'
+import { useDevice } from './DeviceGate'
 import { HintsBar } from './HintsBar'
 
 // In-game keyboard hints — kept next to the component so the set is reviewable
@@ -32,7 +33,9 @@ interface GameScreenProps {
 
 export function GameScreen({ state, playerId, prevState = null }: GameScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const { scale, offsetX, offsetY } = useCanvasScale(CANVAS_WIDTH, CANVAS_HEIGHT)
+  const { touch } = useDevice()
+  const stage = useRef<HTMLDivElement>(null)
+  const { scale } = useCanvasScale(CANVAS_WIDTH, CANVAS_HEIGHT, touch ? stage : undefined)
 
   // Timestamp of the most recent server state update — used to compute lerpT
   // for per-frame interpolation on the rAF render loop below.
@@ -102,7 +105,7 @@ export function GameScreen({ state, playerId, prevState = null }: GameScreenProp
   const displayWidth = CANVAS_WIDTH * scale
   const displayHeight = CANVAS_HEIGHT * scale
 
-  return (
+  const board = (
     <div style={{ position: 'relative', width: displayWidth, height: displayHeight }}>
       <canvas
         ref={canvasRef}
@@ -123,5 +126,12 @@ export function GameScreen({ state, playerId, prevState = null }: GameScreenProp
       </span>
       <HintsBar screen="game" hints={GAME_HINTS} />
     </div>
+  )
+  return touch ? (
+    <div className="touch-stage" ref={stage}>
+      {board}
+    </div>
+  ) : (
+    board
   )
 }

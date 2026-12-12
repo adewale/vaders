@@ -22,7 +22,18 @@ Multiplayer Space Invaders clone (1–4 players) built with OpenTUI and Cloudfla
 
 👉 **<https://vaders.adewale-883.workers.dev>**
 
-Desktop only (viewports ≥600px). Create a room, share the link, play together.
+Create a room and share the link. Desktop, phone and terminal players can play together.
+
+### On a phone or tablet
+
+Open the site or a room link in landscape. On touch-first devices the board
+sits between the direction buttons and **Fire**. Hold a direction with one thumb
+and tap or hold **Fire** with the other. **Menu** has sound, music, leave and
+forfeit controls. Leaving exits your seat. Forfeiting ends the game for everyone.
+
+The game needs at least 600 × 260 CSS pixels of browser space. Rotating to
+portrait releases the controls and keeps the room open. Matches continue
+during rotation, while the menu is open and while the tab is in the background.
 
 ### In your terminal
 
@@ -37,7 +48,10 @@ Requires [Bun](https://bun.sh) 1.4.2 or newer, a terminal at least 120×36, and 
 
 The web build targets **modern evergreen browsers**: the latest two major releases of Chrome, Firefox, Safari, and Edge. It uses ES2022, HTML5 Canvas, Web Audio API, WebSockets, and `crypto.randomUUID`. Older browsers are not supported.
 
-**Vaders is a keyboard-only game.** Mobile and touch input are explicitly out of scope — see `web/src/components/MobileGate.tsx` for the detection and message.
+Touch controls use Pointer Events and require a coarse primary pointer with no hover.
+Desktop and mouse-first hybrid devices retain keyboard controls. The mobile
+browser checks cover emulated touch in Chromium, WebKit and Firefox. Physical
+iOS and Android devices still need hands-on verification.
 
 ### Cross-frontend coop
 

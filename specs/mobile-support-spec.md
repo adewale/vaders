@@ -1,6 +1,16 @@
 # Vaders Mobile Support Spec
 
-Status: proposed  
+Status: implemented in the web client with the adjustments below. The original proposal follows for context.
+
+## Implementation notes
+
+- Touch-first browsers use a landscape layout from 600 × 260 CSS pixels. The proposed 720 × 432 minimum would exclude common phones. Controls sit beside the 5:3 board, with both directions on the left and Fire on the right.
+- The orientation prompt precedes initial connection. During play it releases the controls and keeps the connection. The match continues while the prompt or menu is visible.
+- The existing room protocol, session token and 80-second active-seat reservation handle reconnects. The same server cooldown sets the repeat interval for held Fire.
+- Playwright covers touch flows and reconnection in `web/e2e/mobile.spec.ts` and `web/e2e/reconnection.spec.ts`. Multi-touch injection uses Chromium. Physical phone testing remains outstanding.
+
+## Original proposal
+
 Scope: web frontend + shared client-core input/audio + protocol-compatible mobile controls  
 Non-goal: a separate simplified mobile game
 

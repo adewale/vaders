@@ -1,10 +1,25 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import type { GameWindow } from './gameWindow'
 import { RECONNECT_CLOSE_CODE } from '../../shared/types'
 
 type WithSocket = GameWindow & { gameSocket: WebSocket }
 
 test('a dropped connection resumes the same active seat and clock', async ({ page }) => {
+  await checkRejoin(page)
+})
+
+test.describe('phone reconnection', () => {
+  test.use({ hasTouch: true, viewport: { width: 844, height: 390 } })
+  test('restores the same player and touch controls', async ({ page }) => {
+    await checkRejoin(page)
+    await expect(page.locator('[data-action=fire]')).toBeVisible()
+    await page.getByRole('button', { name: 'Menu' }).tap()
+    await page.getByRole('button', { name: 'Leave' }).tap()
+    await expect(page.getByTestId('vaders-logo')).toBeVisible()
+  })
+})
+
+async function checkRejoin(page: Page) {
   // Capture only the game socket. Closing it with the watchdog's retry code
   // exercises the normal close, reconnect, token and rejoin path.
   await page.addInitScript(() => {
@@ -46,4 +61,4 @@ test('a dropped connection resumes the same active seat and clock', async ({ pag
     { timeout: 12000 },
   )
   await expect(page.getByTestId('game-canvas')).toBeVisible()
-})
+}
