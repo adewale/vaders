@@ -32,13 +32,13 @@ import classicRamp from './configs/classic-ramp.json'
 declare const Bun: {
   file(path: string): { text(): Promise<string> }
   write(path: string, data: string): Promise<number>
+  spawnSync(cmd: string[]): { stdout: { toString(): string } }
 }
 declare const process: { argv: string[]; exit(code?: number): never }
 
 // ─── Built-in configs ─────────────────────────────────────────────────────────
 
 export const BUILTIN_CONFIGS: Record<string, unknown> = {
-  'ship-v1': shipV1,
   'ship-v2': shipV2,
   'ship-v2.1': shipV21,
   'ship-v2.2': shipV22,
@@ -48,6 +48,9 @@ export const BUILTIN_CONFIGS: Record<string, unknown> = {
 }
 
 async function resolveConfig(token: string): Promise<DifficultyConfig> {
+  // The archived 13-column baseline is reproducible only by its built-in
+  // name. Never allow it through the live or file override validator.
+  if (token === 'ship-v1') return shipV1 as DifficultyConfig
   let raw: unknown
   if (token in BUILTIN_CONFIGS) {
     raw = BUILTIN_CONFIGS[token]
@@ -74,7 +77,7 @@ interface CliOptions {
 
 export function parseArgs(argv: string[]): CliOptions {
   const opts: CliOptions = {
-    configs: ['ship-v1'],
+    configs: ['ship-v2'],
     games: 100,
     policies: ['novice', 'competent'],
     players: [1, 2, 3, 4],
@@ -97,17 +100,23 @@ export function parseArgs(argv: string[]): CliOptions {
         if (!Number.isInteger(opts.games) || opts.games < 1) throw new Error(`--games must be a positive integer`)
         break
       case '--policies':
-        opts.policies = value.split(',').filter(Boolean).map((p) => {
-          if (!isBotPolicyName(p)) throw new Error(`Unknown policy "${p}" (random | novice | competent)`)
-          return p
-        })
+        opts.policies = value
+          .split(',')
+          .filter(Boolean)
+          .map((p) => {
+            if (!isBotPolicyName(p)) throw new Error(`Unknown policy "${p}" (random | novice | competent)`)
+            return p
+          })
         break
       case '--players':
-        opts.players = value.split(',').filter(Boolean).map((p) => {
-          const n = Number(p)
-          if (![1, 2, 3, 4].includes(n)) throw new Error(`--players entries must be 1-4, got "${p}"`)
-          return n
-        })
+        opts.players = value
+          .split(',')
+          .filter(Boolean)
+          .map((p) => {
+            const n = Number(p)
+            if (![1, 2, 3, 4].includes(n)) throw new Error(`--players entries must be 1-4, got "${p}"`)
+            return n
+          })
         break
       case '--cap':
         opts.cap = Number(value)
@@ -157,8 +166,24 @@ async function main(): Promise<void> {
   )
 
   if (opts.out) {
+    let revision = 'unknown'
+    try {
+      const git = (...args: string[]) => Bun.spawnSync(['git', ...args]).stdout.toString().trim()
+      const hash = git('rev-parse', 'HEAD')
+      if (hash) revision = hash + (git('status', '--porcelain') ? '-dirty' : '')
+    } catch {
+      // A source archive may be used on a machine without Git.
+    }
     await Bun.write(`${opts.out}/report.md`, markdown)
-    await Bun.write(`${opts.out}/results.json`, formatJsonReport(experiment))
+    await Bun.write(
+      `${opts.out}/results.json`,
+      formatJsonReport(experiment, {
+        configs,
+        revision,
+        tickCap: opts.cap,
+        policyVersion: 1,
+      }),
+    )
     console.error(`Wrote ${opts.out}/report.md and ${opts.out}/results.json`)
   }
 }

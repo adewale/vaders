@@ -131,11 +131,20 @@ console.log("\ncomputeHazard:");
           const r = rows[i];
           if (r.hazard !== null && (r.hazard < 0 || r.hazard > 1)) invariantsOk = false;
           if (i > 0 && rows[i].reached > rows[i - 1].reached) invariantsOk = false; // reached is non-increasing
-          if (r.lowConfidence !== r.reached < lib.LOW_CONFIDENCE_N) invariantsOk = false;
+          if (r.lowConfidence !== (r.resolved < lib.LOW_CONFIDENCE_N)) invariantsOk = false;
         }
       }
   assert(invariantsOk, "all cells: hazard in [0,1], reached non-increasing, low-confidence flag matches threshold");
 
+  const cap = { outcome: "cap", finalWave: 1, survivalTicks: 3600 };
+  const loss = { outcome: "defeat", finalWave: 1, survivalTicks: 60 };
+  const incomplete = lib.computeHazard([cap])[0];
+  assert(incomplete.hazard === null && incomplete.unfinished === 1, "all unfinished gives unknown hazard");
+  const mixed = lib.computeHazard([loss, cap, { ...cap, finalWave: 2 }])[0];
+  assert(mixed.reached === 3 && mixed.resolved === 2 && mixed.hazard === 0.5, "partial waves are reported separately");
+  assert(lib.summarizeCell([cap]).defeatBeforeWave2Rate === null, "no resolved first wave gives unknown loss rate");
+  assert(lib.summarizeCell([cap, cap, loss]).medianSurvivalSeconds === null, "median survival not reached");
+  assert(lib.summarizeCell([cap, loss]).medianSurvivalSeconds === 2, "median at 50% survival");
   assert(lib.computeHazard([]).length === 0, "empty cell yields empty hazard array");
 }
 

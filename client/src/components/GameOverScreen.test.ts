@@ -2,9 +2,9 @@
 // Unit tests for GameOverScreen data logic, player ranking, victory detection, and menu items
 
 import { describe, test, expect } from 'bun:test'
-import { getGameOverMenuItemCount } from './GameOverScreen'
+import { getGameOverMenuItemCount, isVictory } from './GameOverScreen'
 import type { GameState, Player, PlayerSlot, AlienEntity } from '../../../shared/types'
-import { DEFAULT_DIFFICULTY, DEFAULT_CONFIG, getAliens } from '../../../shared/types'
+import { DEFAULT_DIFFICULTY, DEFAULT_CONFIG } from '../../../shared/types'
 
 // ─── Test Helpers ─────────────────────────────────────────────────────────────
 
@@ -46,6 +46,7 @@ function createMockGameState(overrides: Partial<GameState> = {}): GameState {
   return {
     roomCode: 'ABC123',
     mode: 'solo',
+    result: null,
     status: 'game_over',
     tick: 500,
     rngSeed: 12345,
@@ -91,50 +92,13 @@ describe('getGameOverMenuItemCount', () => {
 // ─── Victory Detection Logic ─────────────────────────────────────────────────
 
 describe('Victory Detection', () => {
-  test('victory when all aliens are dead (no alive aliens)', () => {
-    const state = createMockGameState({
-      entities: [
-        createMockAlien({ id: 'a1', alive: false }),
-        createMockAlien({ id: 'a2', alive: false }),
-        createMockAlien({ id: 'a3', alive: false }),
-      ],
-    })
-
-    const aliens = getAliens(state.entities)
-    const victory = aliens.every((a) => !a.alive)
-    expect(victory).toBe(true)
+  test('honors defeat even with lives left or no formation during a wipe', () => {
+    expect(isVictory(createMockGameState({ result: 'defeat', lives: 3, entities: [] }))).toBe(false)
+    expect(isVictory(createMockGameState({ result: null, entities: [] }))).toBe(false)
   })
 
-  test('not victory when some aliens are alive', () => {
-    const state = createMockGameState({
-      entities: [
-        createMockAlien({ id: 'a1', alive: false }),
-        createMockAlien({ id: 'a2', alive: true }),
-        createMockAlien({ id: 'a3', alive: false }),
-      ],
-    })
-
-    const aliens = getAliens(state.entities)
-    const victory = aliens.every((a) => !a.alive)
-    expect(victory).toBe(false)
-  })
-
-  test('not victory when all aliens are alive', () => {
-    const state = createMockGameState({
-      entities: [createMockAlien({ id: 'a1', alive: true }), createMockAlien({ id: 'a2', alive: true })],
-    })
-
-    const aliens = getAliens(state.entities)
-    const victory = aliens.every((a) => !a.alive)
-    expect(victory).toBe(false)
-  })
-
-  test('victory when no aliens exist (empty entities)', () => {
-    const state = createMockGameState({ entities: [] })
-    const aliens = getAliens(state.entities)
-    const victory = aliens.every((a) => !a.alive)
-    // every() on empty array returns true
-    expect(victory).toBe(true)
+  test('uses the server result even when enemies are still visible', () => {
+    expect(isVictory(createMockGameState({ result: 'victory', entities: [createMockAlien()] }))).toBe(true)
   })
 })
 

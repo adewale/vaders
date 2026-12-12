@@ -16,6 +16,7 @@ describe('GAME_STATE_DEFAULTS', () => {
     const expectedFields = [
       'mode',
       'status',
+      'result',
       'tick',
       'rngSeed',
       'countdownRemaining',
@@ -24,6 +25,7 @@ describe('GAME_STATE_DEFAULTS', () => {
       'entities',
       'wave',
       'lives',
+      'maxLives',
       'score',
       'alienDirection',
       'wipeTicksRemaining',
@@ -227,10 +229,10 @@ describe('validateGameState', () => {
     expect(validateGameState(123)).toEqual(['State is not an object'])
   })
 
-  it('checks all 20 required fields', () => {
+  it('checks all required fields', () => {
     const issues = validateGameState({})
-    // Should have 20 missing field errors (including roomCode and maxLives)
-    expect(issues.filter((i) => i.includes('Missing field')).length).toBe(20)
+    const fields = Object.keys(createDefaultGameState('TEST01'))
+    expect(issues.sort()).toEqual(fields.map(field => `Missing field: ${field}`).sort())
   })
 })
 

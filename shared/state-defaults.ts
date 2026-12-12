@@ -71,6 +71,7 @@ const _typeCheckMappedStatuses: MappedStatusesMatch = true
 export const GAME_STATE_DEFAULTS: Omit<GameState, 'roomCode'> = {
   mode: 'solo',
   status: 'waiting',
+  result: null,
   tick: 0,
   rngSeed: 0, // Will be overwritten with Date.now() at creation
   countdownRemaining: null,
@@ -169,6 +170,7 @@ export function validateGameState(state: unknown): string[] {
     'roomCode',
     'mode',
     'status',
+    'result',
     'tick',
     'rngSeed',
     'countdownRemaining',

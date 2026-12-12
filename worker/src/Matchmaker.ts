@@ -139,7 +139,7 @@ export class Matchmaker extends DurableObject {
       const wasKnown = roomCode in this.rooms
       delete this.rooms[roomCode]
       this.openRooms.delete(roomCode)
-      await this.ctx.storage.put('rooms', this.rooms)
+      if (wasKnown) await this.ctx.storage.put('rooms', this.rooms)
       logEvent('mm_register', {
         requestId,
         region,
@@ -157,9 +157,9 @@ export class Matchmaker extends DurableObject {
     // if still full, refuse so `put('rooms', …)` can't exceed the 128 KiB limit.
     const isNewRoom = !(roomCode in this.rooms)
     if (isNewRoom && Object.keys(this.rooms).length >= MAX_TRACKED_ROOMS) {
-      this.sweepStaleRooms(now)
+      const swept = this.sweepStaleRooms(now)
       if (Object.keys(this.rooms).length >= MAX_TRACKED_ROOMS) {
-        await this.ctx.storage.put('rooms', this.rooms)
+        if (swept > 0) await this.ctx.storage.put('rooms', this.rooms)
         logEvent('mm_register_rejected_at_capacity', {
           requestId,
           region,
@@ -213,7 +213,7 @@ export class Matchmaker extends DurableObject {
     const wasKnown = roomCode in this.rooms
     delete this.rooms[roomCode]
     this.openRooms.delete(roomCode)
-    await this.ctx.storage.put('rooms', this.rooms)
+    if (wasKnown) await this.ctx.storage.put('rooms', this.rooms)
     logEvent('mm_unregister', {
       requestId: log.requestId,
       region: log.region,
@@ -228,17 +228,8 @@ export class Matchmaker extends DurableObject {
     const { requestId, region } = log
     const now = Date.now()
 
-    // Bound the registry: sweep EVERY room whose last update is older than
-    // STALE_THRESHOLD, not just the ones in openRooms. Created-but-never-joined
-    // rooms (playerCount 0) and any other entry that fell out of openRooms
-    // previously lived forever because the loop below only scans openRooms.
-    // Sweeping all of this.rooms here makes the registry size O(rooms active in
-    // the last 5 minutes). Persist immediately so the sweep is durable even
-    // when find() returns a hit early.
-    if (this.sweepStaleRooms(now) > 0) {
-      await this.ctx.storage.put('rooms', this.rooms)
-    }
-
+    // Persist at most once per lookup, including earlier prunes on a hit.
+    const swept = this.sweepStaleRooms(now)
     const scanned = this.openRooms.size
     let prunedMissing = 0
     let prunedStale = 0
@@ -283,6 +274,7 @@ export class Matchmaker extends DurableObject {
         prunedFiltered++
         continue
       }
+      if (swept + prunedStale + prunedProgressStale > 0) await this.ctx.storage.put('rooms', this.rooms)
       logEvent('mm_find_result', {
         requestId,
         region,
@@ -299,7 +291,7 @@ export class Matchmaker extends DurableObject {
       return roomCode
     }
 
-    await this.ctx.storage.put('rooms', this.rooms)
+    if (swept + prunedStale + prunedProgressStale > 0) await this.ctx.storage.put('rooms', this.rooms)
     logEvent('mm_find_result', {
       requestId,
       region,

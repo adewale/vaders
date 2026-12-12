@@ -579,6 +579,7 @@ function tickReducer(state: GameState): ReducerResult {
       if (alien.y + HITBOX.ALIEN_HEIGHT >= LAYOUT.PLAYER_Y) {
         // Invasion! Game over regardless of lives
         next.status = 'game_over'
+        next.result = 'defeat'
         next.lives = 0
         events.push({ type: 'event', name: 'invasion', data: undefined })
         return { state: next, events, persist: true }
@@ -827,7 +828,8 @@ function tickReducer(state: GameState): ReducerResult {
   const allPlayersOutOfLives = Object.values(next.players).every((p) => !p.alive && p.lives <= 0)
 
   let waveCompleted = false
-  if (allAliensKilled) {
+  // A final hit still scores, but a team with no respawns cannot advance.
+  if (allAliensKilled && !allPlayersOutOfLives) {
     events.push({ type: 'event', name: 'wave_complete', data: { wave: next.wave } })
     // Advance to the next wave in the same tick. Keep only barriers (drop
     // bullets and dead aliens) and start the wave transition wipe
@@ -841,6 +843,7 @@ function tickReducer(state: GameState): ReducerResult {
     next.wipeWaveNumber = next.wave
   } else if (aliensReachedBottom || allPlayersOutOfLives) {
     next.status = 'game_over'
+    next.result = 'defeat'
     // B6: Ensure lives reflects actual state at game_over
     next.lives = 0
     events.push({ type: 'event', name: 'game_over', data: { result: 'defeat' } })

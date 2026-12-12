@@ -1882,7 +1882,7 @@ export function buildDrawCommands(
   }
 
   // Confetti: trigger once when entering victory state
-  const isVictory = state.status === 'game_over' && state.lives > 0
+  const isVictory = state.status === 'game_over' && state.result === 'victory'
   if (isVictory && !confettiStarted) {
     confettiStarted = true
     confettiSystem.start()

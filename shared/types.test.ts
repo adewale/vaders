@@ -777,3 +777,38 @@ describe('validateDifficultyConfig', () => {
     expect(issues).toContain('waveRamp must be an object')
   })
 })
+
+describe('playable difficulty overrides', () => {
+  test('rejects fractional counts, overlapping formations and oversized grids', () => {
+    for (const change of [
+      { cols: 13 },
+      { rows: 9 },
+      { barriers: 9 },
+      { lives: 1.5 },
+      { cols: 4.5 },
+      { rows: 2.5 },
+      { barriers: 0.5 },
+    ]) {
+      const config = structuredClone(DEFAULT_DIFFICULTY)
+      Object.assign(config.perPlayerCount[3], change)
+      expect(validateDifficultyConfig(config).length).toBeGreaterThan(0)
+    }
+  })
+
+  test('checks base probabilities, the highest ramped rate and integral tick limits', () => {
+    const config = structuredClone(DEFAULT_DIFFICULTY)
+    config.waveRamp.shootPctPerWave = 4
+    expect(validateDifficultyConfig(config)).toContain('perPlayerCount.4 shot probability exceeds 1')
+    config.waveRamp.shootPctPerWave = 0
+    config.base.alienShootRate = 1.2
+    config.base.alienMoveIntervalTicks = 1.2
+    config.waveRamp.maxWaveForRamp = 1.5
+    expect(validateDifficultyConfig(config)).toEqual(
+      expect.arrayContaining([
+        'base.alienShootRate must be at most 1',
+        'base.alienMoveIntervalTicks must be an integer',
+        'waveRamp.maxWaveForRamp must be an integer',
+      ]),
+    )
+  })
+})

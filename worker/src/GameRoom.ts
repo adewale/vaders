@@ -8,6 +8,7 @@ import type {
   BarrierEntity,
   DifficultyConfig,
   ServerMessage,
+  CompactSync,
   ClientMessage,
   PlayerSlot,
   ErrorCode,
@@ -15,6 +16,7 @@ import type {
 } from '../../shared/types'
 import {
   HITBOX,
+  RECONNECT_CLOSE_CODE,
   WIPE_TIMING,
   PLAYER_COLORS,
   BARRIER_SHAPE_COLS,
@@ -83,6 +85,7 @@ function getRequestId(request?: Request): string {
 // hibernation while the WebSocket remains connected and are intentionally
 // small (<2KB Cloudflare limit).
 interface WebSocketAttachment {
+  compactSync?: true
   playerId?: string
   acceptedAt?: number
 }
@@ -100,6 +103,10 @@ const PING_REQUEST_BODY = JSON.stringify({ type: 'ping' })
 const PONG_RESPONSE_BODY = JSON.stringify({ type: 'pong' })
 // Liveness window mirroring the client watchdog (PING_INTERVAL + PONG_TIMEOUT).
 const HEARTBEAT_LIVENESS_MS = 35000
+const REJOIN_GRACE_MS = 80_000 // same window as the 2,400-tick heartbeat reap
+const CLEANUP_DELAY_MS = 5 * 60 * 1000
+const CHECKPOINT_TICKS = 15 // at most 14 uncheckpointed ticks (under half a second)
+const ACTIVE = new Set<GameState['status']>(['playing', 'wipe_exit', 'wipe_hold', 'wipe_reveal'])
 
 // alarm() error boundary: a faulting alarm is caught and re-armed deliberately
 // (backed off) rather than left to Cloudflare's blind retry. After this many
@@ -249,8 +256,7 @@ export class GameRoom extends DurableObject<Env> {
         // After a DO eviction or hibernation wake, state.players is
         // rehydrated from SQL but the WebSockets that created those
         // entries may not be attached. Cross-check against
-        // ctx.getWebSockets() and prune any player id whose WS did not
-        // survive. Without this, phantoms persist across DO lifecycle
+        // ctx.getWebSockets() and prune missing players outside grace. Without this, phantoms persist across DO lifecycle
         // events and block countdown forever — reproduced in production
         // as room XPJZ7K (2026-04-13). See state-machine.pbt.test.ts
         // "phantom players" section for the characterisation + regression
@@ -260,17 +266,35 @@ export class GameRoom extends DurableObject<Env> {
           const a = ws.deserializeAttachment() as WebSocketAttachment | null
           if (a?.playerId) live.add(a.playerId)
         }
-        const phantoms = Object.keys(this.game.players).filter((id) => !live.has(id))
+        // Only intentional, time-limited reservations survive a missing socket.
+        // A lobby has no reservations and cannot accumulate phantom ready votes.
+        const now = Date.now()
+        const game = this.game
+        const phantoms = Object.keys(game.players).filter(
+          (id) => !live.has(id) && !(ACTIVE.has(game.status) && (game.players[id].rejoinUntil ?? 0) > now),
+        )
         if (phantoms.length > 0) {
-          for (const id of phantoms) delete this.game.players[id]
-          this.game.readyPlayerIds = this.game.readyPlayerIds.filter((id) => id in this.game!.players)
+          for (const id of phantoms) {
+            this.game = gameReducer(this.game, { type: 'PLAYER_LEAVE', playerId: id }).state
+          }
           // If countdown was in-flight and the threshold no longer holds,
           // reset to waiting so a fresh ready flow can begin.
           if (this.game.status === 'countdown' && Object.keys(this.game.players).length < 2) {
             this.game.status = 'waiting'
             this.game.countdownRemaining = null
           }
-          this.persistState()
+          const remaining = Object.keys(this.game.players).length
+          if (!remaining && ACTIVE.has(this.game.status)) {
+            this.endGame('defeat')
+          } else {
+            this.persistState()
+            if (!remaining) await this.scheduleWakeNoLaterThan(now + CLEANUP_DELAY_MS)
+            if (this.game.status === 'waiting' && remaining >= 2 && remaining === this.game.readyPlayerIds.length) {
+              await this.startCountdown()
+            } else {
+              this.refreshRegistry()
+            }
+          }
           logEvent('reconcile_prune_phantoms', {
             roomCode: this.game.roomCode,
             pruned: phantoms,
@@ -407,6 +431,8 @@ export class GameRoom extends DurableObject<Env> {
       }
       this.game = this.createInitialState(roomCode)
       this.persistState()
+      // Also expire rooms abandoned before the first socket upgrade.
+      await this.scheduleWakeNoLaterThan(Date.now() + CLEANUP_DELAY_MS)
       return new Response('OK')
     }
 
@@ -537,13 +563,31 @@ export class GameRoom extends DurableObject<Env> {
             return
           }
           const rejoinPlayerId = this.consumeValidRejoinToken(rawToken)
-          if (!rejoinPlayerId || !this.game.players[rejoinPlayerId]) {
+          const player = rejoinPlayerId && this.game.players[rejoinPlayerId]
+          if (!rejoinPlayerId || !player || (player.rejoinUntil != null && player.rejoinUntil <= Date.now())) {
             this.sendError(ws, 'invalid_rejoin', 'Invalid or expired rejoin token')
             return
           }
-          this.game.players[rejoinPlayerId].lastActiveTick = this.game.tick
-          this.game.players[rejoinPlayerId].inputState = { left: false, right: false }
-          ws.serializeAttachment({ playerId: rejoinPlayerId } satisfies WebSocketAttachment)
+          // A late close from a replaced socket must not remove the new seat.
+          for (const prior of this.ctx.getWebSockets()) {
+            if (
+              prior !== ws &&
+              (prior.deserializeAttachment() as WebSocketAttachment | null)?.playerId === rejoinPlayerId
+            ) {
+              prior.serializeAttachment(null)
+              try {
+                prior.close(1000, 'Reconnected')
+              } catch {}
+            }
+          }
+          player.lastActiveTick = this.game.tick
+          player.rejoinUntil = undefined
+          this.clearInput(player)
+          this.persistState()
+          ws.serializeAttachment({
+            playerId: rejoinPlayerId,
+            compactSync: msg.compactSync === true ? true : undefined,
+          } satisfies WebSocketAttachment)
           ws.send(
             JSON.stringify({
               type: 'sync',
@@ -553,7 +597,7 @@ export class GameRoom extends DurableObject<Env> {
               config: this.game.config,
             }),
           )
-          this.broadcastFullState()
+          this.broadcastState()
           this.log('room_rejoin', { playerId: rejoinPlayerId })
           return
         }
@@ -611,7 +655,10 @@ export class GameRoom extends DurableObject<Env> {
           this.game.mode = Object.keys(this.game.players).length === 1 ? 'solo' : 'coop'
 
           // Store playerId in WebSocket attachment (survives hibernation)
-          ws.serializeAttachment({ playerId: player.id } satisfies WebSocketAttachment)
+          ws.serializeAttachment({
+            playerId: player.id,
+            compactSync: msg.compactSync === true ? true : undefined,
+          } satisfies WebSocketAttachment)
           debugLog('[JOIN] Attachment set', {
             playerId: player.id,
             name: player.name,
@@ -632,9 +679,9 @@ export class GameRoom extends DurableObject<Env> {
             }),
           )
           this.broadcast({ type: 'event', name: 'player_joined', data: { player } })
-          this.broadcastFullState()
+          this.broadcastState()
           this.persistState()
-          await this.updateRoomRegistry()
+          this.refreshRegistry()
 
           // Wide event: a new player joined the room. One log line per join.
           this.log('room_join', {
@@ -666,11 +713,8 @@ export class GameRoom extends DurableObject<Env> {
 
         case 'forfeit': {
           // End game early - only allowed during gameplay
-          const playableStatuses = ['playing', 'wipe_exit', 'wipe_hold', 'wipe_reveal']
-          if (playableStatuses.includes(this.game.status)) {
+          if (playerId && this.game.players[playerId] && ACTIVE.has(this.game.status)) {
             this.endGame('defeat')
-            this.broadcastFullState()
-            this.persistState()
           }
           break
         }
@@ -691,7 +735,7 @@ export class GameRoom extends DurableObject<Env> {
               totalPlayers: Object.keys(this.game.players).length,
             })
             this.broadcast({ type: 'event', name: 'player_ready', data: { playerId } })
-            this.broadcastFullState()
+            this.broadcastState()
             this.persistState()
 
             // Wide event: a player readied up. Fires once per ready, not on
@@ -716,7 +760,7 @@ export class GameRoom extends DurableObject<Env> {
             const wasReady = this.game.readyPlayerIds.includes(playerId)
             this.game.readyPlayerIds = this.game.readyPlayerIds.filter((id) => id !== playerId)
             this.broadcast({ type: 'event', name: 'player_unready', data: { playerId } })
-            this.broadcastFullState()
+            this.broadcastState()
 
             if (wasReady && this.game.status === 'countdown') {
               await this.cancelCountdown('Player unreadied')
@@ -789,12 +833,26 @@ export class GameRoom extends DurableObject<Env> {
     }
   }
 
+  private clearInput(player: Player) {
+    player.inputState = { left: false, right: false }
+    player.shotQueuedTick = null
+    this.inputQueue = this.inputQueue.filter((action) => !('playerId' in action && action.playerId === player.id))
+  }
+
   /**
    * Hibernatable WebSocket close handler
    */
   async webSocketClose(ws: WebSocket, code: number, _reason: string, wasClean: boolean) {
     // Fresh requestId for this hibernation-wake event so its log correlates.
     this.currentRequestId = getRequestId()
+
+    // Finish the close handshake on runtimes that leave the server end open.
+    // Without this the browser can sit in CLOSING until its own timeout.
+    try {
+      ws.close()
+    } catch {
+      // The transport was already lost.
+    }
 
     // Clean up rate limit state for this connection
     this.rateLimits.delete(ws)
@@ -803,13 +861,14 @@ export class GameRoom extends DurableObject<Env> {
     const playerId = attachment?.playerId
 
     if (playerId && this.game?.players[playerId]) {
-      const rejoinableStatuses = ['playing', 'wipe_exit', 'wipe_hold', 'wipe_reveal']
-      if (!wasClean && rejoinableStatuses.includes(this.game.status)) {
+      const player = this.game.players[playerId]
+      this.clearInput(player)
+      if ((!wasClean || code === RECONNECT_CLOSE_CODE) && ACTIVE.has(this.game.status)) {
         // Active-game disconnects keep their player slot for rejoin. Clear held
         // input so a dropped client cannot keep drifting/shooting by stale state.
-        this.game.players[playerId].inputState = { left: false, right: false }
+        player.rejoinUntil ??= Date.now() + REJOIN_GRACE_MS
         this.persistState()
-        this.broadcastFullState()
+        this.broadcastState()
         this.log('room_disconnect_grace', {
           playerId,
           closeCode: code,
@@ -818,14 +877,9 @@ export class GameRoom extends DurableObject<Env> {
         return
       }
 
-      // Cancel countdown if player disconnects during it
-      if (this.game.status === 'countdown') {
-        await this.cancelCountdown('Player disconnected')
-      }
-
-      // Remove player immediately outside active play
+      // Re-evaluate readiness using the remaining roster.
       await this.removePlayer(playerId)
-      this.broadcastFullState()
+      this.broadcastState()
 
       // Wide event: a player left the room. Fires exactly once per close.
       this.log('room_leave', {
@@ -891,28 +945,28 @@ export class GameRoom extends DurableObject<Env> {
     this.game.countdownRemaining = COUNTDOWN_SECONDS
 
     this.persistState()
-    await this.updateRoomRegistry()
+    await this.ctx.storage.setAlarm(Date.now() + 1000)
+    this.refreshRegistry()
     this.broadcast({ type: 'event', name: 'countdown_tick', data: { count: COUNTDOWN_SECONDS } })
-    this.broadcastFullState()
+    this.broadcastState()
 
     // Wide event: countdown began. Captures who was in the room at kickoff.
     this.log('countdown_start', {
       players: Object.keys(this.game.players),
       durationSeconds: COUNTDOWN_SECONDS,
     })
-
-    // Use alarm for countdown ticks (hibernation-compatible, no setInterval)
-    await this.ctx.storage.setAlarm(Date.now() + 1000)
   }
 
   private async cancelCountdown(reason: string) {
     if (!this.game) return
     this.game.status = 'waiting'
     this.game.countdownRemaining = null
-    await this.ctx.storage.deleteAlarm()
-    this.broadcast({ type: 'event', name: 'countdown_cancelled', data: { reason } })
-    this.broadcastFullState()
     this.persistState()
+    await this.ctx.storage.deleteAlarm()
+    await this.ensureUnauthenticatedSocketAlarm()
+    this.refreshRegistry()
+    this.broadcast({ type: 'event', name: 'countdown_cancelled', data: { reason } })
+    this.broadcastState()
   }
 
   private matchmakerStub(): MatchmakerStub {
@@ -921,11 +975,26 @@ export class GameRoom extends DurableObject<Env> {
 
   private async updateRoomRegistry() {
     if (!this.game) return
-    await this.matchmakerStub().register(
+    const registration = await this.matchmakerStub().register(
       this.game.roomCode,
       Object.keys(this.game.players).length,
       this.game.status,
       this.logContext(),
+    )
+    if (registration?.ok === false) throw new Error(registration.code)
+  }
+
+  // Discovery is best-effort. Never block the next tick on another object.
+  // One bounded retry reads the latest state, so an old countdown cannot
+  // overwrite a subsequent cancellation during a registry outage.
+  private refreshRegistry() {
+    this.fireAndForget(
+      'update_room_registry',
+      this.updateRoomRegistry().catch(async (err) => {
+        this.log('registry_retry', { message: String(err) })
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        await this.updateRoomRegistry()
+      }),
     )
   }
 
@@ -1003,8 +1072,11 @@ export class GameRoom extends DurableObject<Env> {
     this.game.score = 0
     this.game.wave = 1
     this.game.alienDirection = 1
-    // Patch all existing players' lives + kills to match scaled config
-    for (const player of Object.values(this.game.players)) {
+    // Assign by rank, preserving identity and color when a lobby slot is vacant.
+    this.game.result = null
+    const roster = Object.values(this.game.players).sort((a, b) => a.slot - b.slot)
+    for (const [index, player] of roster.entries()) {
+      player.x = getPlayerSpawnX(index + 1, playerCount, this.game.config.width)
       player.lives = this.game.lives
       player.kills = 0
       player.alive = true
@@ -1020,9 +1092,10 @@ export class GameRoom extends DurableObject<Env> {
     this.game.entities = [...this.createBarriers(scaled.barriers)]
 
     this.broadcast({ type: 'event', name: 'game_start', data: undefined })
-    this.broadcastFullState()
+    this.broadcastState()
     this.persistState()
-    await this.updateRoomRegistry()
+    await this.ctx.storage.setAlarm(Date.now() + this.game.config.tickIntervalMs)
+    this.refreshRegistry()
 
     // Wide event: the game actually began (post-countdown, entering wipes).
     this.log('game_start', {
@@ -1031,10 +1104,6 @@ export class GameRoom extends DurableObject<Env> {
       wave: this.game.wave,
       difficultyConfigName: this.game.difficulty.name,
     })
-
-    // Use alarm for game tick (hibernation-compatible)
-    // Game runs at 30Hz (33ms per tick) during wipe phases too
-    await this.ctx.storage.setAlarm(Date.now() + this.game.config.tickIntervalMs)
   }
 
   /**
@@ -1057,8 +1126,7 @@ export class GameRoom extends DurableObject<Env> {
         tick: this.game?.tick,
         consecutiveErrors: this.alarmErrorCount,
       })
-      const active =
-        !!this.game && ['playing', 'wipe_exit', 'wipe_hold', 'wipe_reveal', 'countdown'].includes(this.game.status)
+      const active = this.game && (ACTIVE.has(this.game.status) || this.game.status === 'countdown')
       if (active && this.alarmErrorCount < ALARM_MAX_CONSECUTIVE_ERRORS) {
         // Re-arm deliberately with a backoff instead of letting Cloudflare
         // retry the alarm blindly at the original 30Hz cadence (an error storm).
@@ -1105,7 +1173,7 @@ export class GameRoom extends DurableObject<Env> {
         // "the countdown fired but the game never started" cases.
         this.log('countdown_tick', { count: this.game.countdownRemaining, transitioningToGame: false })
         this.broadcast({ type: 'event', name: 'countdown_tick', data: { count: this.game.countdownRemaining } })
-        this.broadcastFullState()
+        this.broadcastState()
         this.persistState()
         await this.ctx.storage.setAlarm(Date.now() + 1000)
       }
@@ -1113,13 +1181,22 @@ export class GameRoom extends DurableObject<Env> {
     }
 
     // Handle game tick (including wipe phases)
-    const activeStatuses = ['playing', 'wipe_exit', 'wipe_hold', 'wipe_reveal']
-    if (!this.game || !activeStatuses.includes(this.game.status)) {
+    if (!this.game || !ACTIVE.has(this.game.status)) {
       // Keep the auth-timeout alarm alive only while unauthenticated sockets exist.
       if (
         this.ctx.getWebSockets().some((ws) => !(ws.deserializeAttachment() as WebSocketAttachment | null)?.playerId)
       ) {
         await this.ensureUnauthenticatedSocketAlarm()
+      }
+      // A match can end while a seat is reserved. Clear expired seats at
+      // the terminal cleanup alarm even though active ticks have stopped.
+      if (this.game?.status === 'game_over') {
+        for (const player of Object.values(this.game.players)) {
+          if (player.rejoinUntil != null) {
+            if (player.rejoinUntil > Date.now()) await this.scheduleWakeNoLaterThan(player.rejoinUntil)
+            else await this.removePlayer(player.id)
+          }
+        }
       }
       // Room cleanup if empty
       if (this.game && Object.keys(this.game.players).length === 0) {
@@ -1131,7 +1208,7 @@ export class GameRoom extends DurableObject<Env> {
     this.tick()
 
     // Schedule next tick if still in an active status
-    if (this.game && activeStatuses.includes(this.game.status)) {
+    if (this.game && ACTIVE.has(this.game.status)) {
       await this.ctx.storage.setAlarm(Date.now() + this.game.config.tickIntervalMs)
     }
   }
@@ -1139,8 +1216,7 @@ export class GameRoom extends DurableObject<Env> {
   private tick() {
     if (!this.game) return
 
-    const activeStatuses = ['playing', 'wipe_exit', 'wipe_hold', 'wipe_reveal']
-    if (!activeStatuses.includes(this.game.status)) return
+    if (!ACTIVE.has(this.game.status)) return
 
     // 0. Heartbeat reap (Option B): any player whose lastActiveTick is
     // > IDLE_STALE_TICKS behind the current tick is presumed phantom
@@ -1178,7 +1254,7 @@ export class GameRoom extends DurableObject<Env> {
         continue
       }
       const idle = this.game.tick - p.lastActiveTick
-      if (idle > IDLE_STALE_TICKS) {
+      if (p.rejoinUntil != null ? nowMs >= p.rejoinUntil : idle > IDLE_STALE_TICKS) {
         this.log('reap_idle_player', {
           playerId: id,
           playerName: p.name,
@@ -1196,13 +1272,13 @@ export class GameRoom extends DurableObject<Env> {
       // Reaping the last player during active play must end the game —
       // otherwise status=playing + playerCount=0 violates the
       // playing_with_zero_players invariant and the room never cleans up.
-      if (Object.keys(this.game.players).length === 0 && activeStatuses.includes(this.game.status)) {
+      if (Object.keys(this.game.players).length === 0 && ACTIVE.has(this.game.status)) {
         this.log('reap_emptied_room', { wasStatus: this.game.status })
         this.endGame('defeat')
         return
       }
       // Registry counts changed — refresh matchmaker asynchronously.
-      this.fireAndForget('update_room_registry', this.updateRoomRegistry())
+      this.refreshRegistry()
     }
 
     // 1. Process queued input actions via reducer
@@ -1222,39 +1298,52 @@ export class GameRoom extends DurableObject<Env> {
     const tickResult = gameReducer(this.game, { type: 'TICK' })
     this.game = tickResult.state
     for (const event of tickResult.events) {
+      // endGame owns the one terminal event for every exit path.
+      if (event.type === 'event' && event.name === 'game_over') continue
       this.broadcast(event)
       if (event.type === 'event' && event.name === 'wave_complete') {
         this.logWaveComplete()
       }
     }
-    if (tickResult.persist) this.persistState()
 
     // 3. Handle game_over status
     if (this.game.status === 'game_over') {
-      this.endGame(this.game.lives <= 0 ? 'defeat' : 'victory')
+      this.endGame(this.game.result ?? 'defeat')
       return
     }
 
+    if (tickResult.persist || this.game.tick % CHECKPOINT_TICKS === 0) this.persistState()
+
     // 4. Heartbeat: update registry every ~60s (1800 ticks at 30Hz)
     if (this.game.tick % 1800 === 0) {
-      this.fireAndForget('update_room_registry', this.updateRoomRegistry())
+      this.refreshRegistry()
     }
 
-    // Full state sync every tick
-    this.broadcastFullState()
+    // Refresh the baseline every ten seconds in addition to lifecycle events.
+    this.broadcastState(this.game.tick % 300 !== 0)
   }
 
-  private broadcastFullState() {
+  private broadcastState(allowCompact = false) {
     if (!this.game) return
-    const syncMessage = { type: 'sync', state: this.game }
-    const data = JSON.stringify(syncMessage)
+    // Encode each variant at most once, even in mixed-version rooms.
+    let full: string | undefined
+    let compact: string | undefined
     // Use ctx.getWebSockets() for hibernatable WebSockets
     const webSockets = this.ctx.getWebSockets()
     let sent = 0,
       failed = 0
     for (const ws of webSockets) {
       try {
-        ws.send(data)
+        if (allowCompact && (ws.deserializeAttachment() as WebSocketAttachment | null)?.compactSync) {
+          if (!compact) {
+            const { config: _config, difficulty: _difficulty, ...state } = this.game
+            compact = JSON.stringify({ type: 'sync', compact: true, state } satisfies CompactSync)
+          }
+          ws.send(compact)
+        } else {
+          full ??= JSON.stringify({ type: 'sync', state: this.game })
+          ws.send(full)
+        }
         sent++
       } catch (err) {
         failed++
@@ -1291,11 +1380,12 @@ export class GameRoom extends DurableObject<Env> {
   private endGame(result: 'victory' | 'defeat') {
     if (!this.game) return
     this.game.status = 'game_over'
+    this.game.result = result
     // No need to clear interval - we use alarms which auto-stop
     this.broadcast({ type: 'event', name: 'game_over', data: { result } })
-    this.broadcastFullState()
+    this.broadcastState()
     this.persistState()
-    this.fireAndForget('update_room_registry', this.updateRoomRegistry())
+    this.refreshRegistry()
 
     // Wide event: the game ended. Captures outcome and per-player kill
     // distribution — the business context that matters for postmortems and
@@ -1312,7 +1402,7 @@ export class GameRoom extends DurableObject<Env> {
     })
 
     // Schedule cleanup alarm for 5 minutes
-    this.fireAndForget('schedule_cleanup_alarm', this.ctx.storage.setAlarm(Date.now() + 5 * 60 * 1000))
+    this.fireAndForget('schedule_cleanup_alarm', this.scheduleWakeNoLaterThan(Date.now() + CLEANUP_DELAY_MS))
   }
 
   private createBarriers(barrierCount: number): BarrierEntity[] {
@@ -1348,16 +1438,20 @@ export class GameRoom extends DurableObject<Env> {
 
     const playerCount = Object.keys(this.game.players).length
 
-    if (playerCount === 0) {
-      if (this.game.status === 'playing') {
-        this.endGame('defeat')
-      }
-      // Schedule cleanup
-      await this.ctx.storage.setAlarm(Date.now() + 5 * 60 * 1000)
+    if (playerCount === 0 && ACTIVE.has(this.game.status)) {
+      this.endGame('defeat')
+      return
     }
-
-    this.persistState()
-    await this.updateRoomRegistry()
+    if (this.game.status === 'countdown' && playerCount < 2) {
+      await this.cancelCountdown('Player disconnected')
+    } else if (this.game.status === 'waiting' && playerCount >= 2 && this.game.readyPlayerIds.length === playerCount) {
+      await this.startCountdown()
+    } else {
+      // An in-progress countdown continues if all remaining players are ready.
+      this.persistState()
+      this.refreshRegistry()
+    }
+    if (playerCount === 0) await this.scheduleWakeNoLaterThan(Date.now() + CLEANUP_DELAY_MS)
   }
 
   private broadcast(msg: ServerMessage) {
@@ -1379,7 +1473,7 @@ export class GameRoom extends DurableObject<Env> {
 
   private async cleanup() {
     if (this.game) {
-      await this.matchmakerStub().unregister(this.game.roomCode, this.logContext())
+      this.fireAndForget('unregister_room', this.matchmakerStub().unregister(this.game.roomCode, this.logContext()))
     }
     await this.ctx.storage.deleteAlarm()
     this.ctx.storage.sql.exec('DELETE FROM game_state')
