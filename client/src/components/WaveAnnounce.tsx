@@ -9,6 +9,8 @@
 import { useState, useEffect, useMemo } from 'react'
 import { GradientText } from './GradientText'
 import { composeDigits } from '../digitFont'
+import { waveColors } from '../../../client-core/src/animation/waveTheme'
+import { isReduceMotionEnabled } from '../hooks/useDamageFeedback'
 import { getWaveGradient } from '../gradient'
 import { WaveBorderAnimation, type BorderCell } from '../animation/waveBorder'
 import { supportsRichColor, supportsBraille, getTerminalCapabilities, convertColorForTerminal } from '../terminal'
@@ -23,6 +25,8 @@ interface WaveAnnounceProps {
 
 export function WaveAnnounce({ waveNumber, terminalWidth, terminalHeight }: WaveAnnounceProps) {
   const caps = getTerminalCapabilities()
+  const reducedMotion = isReduceMotionEnabled()
+  const [, accent] = waveColors(waveNumber)
   const richColor = supportsRichColor(caps)
   const braille = supportsBraille(caps)
   const useAscii = !caps.supportsUnicode
@@ -80,7 +84,7 @@ export function WaveAnnounce({ waveNumber, terminalWidth, terminalHeight }: Wave
   }, [initialCells])
 
   useEffect(() => {
-    if (!braille) return
+    if (!braille || reducedMotion) return
 
     const anim = new WaveBorderAnimation(animConfig)
     // Skip ahead past frame 0 since initialCells already rendered it
@@ -92,7 +96,7 @@ export function WaveAnnounce({ waveNumber, terminalWidth, terminalHeight }: Wave
     }, ANIMATION_INTERVAL_MS)
 
     return () => clearInterval(id)
-  }, [braille, animConfig])
+  }, [braille, animConfig, reducedMotion])
 
   // ASCII-only fallback: simple centered text
   if (useAscii) {
@@ -122,7 +126,7 @@ export function WaveAnnounce({ waveNumber, terminalWidth, terminalHeight }: Wave
         position="absolute"
         top={labelTop}
         left={Math.floor((terminalWidth - 4) / 2)}
-        fg={richColor ? gradientColors[0] : convertColorForTerminal('#ffff00', caps)}
+        fg={richColor ? accent : convertColorForTerminal('#ffff00', caps)}
       >
         <b>WAVE</b>
       </text>

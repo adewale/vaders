@@ -180,6 +180,17 @@ describe('WebAudioAdapter', () => {
     vi.useRealTimers()
   })
 
+  it('plays a single quiet step on the effects bus and honours mute', () => {
+    const { ctx, oscillators } = createMockAudioContext()
+    const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
+    adapter.play('alien_step')
+    expect(oscillators).toHaveLength(1)
+    expect(oscillators[0].type).toBe('triangle')
+    adapter.setMuted(true)
+    adapter.play('alien_step')
+    expect(oscillators).toHaveLength(1)
+  })
+
   it('mutes only the effects bus and restores it independently', () => {
     const { ctx, gainNodes } = createMockAudioContext()
     const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)

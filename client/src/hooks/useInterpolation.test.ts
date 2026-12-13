@@ -487,3 +487,22 @@ describe('Multiple Entities Interpolation', () => {
     expect(pos2!.x).toBeCloseTo(95, 0) // Midpoint 100..90
   })
 })
+
+test('syncing complete ticks retires spent shots while continuing peer movement', () => {
+  const tracker = new InterpolationManager({ tickDurationMs: 32 })
+  for (let i = 0; i < 1000; i++) {
+    tracker.syncEntities(
+      [
+        { id: 'peer', x: i, y: 30 },
+        { id: `bullet-${i}`, x: 5, y: 9 },
+      ],
+      i,
+    )
+  }
+  expect(tracker.getEntityCount()).toBe(2)
+  expect(tracker.getVisualPosition('bullet-998')).toBeNull()
+  tracker.interpolate(16)
+  expect(tracker.getVisualPosition('peer')?.x).toBe(998.5)
+  tracker.syncEntities([], 1000)
+  expect(tracker.getEntityCount()).toBe(0)
+})

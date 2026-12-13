@@ -16,6 +16,7 @@ import type {
 } from '../../../shared/types'
 import {
   DEFAULT_CONFIG,
+  LAYOUT,
   DEFAULT_DIFFICULTY,
   STANDARD_WIDTH,
   STANDARD_HEIGHT,
@@ -25,6 +26,7 @@ import {
   getUFOs,
 } from '../../../shared/types'
 import { ConfettiSystem, EntranceAnimation, InterpolationManager } from '../animation'
+import { localStatus, shipMarkers, shipStatus } from '../gameReadability'
 
 // ─── Test Helpers ─────────────────────────────────────────────────────────────
 
@@ -843,37 +845,60 @@ describe('GameScreen Header Data Derivation', () => {
 
 // ─── Player Ship Visibility Tests ────────────────────────────────────────────
 
-describe('Player Ship Visibility Logic', () => {
-  test('dead player without respawn is not rendered', () => {
-    const player = createMockPlayer({ alive: false, respawnAtTick: null })
-    // In the component: if (!player.alive) { if (!player.respawnAtTick) return null }
-    const shouldRender = player.alive || player.respawnAtTick !== null
-    expect(shouldRender).toBe(false)
+describe('Ship markers and temporary states', () => {
+  const slots = [1, 2, 3, 4] as const
+  const shipsAt = (xs: number[]) => slots.map((slot, i) => createMockPlayer({ slot, x: xs[i], id: `p${slot}` }))
+
+  test('labels stay separate, on-screen and stable for every local slot, including both edges', () => {
+    for (const xs of [
+      [3, 3, 3, 3],
+      [116, 116, 116, 116],
+      [60, 60, 60, 60],
+      [3, 3, 116, 116],
+      [110, 113, 114, 116],
+    ]) {
+      for (const slot of slots) {
+        const ships = shipsAt(xs)
+        const markers = shipMarkers(ships, `p${slot}`, (p) => p.x)
+        expect(shipMarkers([...ships].reverse(), `p${slot}`, (p) => p.x)).toEqual(markers)
+        expect(markers.map((m) => m.player.slot).sort()).toEqual([...slots])
+        const local = markers.find((m) => m.local)!
+        expect(local.label).toBe(`^P${slot}`)
+        expect(local.left).toBe(xs[slot - 1])
+        let end = -1
+        for (const marker of markers.sort((a, b) => a.left - b.left)) {
+          expect(marker.left).toBeGreaterThan(end)
+          end = marker.left + marker.label.length
+          expect(end).toBeLessThanOrEqual(STANDARD_WIDTH)
+        }
+      }
+    }
   })
 
-  test('dead player with respawn tick is rendered (blink)', () => {
-    const player = createMockPlayer({ alive: false, respawnAtTick: 100 })
-    const shouldRender = player.alive || player.respawnAtTick !== null
-    expect(shouldRender).toBe(true)
+  test('follows the rounded visual centre, pins respawn to the death location and removes eliminated ships', () => {
+    const ships = shipsAt([50, 70, 90, 110])
+    Object.assign(ships[1], { alive: false, respawnAtTick: 40 })
+    Object.assign(ships[2], { alive: false, lives: 0 })
+    const markers = shipMarkers(ships, 'p1', (p) => p.x + 0.6)
+    expect(markers.map(({ label, x }) => [label, x])).toEqual([
+      ['^P1', 51],
+      ['P2', 70],
+      ['P4', 111],
+    ])
+    expect(markers[0].left).toBe(51)
+    expect(shipMarkers(ships, 'p3', () => LAYOUT.PLAYER_MAX_X).some((m) => m.local)).toBe(false)
+    expect(shipStatus(ships[2], 30)).toBe('OUT')
   })
 
-  test('alive player is always rendered', () => {
-    const player = createMockPlayer({ alive: true })
-    const shouldRender = player.alive || player.respawnAtTick !== null
-    expect(shouldRender).toBe(true)
-  })
-
-  test('blink effect toggles based on tick', () => {
-    // In the component: if (Math.floor(tick / 10) % 2 === 0) return null
-    // This creates a 10-tick on, 10-tick off blink pattern
-    const visibilityAt = (tick: number) => Math.floor(tick / 10) % 2 !== 0
-
-    expect(visibilityAt(0)).toBe(false) // tick 0-9: hidden
-    expect(visibilityAt(5)).toBe(false) // tick 5: hidden
-    expect(visibilityAt(10)).toBe(true) // tick 10-19: visible
-    expect(visibilityAt(15)).toBe(true) // tick 15: visible
-    expect(visibilityAt(20)).toBe(false) // tick 20-29: hidden
-    expect(visibilityAt(30)).toBe(true) // tick 30-39: visible
+  test('timers round up using configured ticks and protection ends exactly on the deadline', () => {
+    const dead = createMockPlayer({ alive: false, respawnAtTick: 40 })
+    expect(localStatus(dead, 10, 33)).toBe('RESPAWN 1.0s')
+    expect(localStatus(dead, 39, 33)).toBe('RESPAWN 0.1s')
+    const protectedShip = createMockPlayer({ invulnerableUntilTick: 55 })
+    expect(localStatus(protectedShip, 40, 50)).toBe('SHIELD 0.8s')
+    expect(localStatus(protectedShip, 54, 50)).toBe('SHIELD 0.1s')
+    expect(localStatus(protectedShip, 55, 50)).toBe('')
+    expect(localStatus(protectedShip, 56, 50)).toBe('')
   })
 })
 
@@ -901,39 +926,6 @@ describe('PlayerScores Sorting', () => {
     }
     const sorted = Object.values(players).sort((a, b) => a.slot - b.slot)
     expect(sorted.length).toBe(1)
-  })
-})
-
-// ─── Bullet Direction Display Tests ──────────────────────────────────────────
-
-describe('Bullet Direction Logic', () => {
-  test('player bullets move up (dy = -1)', () => {
-    const bullet: BulletEntity = {
-      kind: 'bullet',
-      id: 'b1',
-      x: 50,
-      y: 28,
-      ownerId: 'player-1',
-      dy: -1,
-    }
-
-    // In the component: bullet.dy < 0 ? SPRITES.bullet.player : SPRITES.bullet.alien
-    const isPlayerBullet = bullet.dy < 0
-    expect(isPlayerBullet).toBe(true)
-  })
-
-  test('alien bullets move down (dy = 1)', () => {
-    const bullet: BulletEntity = {
-      kind: 'bullet',
-      id: 'b2',
-      x: 30,
-      y: 10,
-      ownerId: null,
-      dy: 1,
-    }
-
-    const isPlayerBullet = bullet.dy < 0
-    expect(isPlayerBullet).toBe(false)
   })
 })
 

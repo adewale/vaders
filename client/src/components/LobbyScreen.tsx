@@ -3,11 +3,12 @@
 
 import type { GameState } from '../../../shared/types'
 import { COLORS } from '../sprites'
+import { ASCII_BORDER } from '../capabilities'
 import { useTerminalSize } from '../hooks/useTerminalSize'
 import { PlayerList } from './PlayerList'
 import { GradientText } from './GradientText'
 import { GRADIENT_PRESETS, interpolateGradient } from '../gradient'
-import { supportsRichColor } from '../terminal'
+import { supportsBraille, supportsRichColor } from '../terminal'
 
 interface LobbyScreenProps {
   state: GameState
@@ -33,6 +34,7 @@ export function LobbyScreen({
 
   const { terminalWidth, terminalHeight, gameWidth, gameHeight } = useTerminalSize()
   const richColor = supportsRichColor()
+  const border = supportsBraille() ? undefined : ASCII_BORDER
 
   // Menu items depend on player count
   const menuItems =
@@ -55,6 +57,7 @@ export function LobbyScreen({
         width={boxWidth}
         height={boxHeight}
         borderStyle="double"
+        customBorderChars={border}
         borderColor={COLORS.ui.borderHighlight}
         paddingLeft={2}
         paddingRight={2}
@@ -113,6 +116,7 @@ export function LobbyScreen({
         <box flexGrow={1} />
         <box
           borderStyle="single"
+          customBorderChars={border}
           borderColor={COLORS.ui.border}
           paddingLeft={1}
           paddingRight={1}
@@ -123,8 +127,8 @@ export function LobbyScreen({
             const labelColors =
               selected && richColor ? interpolateGradient(GRADIENT_PRESETS.vaders, item.label.length) : null
             return (
-              <box key={i}>
-                <text fg={selected ? COLORS.ui.selected : COLORS.ui.unselected}>{selected ? '▶' : '  '}</text>
+              <box key={item.label} flexDirection="row" height={1}>
+                <text fg={COLORS.ui.selected}>{selected ? '> ' : '  '}</text>
                 <text fg={selected ? COLORS.ui.selectedText : COLORS.ui.label}>
                   {labelColors
                     ? item.label.split('').map((ch, ci) => (
@@ -145,7 +149,7 @@ export function LobbyScreen({
           )}
         </box>
         <box height={1} />
-        <text fg={COLORS.ui.unselected}>↑/↓ Navigate ENTER Select Q Quit</text>
+        <text fg={COLORS.ui.label}>{'Up/Down Navigate   Enter Select   L Leave to menu   Q Quit'}</text>
       </box>
     </box>
   )

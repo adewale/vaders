@@ -11,6 +11,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useGameConnection } from '../../client-core/src/connection/useGameConnection'
+import { createDefaultGameState } from '../../shared/state-defaults'
+import { compactSync, packSync } from '../../shared/sync'
+import { createAlienFormation, LEAVE_CLOSE_CODE } from '../../shared/types'
 
 class MockWebSocket {
   static CONNECTING = 0
@@ -57,6 +60,68 @@ describe('useGameConnection reconnect watchdog', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('reconnects co-op scores until rematch and closes a deliberate exit without reserving a seat', () => {
+    const { result, unmount } = renderHook(() => useGameConnection('ws://localhost/room/TEAM01/ws', 'Alice'))
+    const first = MockWebSocket.instances[0]
+    const game = createDefaultGameState('TEAM01')
+    game.mode = 'coop'
+    game.status = 'game_over'
+    game.result = 'defeat'
+    const frame = { type: 'sync', state: game, playerId: 'p1', rejoinToken: 'token' }
+    act(() => first.open())
+    act(() => first.message(frame))
+    act(() => first.message({ type: 'event', name: 'game_over', data: { result: 'defeat' } }))
+    act(() => first.close())
+    act(() => vi.advanceTimersByTime(1000))
+    const second = MockWebSocket.instances[1]
+    act(() => second.open())
+    expect(JSON.parse(second.send.mock.calls[0][0]).type).toBe('rejoin')
+    act(() => second.message(frame))
+    act(() => second.message({ type: 'sync', state: createDefaultGameState('TEAM01') }))
+    expect(result.current.gameResult).toBeNull()
+    expect(result.current.lastEvent).toBeNull()
+    expect(result.current.prevState).toBeNull()
+    expect(result.current.playerId).toBe('p1')
+    unmount()
+    expect(second.close).toHaveBeenCalledWith(LEAVE_CLOSE_CODE, 'Leave room')
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(MockWebSocket.instances).toHaveLength(2)
+  })
+
+  it('requests packed ticks on each handshake and only uses settings from the current socket', () => {
+    const { result } = renderHook(() => useGameConnection('ws://localhost/room/SYNC01/ws', 'Alice'))
+    const first = MockWebSocket.instances[0]
+    const options = { compactSync: true, packedSync: 1 }
+    const join = { type: 'join', name: 'Alice', ...options }
+    act(() => first.open())
+    expect(JSON.parse(first.send.mock.calls[0][0])).toEqual(join)
+    const game = createDefaultGameState('SYNC01')
+    act(() => first.message({ type: 'sync', state: game, playerId: 'p1', rejoinToken: 'token' }))
+    game.tick = 1
+    game.entities = createAlienFormation(2, 1)
+    act(() => first.message(compactSync(game)))
+    expect(result.current.serverState).toEqual(game)
+
+    act(() => first.close())
+    act(() => vi.advanceTimersByTime(1000))
+    const second = MockWebSocket.instances[1]
+    act(() => second.open())
+    expect(JSON.parse(second.send.mock.calls[0][0])).toEqual({ type: 'rejoin', token: 'token', ...options })
+    game.tick = 12
+    act(() => second.message(packSync(compactSync(game))))
+    expect(result.current.serverState?.tick).toBe(1)
+    act(() => second.message({ type: 'error', code: 'invalid_rejoin', message: 'Expired' }))
+    expect(JSON.parse(second.send.mock.calls[1][0])).toEqual(join)
+    game.difficulty.name = 'override'
+    act(() => second.message({ type: 'sync', state: game, playerId: 'p2' }))
+    game.tick = 18
+    game.entities.shift()
+    act(() => second.message(packSync(compactSync(game))))
+    expect(result.current.playerId).toBe('p2')
+    expect(result.current.serverState).toEqual(game)
+    expect(result.current.prevState?.entities).toHaveLength(2)
   })
 
   it('does not self-close a freshly reconnected socket whose prior pong is stale', () => {

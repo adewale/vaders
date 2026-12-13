@@ -87,6 +87,7 @@ export function PlayerDepartureNotice({ prevState, state }: PlayerDepartureNotic
       data-testid="player-departure-notice"
       style={{
         position: 'fixed',
+        pointerEvents: 'none',
         top: 64,
         left: '50%',
         transform: 'translateX(-50%)',

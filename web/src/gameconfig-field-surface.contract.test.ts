@@ -115,7 +115,6 @@ const GAMECONFIG_SERVER_ONLY_FIELDS: Record<string, string> = {
   playerCooldownTicks: 'server-only: reducer shot cooldown enforcement',
   playerMoveSpeed: 'server-only: reducer movement speed',
   respawnDelayTicks: 'server-only: reducer respawn timing',
-  invulnerabilityTicks: 'server-only: reducer post-respawn invulnerability window',
   // Grid dimensions — the web client hard-codes a 120×36 render grid
   // (CANVAS_WIDTH = 120 * CELL_W, CANVAS_HEIGHT = 36 * CELL_H). If / when
   // the client becomes responsive to arbitrary server dimensions, lift

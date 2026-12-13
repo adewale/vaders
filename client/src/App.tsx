@@ -10,6 +10,8 @@ import { GameScreen } from './components/GameScreen'
 import { GameOverScreen, getGameOverMenuItemCount } from './components/GameOverScreen'
 import { Spinner } from './components/Spinner'
 import { WaveAnnounce } from './components/WaveAnnounce'
+import { TeamControls } from './components/TeamControls'
+import { isTeamGame } from './gameReadability'
 import { normalizeKey, createHeldKeysTracker } from './input'
 import { usesDiscreteMovement } from './terminal'
 import { debugLog, clearDebugLog } from './debug'
@@ -32,7 +34,7 @@ function getRoomWsUrl(roomCode: string): string {
   return `${SERVER_URL.replace('http', 'ws')}/room/${roomCode}/ws`
 }
 
-type AppScreen = 'launch' | 'connecting' | 'game'
+type AppScreen = 'launch' | 'connecting' | 'game' | 'quitting'
 
 interface AppState {
   screen: AppScreen
@@ -53,7 +55,7 @@ export function App({
   matchmake: boolean
   solo: boolean
 }) {
-  const _renderer = useRenderer()
+  const renderer = useRenderer()
 
   const [appState, setAppState] = useState<AppState>({
     screen: initialRoomCode || initialMatchmake || initialSolo ? 'connecting' : 'launch',
@@ -97,8 +99,20 @@ export function App({
   const handleMainMenu = useCallback(() => {
     setAppState((s) => ({ ...s, screen: 'launch', roomUrl: null, error: null, autoStartSolo: false }))
   }, [])
+  const handleQuit = useCallback(() => {
+    setAppState((s) => ({ ...s, screen: 'quitting', roomUrl: null }))
+  }, [])
 
-  const { terminalWidth, terminalHeight, gameWidth, gameHeight, isTooSmall } = useTerminalSize()
+  // Unmount the connection first so its clean-close handler runs before exit.
+  useEffect(() => {
+    if (appState.screen !== 'quitting') return
+    MusicManager.getInstance().stop()
+    renderer.destroy()
+    process.exit(0)
+  }, [appState.screen, renderer])
+
+  const { terminalWidth, terminalHeight, isTooSmall } = useTerminalSize()
+  if (appState.screen === 'quitting') return null
 
   // Show warning if terminal is too small
   if (isTooSmall) {
@@ -158,6 +172,7 @@ export function App({
       autoStartSolo={appState.autoStartSolo ?? false}
       onPlayAgain={handleStartSolo}
       onMainMenu={handleMainMenu}
+      onQuit={handleQuit}
     />
   )
 }
@@ -169,14 +184,15 @@ function GameContainer({
   autoStartSolo,
   onPlayAgain,
   onMainMenu,
+  onQuit,
 }: {
   roomUrl: string
   playerName: string
   autoStartSolo: boolean
   onPlayAgain: () => void
   onMainMenu: () => void
+  onQuit: () => void
 }) {
-  const renderer = useRenderer()
   const {
     getRenderState,
     playerId,
@@ -203,17 +219,33 @@ function GameContainer({
   // Track held keys for continuous movement input using tested helper
   const keyTracker = useRef(createHeldKeysTracker())
   const autoStartSent = useRef(false)
+  const initialSoloLobby = useRef(autoStartSolo)
 
   // Menu selection state for lobby and game over screens
   const [menuIndex, setMenuIndex] = useState(0)
+  const [confirmForfeit, setConfirmForfeit] = useState(false)
+  const confirmingRef = useRef(false)
+  const showConfirmation = useCallback((open: boolean) => {
+    confirmingRef.current = open
+    setConfirmForfeit(open)
+  }, [])
 
   // Audio mute states (separate for SFX and music)
   const [isMuted, setIsMuted] = useState(() => AudioManager.getInstance().isMuted())
   const [isMusicMuted, setIsMusicMuted] = useState(() => MusicManager.getInstance().isMuted())
 
-  // Get current game state
-  const state = getRenderState()
+  // GameScreen interpolates peers and bullets itself. Use the latest
+  // snapshot with local prediction to avoid smoothing their motion twice.
+  const state = getRenderState(1)
   const gameStatus = state?.status
+  const active =
+    gameStatus === 'playing' || gameStatus === 'wipe_exit' || gameStatus === 'wipe_hold' || gameStatus === 'wipe_reveal'
+  const activeTeam = connected && active && !!state && isTeamGame(state)
+  useLayoutEffect(() => {
+    if (!activeTeam && confirmingRef.current) showConfirmation(false)
+    // Returning to this room after a co-op result always requires a fresh Ready.
+    if (gameStatus && gameStatus !== 'waiting') initialSoloLobby.current = false
+  }, [activeTeam, gameStatus, showConfirmation])
   const playerCount = state ? Object.keys(state.players).length : 0
   const isReady = state && playerId ? state.readyPlayerIds.includes(playerId) : false
   const localPlayerAlive = state && playerId ? (state.players[playerId]?.alive ?? true) : true
@@ -310,11 +342,11 @@ function GameContainer({
 
   // Auto-start solo mode when connected and in waiting state
   useEffect(() => {
-    if (autoStartSolo && connected && state?.status === 'waiting' && !autoStartSent.current) {
+    if (initialSoloLobby.current && connected && state?.status === 'waiting' && !autoStartSent.current) {
       autoStartSent.current = true
       send({ type: 'start_solo' })
     }
-  }, [autoStartSolo, connected, state?.status, send])
+  }, [connected, state?.status, send])
 
   // Note: Movement is now discrete (one step per key press/repeat)
   // No continuous interval needed - each keyboard event triggers movement
@@ -354,24 +386,36 @@ function GameContainer({
     [send],
   )
 
+  // Both the R shortcut and the menu use the latest server vote. Only the
+  // server moves co-op players off the results screen and back to waiting.
+  const playAgain = useCallback(() => {
+    const result = stateRef.current
+    const id = playerIdRef.current
+    if (!result || result.status !== 'game_over' || !id) return
+    // Older Workers support co-op but have neither team stats nor votes.
+    if (result.teamStats) {
+      send({ type: 'rematch', want: !result.readyPlayerIds.includes(id) })
+    } else {
+      onPlayAgain()
+    }
+  }, [send, onPlayAgain])
+
   // Handle menu selection for game over
   const handleGameOverSelect = useCallback(
     (index: number) => {
       switch (index) {
         case 0: // Play Again
-          onPlayAgain()
+          playAgain()
           break
         case 1: // Main Menu
           onMainMenu()
           break
         case 2: // Quit
-          MusicManager.getInstance().stop()
-          renderer.destroy()
-          process.exit(0)
+          onQuit()
           break
       }
     },
-    [onPlayAgain, onMainMenu, renderer],
+    [playAgain, onMainMenu, onQuit],
   )
 
   // Single unified keyboard handler - uses refs to avoid stale closures
@@ -403,9 +447,36 @@ function GameContainer({
 
         // Handle Q to quit from any screen (non-repeated only)
         if (key.type === 'key' && key.key === 'q' && isPress && !isRepeated) {
-          MusicManager.getInstance().stop()
-          renderer.destroy()
-          process.exit(0)
+          onQuit()
+          return
+        }
+
+        // The team keeps playing. Never let movement, firing, X repeats or
+        // the normal Enter action accidentally confirm a team-wide forfeit.
+        if (confirmingRef.current) {
+          if (!isPress || isRepeated) return
+          const choice = key.type === 'char' ? key.char.toLowerCase() : key.key
+          if (choice === 'y' && activeTeam) {
+            showConfirmation(false)
+            send({ type: 'forfeit', confirmTeam: true })
+          } else if (choice === 'l') {
+            showConfirmation(false)
+            onMainMenu()
+          } else if (choice === 'escape' || choice === 'enter' || choice === 'n') {
+            showConfirmation(false)
+          }
+          return
+        }
+
+        if (
+          currentStatus === 'waiting' &&
+          isPress &&
+          !isRepeated &&
+          key.type === 'char' &&
+          key.char.toLowerCase() === 'l'
+        ) {
+          onMainMenu()
+          return
         }
 
         // Handle M to toggle sound effects mute (skip in game_over - M is Main Menu hotkey)
@@ -428,13 +499,17 @@ function GameContainer({
           return
         }
 
-        // Handle X to forfeit game (go to game over)
-        if (key.type === 'key' && key.key === 'x' && isPress && !isRepeated) {
-          const playableStatuses = ['playing', 'wipe_exit', 'wipe_hold', 'wipe_reveal']
-          if (currentStatus && playableStatuses.includes(currentStatus)) {
+        if (key.type === 'key' && key.key === 'x' && isPress && !isRepeated && connected && active) {
+          if (activeTeam) {
+            const { left, right } = keyTracker.current.held
+            keyTracker.current.cleanup()
+            keyTracker.current = createHeldKeysTracker()
+            if (left || right) updateInput(keyTracker.current.held)
+            showConfirmation(true)
+          } else {
             send({ type: 'forfeit' })
-            return
           }
+          return
         }
 
         // IMPORTANT: Always process key releases for movement keys, regardless of game status
@@ -522,7 +597,7 @@ function GameContainer({
               // Hotkeys for game over
               case 'r':
                 if (currentStatus === 'game_over') {
-                  onPlayAgain()
+                  playAgain()
                 }
                 break
               case 'm':
@@ -594,7 +669,7 @@ function GameContainer({
   switch (state.status) {
     case 'waiting':
       // Skip lobby when autoStartSolo - show "Starting..." to avoid flash
-      if (autoStartSolo) {
+      if (initialSoloLobby.current) {
         return (
           <box width={terminalWidth} height={terminalHeight} justifyContent="center" alignItems="center">
             <text fg="cyan">Starting game... </text>
@@ -634,11 +709,14 @@ function GameContainer({
     case 'wipe_hold':
       // Wave transition: dramatic announcement with gradient digits + braille border
       return (
-        <WaveAnnounce
-          waveNumber={state.wipeWaveNumber ?? state.wave}
-          terminalWidth={terminalWidth}
-          terminalHeight={terminalHeight}
-        />
+        <box width={terminalWidth} height={terminalHeight}>
+          <WaveAnnounce
+            waveNumber={state.wipeWaveNumber ?? state.wave}
+            terminalWidth={terminalWidth}
+            terminalHeight={terminalHeight}
+          />
+          <TeamControls state={state} playerId={playerId} confirmForfeit={confirmForfeit} />
+        </box>
       )
     case 'wipe_exit':
     case 'wipe_reveal':
@@ -649,6 +727,7 @@ function GameContainer({
           currentPlayerId={playerId}
           isMuted={isMuted}
           isMusicMuted={isMusicMuted}
+          confirmForfeit={confirmForfeit}
           lastEvent={lastEvent}
           prevState={prevState}
         />
@@ -659,7 +738,7 @@ function GameContainer({
           state={state}
           currentPlayerId={playerId}
           selectedIndex={menuIndex}
-          onPlayAgain={onPlayAgain}
+          onPlayAgain={playAgain}
           onMainMenu={onMainMenu}
         />
       )

@@ -7,6 +7,7 @@ import type { AudioAdapter } from '../../../client-core/src/adapters'
  * touch client-core/.
  */
 export type WebSoundEvent =
+  | 'alien_step'
   // legacy names (adapters.ts)
   | 'shoot'
   | 'alien_killed'
@@ -181,6 +182,10 @@ export class WebAudioAdapter implements AudioAdapter {
     const volScale = samplePlayed ? OSC_LAYER_VOLUME / 0.3 : 1
 
     switch (sound) {
+      case 'alien_step':
+        // A short, quiet thump under the shots. Tied to movement, never a timer.
+        this.beep(156, 0.065, 'triangle', 0.1, 87, panX)
+        break
       case 'shoot':
         this.beep(880 * pitch, 0.08, 'square', 0.3 * volScale, 660 * pitch, panX)
         break

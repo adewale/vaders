@@ -17,6 +17,8 @@ interface Position {
 
 // Application close code for a stale connection that the client will retry.
 export const RECONNECT_CLOSE_CODE = 4000
+// Explicit menu exit releases the seat even if the close handshake is interrupted.
+export const LEAVE_CLOSE_CODE = 4001
 
 /** Standard game dimensions - fixed size for all players */
 export const STANDARD_WIDTH = 120
@@ -339,8 +341,8 @@ export const DEFAULT_CONFIG: GameConfig = {
 /** Return type of getScaledConfig() - player-count-scaled game parameters */
 export interface ScaledConfig {
   alienMoveIntervalTicks: number // Ticks between alien moves (scaled from base)
-  alienShootProbability: number // Probability per tick (~0.017 to 0.042)
-  alienCols: number // Grid columns (11-15 based on player count)
+  alienShootProbability: number // Per occupied column per tick (0.016 to 0.028 by default)
+  alienCols: number // Grid columns (11 by default)
   alienRows: number // Grid rows (5-6 based on player count)
   lives: number // Starting lives per player (3 solo, 5 coop with DEFAULT_DIFFICULTY)
   barriers: number // Number of barriers placed at game start
@@ -374,18 +376,18 @@ export interface DifficultyConfig {
   }
 }
 
-/** ship-v2 keeps space for a horizontal step in both directions at every player count. */
+/** ship-v3 keeps ship-v2's formations and adds 25% of the solo fire rate per extra player. */
 export const DEFAULT_DIFFICULTY: DifficultyConfig = {
-  name: 'ship-v2',
+  name: 'ship-v3',
   base: {
     alienShootRate: 0.016, // matches DEFAULT_CONFIG.baseAlienShootRate
     alienMoveIntervalTicks: 18, // matches DEFAULT_CONFIG.baseAlienMoveIntervalTicks
   },
   perPlayerCount: {
     1: { speedMult: 1.0, shootMult: 1.0, cols: 11, rows: 5, lives: 3, barriers: 3 }, // base rate
-    2: { speedMult: 1.25, shootMult: 1.5, cols: 11, rows: 5, lives: 5, barriers: 4 }, // 50% more shooting
-    3: { speedMult: 1.5, shootMult: 2.0, cols: 11, rows: 5, lives: 5, barriers: 4 }, // 2x shooting
-    4: { speedMult: 1.75, shootMult: 2.5, cols: 11, rows: 6, lives: 5, barriers: 4 }, // 2.5x shooting
+    2: { speedMult: 1.25, shootMult: 1.25, cols: 11, rows: 5, lives: 5, barriers: 4 },
+    3: { speedMult: 1.5, shootMult: 1.5, cols: 11, rows: 5, lives: 5, barriers: 4 },
+    4: { speedMult: 1.75, shootMult: 1.75, cols: 11, rows: 6, lives: 5, barriers: 4 },
   },
   livesMode: 'shared',
   waveRamp: {
@@ -524,9 +526,20 @@ export type GameEvent =
 
 export type GameStatus = 'waiting' | 'countdown' | 'wipe_exit' | 'wipe_hold' | 'wipe_reveal' | 'playing' | 'game_over'
 
+export interface TeamStats {
+  shotsFired: number
+  hits: number
+  perfectWaves: number
+  lastPlayerSaves: number
+  deathsThisWave: number
+  departureThisWave: boolean
+  lastAward: { wave: number; kind: 'perfect' | 'save' } | null
+}
+
 export interface GameState {
   roomCode: string // 6-char base36 (0-9, A-Z) user-visible room code
   mode: 'solo' | 'coop'
+  teamStats?: TeamStats // Set for matches that started in co-op, even if a player later leaves.
   status: GameStatus
   result: 'victory' | 'defeat' | null
   tick: number
@@ -536,7 +549,7 @@ export interface GameState {
   countdownRemaining: number | null // 3, 2, 1, or null
 
   players: Record<string, Player>
-  readyPlayerIds: string[] // Array for JSON serialization
+  readyPlayerIds: string[] // Lobby readiness or, during co-op results only, rematch votes
 
   // All game entities in a single array with discriminated union
   entities: Entity[]

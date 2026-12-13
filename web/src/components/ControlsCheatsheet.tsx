@@ -25,14 +25,14 @@ const SECTIONS: ControlSection[] = [
     rows: [
       ['← →', 'Move'],
       ['SPACE', 'Shoot'],
-      ['X', 'Forfeit'],
+      ['X', 'Forfeit (confirm in co-op)'],
       ['ESC / Q', 'Quit to menu'],
     ],
   },
   {
     title: 'GAME OVER',
     rows: [
-      ['R / ENTER', 'Play again'],
+      ['R / ENTER', 'Replay or toggle rematch vote'],
       ['X', 'Share score'],
       ['Q / ESC', 'Quit to menu'],
     ],
@@ -59,7 +59,9 @@ export function ControlsCheatsheet() {
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === '?') {
+      // Don't let Escape leave the room or X reach gameplay behind help.
+      if (open) e.stopImmediatePropagation()
+      if (e.key === '?' && !e.repeat) {
         setOpen((prev) => !prev)
         return
       }
@@ -67,8 +69,8 @@ export function ControlsCheatsheet() {
         setOpen(false)
       }
     }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
+    window.addEventListener('keydown', handler, open)
+    return () => window.removeEventListener('keydown', handler, open)
   }, [open])
 
   if (!open) return null

@@ -7,8 +7,9 @@
 import { describe, test, expect } from 'bun:test'
 import type { ClientMessage, ServerMessage, ServerEvent, ErrorCode, InputState } from './protocol'
 import type { Player, PlayerSlot, PlayerColor, GameState, GameConfig, GameEvent } from './types'
-import { DEFAULT_CONFIG, PLAYER_COLORS } from './types'
+import { DEFAULT_CONFIG, PLAYER_COLORS, createAlienFormation } from './types'
 import { createDefaultGameState } from './state-defaults'
+import { compactSync, decodeCompactSync, packSync } from './sync'
 
 // ─── Test Helpers ────────────────────────────────────────────────────────────
 
@@ -54,7 +55,19 @@ function validateClientMessage(msg: unknown): string | null {
     return 'ClientMessage must have a string "type" field'
   }
 
-  const validTypes = ['join', 'ready', 'unready', 'start_solo', 'forfeit', 'input', 'move', 'shoot', 'ping']
+  const validTypes = [
+    'join',
+    'rejoin',
+    'ready',
+    'unready',
+    'start_solo',
+    'forfeit',
+    'rematch',
+    'input',
+    'move',
+    'shoot',
+    'ping',
+  ]
   if (!validTypes.includes(obj.type)) {
     return `Unknown ClientMessage type: "${obj.type}"`
   }
@@ -62,6 +75,15 @@ function validateClientMessage(msg: unknown): string | null {
   switch (obj.type) {
     case 'join':
       if (typeof obj.name !== 'string') return 'join message must have a string "name" field'
+      break
+    case 'rejoin':
+      if (typeof obj.token !== 'string' || !obj.token) return 'rejoin message must have a nonempty token'
+      break
+    case 'rematch':
+      if (typeof obj.want !== 'boolean') return 'rematch requires a boolean vote'
+      break
+    case 'forfeit':
+      if (obj.confirmTeam !== undefined && obj.confirmTeam !== true) return 'confirmTeam must be true when present'
       break
     case 'input':
       if (typeof obj.held !== 'object' || obj.held === null) return 'input message must have an "held" object'
@@ -76,7 +98,7 @@ function validateClientMessage(msg: unknown): string | null {
         return 'move message must have direction "left" or "right"'
       }
       break
-    // ready, unready, start_solo, forfeit, shoot, ping have no extra fields
+    // ready, unready, start_solo, shoot, ping have no extra fields
   }
 
   return null
@@ -193,7 +215,7 @@ describe('ClientMessage Validation', () => {
       expect(validateClientMessage(msg)).toBeNull()
     })
 
-    test('forfeit message has only type', () => {
+    test('solo forfeit needs only the message type', () => {
       const msg: ClientMessage = { type: 'forfeit' }
       expect(msg.type).toBe('forfeit')
       expect(validateClientMessage(msg)).toBeNull()
@@ -231,27 +253,31 @@ describe('ClientMessage Validation', () => {
   describe('type discriminator covers all cases', () => {
     const ALL_CLIENT_MESSAGE_TYPES = [
       'join',
+      'rejoin',
       'ready',
       'unready',
       'start_solo',
       'forfeit',
+      'rematch',
       'input',
       'move',
       'shoot',
       'ping',
     ] as const
 
-    test('there are exactly 9 client message types', () => {
-      expect(ALL_CLIENT_MESSAGE_TYPES.length).toBe(9)
+    test('there are exactly 11 client message types', () => {
+      expect(ALL_CLIENT_MESSAGE_TYPES.length).toBe(11)
     })
 
     test('every type produces a valid message when given required fields', () => {
       const messages: ClientMessage[] = [
         { type: 'join', name: 'Test' },
+        { type: 'rejoin', token: 'token' },
         { type: 'ready' },
         { type: 'unready' },
         { type: 'start_solo' },
-        { type: 'forfeit' },
+        { type: 'forfeit', confirmTeam: true },
+        { type: 'rematch', want: false },
         { type: 'input', held: { left: false, right: false } },
         { type: 'move', direction: 'left' },
         { type: 'shoot' },
@@ -335,11 +361,15 @@ describe('ClientMessage Validation', () => {
   describe('JSON round-trip serialization', () => {
     test('all client message types survive JSON serialization', () => {
       const messages: ClientMessage[] = [
-        { type: 'join', name: 'Alice' },
+        { type: 'join', name: 'Alice', compactSync: true, packedSync: 1 },
+        { type: 'rejoin', token: 'token', compactSync: true, packedSync: 1 },
         { type: 'ready' },
         { type: 'unready' },
         { type: 'start_solo' },
         { type: 'forfeit' },
+        { type: 'forfeit', confirmTeam: true },
+        { type: 'rematch', want: true },
+        { type: 'rematch', want: false },
         { type: 'input', held: { left: true, right: false } },
         { type: 'move', direction: 'right' },
         { type: 'shoot' },
@@ -353,6 +383,64 @@ describe('ClientMessage Validation', () => {
         expect(validateClientMessage(deserialized)).toBeNull()
       }
     })
+  })
+})
+
+describe('Packed sync v1', () => {
+  test('round-trips ordered entities and nonstandard values without deriving fields from game rules', () => {
+    const game = createTestGameState()
+    const [alien] = createAlienFormation(1, 1)
+    game.entities = [
+      { ...alien, id: '⭐', x: -2.5, y: 6, row: 7, col: 2, points: 97, alive: false, entering: true },
+      { kind: 'bullet', id: 'up', x: 11, y: 12, ownerId: 'pilot', dy: -1 },
+      { kind: 'barrier', id: 'wall', x: 3, segments: [{ offsetX: 9, offsetY: -1, health: 0 }] },
+      { kind: 'ufo', id: 'saucer', x: 122, y: 3, direction: -1, alive: false, points: 51 },
+      { kind: 'bullet', id: 'down', x: 13, y: 7, ownerId: null, dy: 1 },
+    ]
+    const original = structuredClone(game)
+    const packed = JSON.parse(JSON.stringify(packSync(compactSync(game))))
+    expect(packed.state.entities).toEqual([
+      ['a', '⭐', -2.5, 6, 'squid', false, 7, 2, 97, true],
+      ['b', 'up', 11, 12, 'pilot', -1],
+      ['s', 'wall', 3, [[9, -1, 0]]],
+      ['u', 'saucer', 122, 3, -1, false, 51],
+      ['b', 'down', 13, 7, null, 1],
+    ])
+    expect(packed.state).not.toHaveProperty('config')
+    expect(packed.state).not.toHaveProperty('difficulty')
+    expect(decodeCompactSync(packed, game)).toStrictEqual(original)
+    expect(game).toStrictEqual(original)
+  })
+
+  test('preserves extended, older and unknown entities as objects alongside tuples', () => {
+    const game = createTestGameState()
+    const [alien] = createAlienFormation(1, 1)
+    const { entering: _entering, ...older } = alien
+    game.entities = JSON.parse(
+      JSON.stringify([
+        { ...alien, bonus: 20 },
+        { ...older, extra: false },
+        { kind: 'barrier', id: 'wall', x: 1, segments: [{ offsetX: 1, offsetY: 2, health: 3, shield: true }] },
+        { kind: 'future', id: 'new', data: [null, 1] },
+        alien,
+      ]),
+    )
+    const packed = JSON.parse(JSON.stringify(packSync(compactSync(game))))
+    expect(packed.state.entities.slice(0, 4)).toStrictEqual(game.entities.slice(0, 4))
+    expect(Array.isArray(packed.state.entities[4])).toBe(true)
+    expect(decodeCompactSync(packed, game)).toStrictEqual(game)
+  })
+
+  test('rejects truncated or unknown tuples without affecting the next snapshot', () => {
+    const game = createTestGameState()
+    const packed = packSync(compactSync(game))
+    for (const row of [null, ['a', 'short'], ['s', 'wall', 1, [[0, 1]]], ['?']]) {
+      const invalid = JSON.parse(JSON.stringify(packed))
+      invalid.state.entities.push(row)
+      expect(() => decodeCompactSync(invalid, game)).toThrow()
+    }
+    expect(() => decodeCompactSync(JSON.parse('{"packed":2}'), game)).toThrow('Unsupported packed sync version')
+    expect(decodeCompactSync(packed, game)).toStrictEqual(game)
   })
 })
 
@@ -1009,10 +1097,14 @@ describe('Runtime Validation Helpers', () => {
     test('returns null for all valid client message types', () => {
       const validMessages = [
         { type: 'join', name: 'Alice' },
+        { type: 'rejoin', token: 'token' },
         { type: 'ready' },
         { type: 'unready' },
         { type: 'start_solo' },
         { type: 'forfeit' },
+        { type: 'forfeit', confirmTeam: true },
+        { type: 'rematch', want: true },
+        { type: 'rematch', want: false },
         { type: 'input', held: { left: true, right: true } },
         { type: 'move', direction: 'left' },
         { type: 'move', direction: 'right' },
@@ -1026,6 +1118,9 @@ describe('Runtime Validation Helpers', () => {
 
     test('returns error string for all invalid messages', () => {
       const invalidMessages = [
+        { type: 'rematch' },
+        { type: 'rematch', want: 'true' },
+        { type: 'forfeit', confirmTeam: 1 },
         null,
         undefined,
         42,
@@ -1191,11 +1286,6 @@ describe('Protocol Completeness', () => {
     // sync, event, pong, error
     const serverMessageTypes = ['sync', 'event', 'pong', 'error']
     expect(serverMessageTypes.length).toBe(4)
-  })
-
-  test('ClientMessage union has exactly 9 type variants', () => {
-    const clientMessageTypes = ['join', 'ready', 'unready', 'start_solo', 'forfeit', 'input', 'move', 'shoot', 'ping']
-    expect(clientMessageTypes.length).toBe(9)
   })
 
   test('every client message type documented in CLAUDE.md is in the protocol', () => {

@@ -6,7 +6,7 @@
 // 54000-tick cap is for real experiments via the CLI, not for CI.
 
 import { describe, it, expect } from 'vitest'
-import { DEFAULT_DIFFICULTY, validateDifficultyConfig, getBarriers } from '../../../shared/types'
+import { DEFAULT_DIFFICULTY, validateDifficultyConfig, getBarriers, type DifficultyConfig } from '../../../shared/types'
 import { validateGameState } from '../../../shared/state-defaults'
 import { runSimGame, buildInitialSimState, type GameResult } from './runner'
 import { BUILTIN_CONFIGS, parseArgs } from './cli'
@@ -21,7 +21,7 @@ function median(values: number[]): number {
 // ─── Built-in configs ─────────────────────────────────────────────────────────
 
 describe('sim built-in configs', () => {
-  const names = ['ship-v2', 'ship-v2.1', 'ship-v2.2', 'easier-multi', 'flat', 'classic-ramp']
+  const names = ['ship-v2', 'ship-v2.1', 'ship-v2.2', 'ship-v3', 'easier-multi', 'flat', 'classic-ramp']
 
   it('uses the live default and retains replay settings even for a run capped before play', () => {
     expect(parseArgs([]).configs).toEqual([DEFAULT_DIFFICULTY.name])
@@ -42,8 +42,19 @@ describe('sim built-in configs', () => {
     expect(validateDifficultyConfig(BUILTIN_CONFIGS[name])).toEqual([])
   })
 
-  it('ship-v2.json is DEFAULT_DIFFICULTY exactly', () => {
-    expect(BUILTIN_CONFIGS['ship-v2']).toEqual(DEFAULT_DIFFICULTY)
+  it('ship-v3.json is DEFAULT_DIFFICULTY exactly', () => {
+    expect(BUILTIN_CONFIGS['ship-v3']).toEqual(DEFAULT_DIFFICULTY)
+  })
+
+  it('ship-v3 changes only the name and halves the extra alien fire per teammate from ship-v2', () => {
+    const previous = structuredClone(BUILTIN_CONFIGS['ship-v2'] as DifficultyConfig)
+    expect(previous.name).toBe('ship-v2')
+    for (const count of [2, 3, 4] as const) {
+      const entry = previous.perPlayerCount[count]
+      expect(entry.shootMult).toBe(1 + (count - 1) * 0.5)
+      entry.shootMult = 1 + (entry.shootMult - 1) / 2
+    }
+    expect(DEFAULT_DIFFICULTY).toEqual({ ...previous, name: 'ship-v3' })
   })
 })
 
@@ -55,11 +66,11 @@ describe('buildInitialSimState', () => {
     expect(validateGameState(state)).toEqual([])
     expect(state.status).toBe('wipe_hold')
     expect(state.rngSeed).toBe(1234)
-    expect(getBarriers(state.entities)).toHaveLength(3) // ship-v2 solo: 3 barriers
+    expect(getBarriers(state.entities)).toHaveLength(3)
 
     const state4 = buildInitialSimState(DEFAULT_DIFFICULTY, 4, 1234)
     expect(Object.keys(state4.players)).toHaveLength(4)
-    expect(getBarriers(state4.entities)).toHaveLength(4) // ship-v2 4p: 4 barriers
+    expect(getBarriers(state4.entities)).toHaveLength(4)
     expect(state4.maxLives).toBe(5)
   })
 })
@@ -86,7 +97,7 @@ describe('sim determinism', () => {
 
 // ─── Skill ordering + wave progression (spec §3.7) ────────────────────────────
 
-describe('bot skill ordering on ship-v2 solo', () => {
+describe('bot skill ordering on the solo default', () => {
   const SEEDS = 20
   const TICK_CAP = 4000 // games that outlive the cap count as survivalTicks = cap
 
@@ -129,7 +140,7 @@ describe('bot skill ordering on ship-v2 solo', () => {
       expect(cell.defeatBeforeWave2Rate).toBeLessThanOrEqual(1)
     }
     const markdown = formatMarkdownReport(aggregates)
-    expect(markdown).toContain('## Config: ship-v2')
+    expect(markdown).toContain('## Config: ship-v3')
     expect(markdown).toContain('| 1 | competent | 20 |')
     expect(markdown).not.toContain('NaN')
   })

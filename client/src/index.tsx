@@ -50,14 +50,18 @@ Usage:
   vaders --solo              Start solo game immediately
   vaders --check             Run system diagnostics only
   vaders --no-audio-check    Skip startup audio verification
-  vaders --reduce-motion     Turn off screen shake (or VADERS_REDUCE_MOTION=1)
+  vaders --reduce-motion     Reduce shake and wave effects (or VADERS_REDUCE_MOTION=1)
 
 Controls:
   Arrow keys         Move left/right
   SPACE              Shoot
-  M                  Toggle mute
+  M / N              Toggle sound effects / music
   ENTER              Ready up / Select
   S                  Start solo (when alone)
+  X                  End solo or open co-op options (Enter cancels, L leaves, Y ends for everyone)
+  R                  Retry solo or vote for a rematch (press again to withdraw)
+  M                  Leave results for the main menu
+  L                  Leave the lobby
   Q                  Quit
 `)
       process.exit(0)

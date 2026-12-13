@@ -151,18 +151,20 @@ describe('All entity kinds are handled', () => {
 describe('All ClientMessage types can be constructed', () => {
   const allMessages: ClientMessage[] = [
     { type: 'join', name: 'TestPlayer' },
+    { type: 'rejoin', token: 'test-token' },
     { type: 'ready' },
     { type: 'unready' },
     { type: 'start_solo' },
-    { type: 'forfeit' },
+    { type: 'forfeit', confirmTeam: true },
+    { type: 'rematch', want: true },
     { type: 'input', held: { left: true, right: false } },
     { type: 'move', direction: 'left' },
     { type: 'shoot' },
     { type: 'ping' },
   ]
 
-  it('has exactly 9 client message types', () => {
-    expect(allMessages).toHaveLength(9)
+  it('has exactly 11 client message types', () => {
+    expect(allMessages).toHaveLength(11)
   })
 
   it('each message has a type field', () => {
@@ -178,7 +180,19 @@ describe('All ClientMessage types can be constructed', () => {
   })
 
   it('each type matches the expected set', () => {
-    const expectedTypes = ['join', 'ready', 'unready', 'start_solo', 'forfeit', 'input', 'move', 'shoot', 'ping']
+    const expectedTypes = [
+      'join',
+      'rejoin',
+      'ready',
+      'unready',
+      'start_solo',
+      'forfeit',
+      'rematch',
+      'input',
+      'move',
+      'shoot',
+      'ping',
+    ]
     const actualTypes = allMessages.map((m) => m.type)
     expect(actualTypes.sort()).toEqual(expectedTypes.sort())
   })

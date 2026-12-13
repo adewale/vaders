@@ -3,7 +3,8 @@
 // Uses gradient text on truecolor terminals, flat cyan fallback otherwise.
 
 import { useState, useEffect } from 'react'
-import { LOGO_ASCII, COLORS, getSprites } from '../sprites'
+import { ASCII_LOGO, LOGO_ASCII, COLORS, getSprites } from '../sprites'
+import { isReduceMotionEnabled } from '../hooks/useDamageFeedback'
 import { GRADIENT_PRESETS } from '../gradient'
 import { GradientText } from './GradientText'
 import { supportsRichColor, supportsBraille, getTerminalCapabilities } from '../terminal'
@@ -17,23 +18,22 @@ export function Logo() {
   const [frame, setFrame] = useState<'a' | 'b'>('a')
 
   useEffect(() => {
+    if (isReduceMotionEnabled()) return
     const id = setInterval(() => {
       setFrame((f) => (f === 'a' ? 'b' : 'a'))
     }, 500)
     return () => clearInterval(id)
   }, [])
 
-  // Braille: use first line of actual game sprites (7 chars wide)
-  // ASCII: mirror chars on alternate frame for wiggle effect
-  const squid = braille ? sprites.alien.squid[frame][0] : frame === 'a' ? '╔═╗' : '╗═╔'
-  const crab = braille ? sprites.alien.crab[frame][0] : frame === 'a' ? '/°\\' : '\\°/'
-  const octopus = braille ? sprites.alien.octopus[frame][0] : frame === 'a' ? '{ö}' : '}ö{'
-  const pad = braille ? '   ' : '        '
+  const squid = sprites.alien.squid[frame][0]
+  const crab = sprites.alien.crab[frame][0]
+  const octopus = sprites.alien.octopus[frame][0]
+  const pad = '   '
 
   return (
     <box flexDirection="column" alignItems="center">
       <GradientText
-        text={LOGO_ASCII}
+        text={braille ? LOGO_ASCII : ASCII_LOGO}
         colors={GRADIENT_PRESETS.vaders}
         fallbackColor={COLORS.ui.title}
         richColor={richColor}

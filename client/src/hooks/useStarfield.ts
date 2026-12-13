@@ -10,7 +10,7 @@ const EMPTY: StarCell[] = []
 export function useStarfield(
   config?: Partial<StarfieldConfig>,
   options?: { enabled?: boolean },
-): (tick: number) => StarCell[] {
+): (tick: number, wave?: number) => StarCell[] {
   const enabled = options?.enabled ?? ENABLE_STARFIELD
   const systemRef = useRef<StarfieldSystem | null>(null)
 
@@ -22,5 +22,5 @@ export function useStarfield(
     systemRef.current = new StarfieldSystem(config)
   }
 
-  return (tick: number) => systemRef.current!.getCells(tick)
+  return (tick, wave) => systemRef.current!.getCells(tick, wave)
 }

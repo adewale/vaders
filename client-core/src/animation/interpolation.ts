@@ -152,6 +152,19 @@ export class InterpolationManager {
     }
   }
 
+  /** Replace the tracked set with a complete tick, preserving motion for
+   * continuing entities. Expired projectiles must not accumulate per frame. */
+  syncEntities(entities: readonly { id: string; x: number; y: number }[], tick: number): void {
+    const live = new Set<string>()
+    for (const { id, x, y } of entities) {
+      live.add(id)
+      this.updateEntity(id, x, y, tick)
+    }
+    for (const id of this.entities.keys()) {
+      if (!live.has(id)) this.entities.delete(id)
+    }
+  }
+
   /**
    * Remove an entity from tracking
    */

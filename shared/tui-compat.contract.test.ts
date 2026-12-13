@@ -321,17 +321,18 @@ describe('Contract · WebSocket protocol shapes', () => {
     const inputState: InputState = { left: true, right: false }
     const msgs: ClientMessage[] = [
       { type: 'join', name: 'Alice' },
+      { type: 'rejoin', token: 'token' },
       { type: 'ready' },
       { type: 'unready' },
       { type: 'start_solo' },
       { type: 'forfeit' },
+      { type: 'rematch', want: true },
       { type: 'input', held: inputState },
       { type: 'move', direction: 'left' },
       { type: 'move', direction: 'right' },
       { type: 'shoot' },
       { type: 'ping' },
     ]
-    expect(msgs.length).toBeGreaterThanOrEqual(9)
     for (const m of msgs) {
       expect(typeof m.type).toBe('string')
       expect(m.type.length).toBeGreaterThan(0)
@@ -339,7 +340,19 @@ describe('Contract · WebSocket protocol shapes', () => {
     // Collect the unique types — should cover every ClientMessage variant
     const uniqueTypes = new Set(msgs.map((m) => m.type))
     expect(uniqueTypes).toEqual(
-      new Set(['join', 'ready', 'unready', 'start_solo', 'forfeit', 'input', 'move', 'shoot', 'ping']),
+      new Set([
+        'join',
+        'rejoin',
+        'ready',
+        'unready',
+        'start_solo',
+        'forfeit',
+        'rematch',
+        'input',
+        'move',
+        'shoot',
+        'ping',
+      ]),
     )
   })
 

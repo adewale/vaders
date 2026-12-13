@@ -1,3 +1,6 @@
+import { WAVE_COLORS } from './waveTheme'
+import { interpolateGradient } from './gradient'
+
 // client-core/src/animation/starfield.ts
 // Twinkling starfield background — purely cosmetic ambient effect
 //
@@ -18,8 +21,17 @@ export interface StarfieldConfig {
 export interface StarCell {
   x: number
   y: number
+  layer: number
   char: string
   color: string
+}
+
+// A sideways drift keeps the stars distinct from falling projectiles.
+// Move one cell every 4, 2 or 1 seconds at 30 Hz. Keep cached cells fixed
+// so clients can round to their own pixel or character grid.
+export function starX(star: StarCell, tick: number, width: number): number {
+  const drift = (tick * (1 << star.layer)) / 120
+  return (star.x + width - (drift % width)) % width
 }
 
 export const DEFAULT_STARFIELD_CONFIG: StarfieldConfig = {
@@ -62,6 +74,17 @@ export const STAR_LAYERS: StarLayer[] = [
     weight: 0.25,
   },
 ]
+
+// Retain each layer's twinkle and depth. Tint its ramps once, outside
+// the frame loop, keeping the stars much dimmer than incoming fire.
+const waveRamps = WAVE_COLORS.map(([, tint]) => {
+  // Blue is the brightest channel in every original star. Match its
+  // intensity before mixing so the faint layers stay in the background.
+  const shades = interpolateGradient(['#000000', tint], 16)
+  return STAR_LAYERS.map(({ ramp }) =>
+    ramp.map((base) => interpolateGradient([base, shades[Number.parseInt(base[5], 16)]], 3)[1]),
+  )
+})
 
 const STAR_CHAR_UNICODE = '\u00B7' // middle dot
 const STAR_CHAR_ASCII = '.'
@@ -146,9 +169,10 @@ export class StarfieldSystem {
   }
 
   /** Returns renderable cells, memoized by composite slow-tick key */
-  getCells(tick: number): StarCell[] {
+  getCells(tick: number, wave?: number): StarCell[] {
     // Build a cache key from each layer's slow-tick value
-    const key = this.layers.map((l) => Math.floor(tick / l.ticksPerStep)).join(',')
+    const palette = wave && this.layers === STAR_LAYERS ? (wave - 1) % waveRamps.length : -1
+    const key = `${palette}:${this.layers.map((l) => Math.floor(tick / l.ticksPerStep)).join(',')}`
     if (key === this.cachedKey) {
       return this.cachedCells
     }
@@ -161,8 +185,9 @@ export class StarfieldSystem {
       return {
         x: star.x,
         y: star.y,
+        layer: star.layer,
         char: this.char,
-        color: layer.ramp[rampIndex],
+        color: waveRamps[palette]?.[star.layer][rampIndex] ?? layer.ramp[rampIndex],
       }
     })
 

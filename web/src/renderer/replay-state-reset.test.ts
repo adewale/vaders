@@ -11,8 +11,7 @@
 //     that happened to reuse an id from a prior match.
 //   - `confettiStarted` — after a first victory, a second victory would
 //     not re-fire the confetti because the flag never reset.
-//   - `barrierDamageScars` / `barrierLastHealth` / `barrierShimmers` —
-//     carried wave-N scars onto freshly-spawned wave-1 barriers.
+//   - `barrierShimmers` — carried hit flashes onto freshly-spawned barriers.
 //   - `prevGameStatus` / `lastProcessedTick` — transition detection
 //     produced false positives on the first tick of the replay.
 //
@@ -213,7 +212,7 @@ describe('in-place replay: EVERY match-scoped accumulator resets on tick rewind'
   // be at their reset values after a rewind — carrying any of them forward
   // causes the bugs described at the top of the file.
   // Fields NOT in this list are "advance-state" (lastProcessedTick,
-  // prevGameStatus, barrierLastHealth, trackedPrevBulletIds): those are
+  // prevGameStatus): those are
   // updated to reflect the NEW match's latest tick as part of the same
   // buildDrawCommands call that triggered the rewind, which is correct.
   const ACCUMULATOR_FIELDS = [
@@ -221,13 +220,11 @@ describe('in-place replay: EVERY match-scoped accumulator resets on tick rewind'
     'seenDeadUfoIdsSize',
     'seenDeadPlayerIdsSize',
     'confettiStarted',
-    'barrierDamageScarsSize',
     'barrierShimmersLength',
     'scoreBumpTicks',
     'lastScoreBumpTick',
     'waveBurstTicks',
     'fightFlashTicks',
-    'clearedFlashTicks',
     'shakeTicks',
     'shakeIntensity',
     'shakeDuration',
@@ -294,8 +291,7 @@ describe('in-place replay: EVERY match-scoped accumulator resets on tick rewind'
     triggerShake(5, 20)
     triggerFlash('rgba(200, 50, 50, 0.5)', 12)
 
-    // playing → wipe_exit transition arms clearedFlashTicks (also captured
-    // in the populated snapshot since we check immediately after).
+    // The clear animation is a pure function of the server countdown.
     const t12 = state(12, { status: 'wipe_exit', entities: t11Entities, score: 100, wave: 2, lives: 2 })
     buildDrawCommands(t12, null, t11)
 
@@ -305,13 +301,10 @@ describe('in-place replay: EVERY match-scoped accumulator resets on tick rewind'
     const populated = _getMatchStateForTests()
     expect(populated.seenDeadAlienIdsSize).toBeGreaterThan(0)
     expect(populated.seenDeadUfoIdsSize).toBeGreaterThan(0)
-    expect(populated.barrierDamageScarsSize).toBeGreaterThan(0)
-    expect(populated.barrierLastHealthSize).toBeGreaterThan(0)
     expect(populated.barrierShimmersLength).toBeGreaterThan(0)
     expect(populated.lastProcessedTick).toBeGreaterThan(0)
     expect(populated.lastScoreBumpTick).toBeGreaterThanOrEqual(0)
-    // fight flash armed on wipe_reveal→playing, cleared flash on playing→wipe_exit.
-    expect(populated.fightFlashTicks + populated.clearedFlashTicks).toBeGreaterThan(0)
+    expect(populated.fightFlashTicks).toBeGreaterThan(0)
     expect(populated.shakeTicks).toBeGreaterThan(0)
     expect(populated.shakeIntensity).toBeGreaterThan(0)
     expect(populated.shakeDuration).toBeGreaterThan(0)
@@ -328,9 +321,7 @@ describe('in-place replay: EVERY match-scoped accumulator resets on tick rewind'
 
     // Phase 4: REWIND — tick drops to 0 (server started a new match in
     // the same room). GameScreen is still mounted, so no explicit reset
-    // happens via unmount. Pass an EMPTY entity list so advance-state
-    // fields (barrierLastHealth, trackedPrevBulletIds) aren't
-    // immediately repopulated by this same call.
+    // happens via unmount.
     const newMatch = state(0, { status: 'playing', lives: 3, score: 0, wave: 1, entities: [] })
     buildDrawCommands(newMatch, null, victory)
 
@@ -351,8 +342,6 @@ describe('in-place replay: EVERY match-scoped accumulator resets on tick rewind'
     // new match's first tick — verify they're at fresh-match values.
     expect(reset.lastProcessedTick).toBe(0) // current tick
     expect(reset.prevGameStatus).toBe('playing') // current status
-    expect(reset.barrierLastHealthSize).toBe(0) // no barriers in new match yet
-    expect(reset.trackedPrevBulletIdsSize).toBe(0) // no bullets in new match yet
   })
 
   it('PBT: random damage/hit events at T1, rewind to any T2<T1, all accumulators reset', () => {
@@ -410,8 +399,6 @@ describe('in-place replay: EVERY match-scoped accumulator resets on tick rewind'
             if (actual !== expected) return false
           }
           // Advance-state: cleared or current-match values.
-          if (reset.barrierLastHealthSize !== 0) return false
-          if (reset.trackedPrevBulletIdsSize !== 0) return false
           if (reset.lastProcessedTick !== t2) return false
           if (reset.prevGameStatus !== 'playing') return false
           return true

@@ -12,18 +12,29 @@
 // sound is not under test here), and, in the solo test only, global fetch
 // (the room-creation request).
 
-import { describe, test, expect, mock, afterEach } from 'bun:test'
-import { useState } from 'react'
+import { describe, test, expect, mock, afterEach, spyOn } from 'bun:test'
+import { useEffect, useState } from 'react'
+import { KeyEvent, parseKeypress } from '@opentui/core'
 import { GAME_STATE_DEFAULTS } from '../../shared/state-defaults'
+import { createTeamStats } from '../../shared/team'
 import type { ClientMessage, GameState, GameStatus, Player } from '../../shared/types'
 
 let initialState: GameState | null = null
 let pushState: ((s: GameState) => void) | null = null
 const sent: ClientMessage[] = []
+const shot = mock(() => {})
+const move = mock(() => {})
+const disconnected = mock(() => {})
 
 mock.module('./hooks/useGameConnection', () => ({
   useGameConnection: () => {
     const [state, setState] = useState<GameState | null>(initialState)
+    useEffect(
+      () => () => {
+        disconnected()
+      },
+      [],
+    )
     pushState = setState
     return {
       getRenderState: () => state,
@@ -35,8 +46,8 @@ mock.module('./hooks/useGameConnection', () => ({
       lastEvent: null,
       send: (msg: ClientMessage) => sent.push(msg),
       updateInput: () => {},
-      move: () => {},
-      shoot: () => {},
+      move,
+      shoot: shot,
     }
   },
 }))
@@ -89,10 +100,15 @@ afterEach(() => {
   initialState = null
   pushState = null
   sent.length = 0
+  shot.mockClear()
+  move.mockClear()
+  disconnected.mockClear()
 })
 
 async function mountApp(props: { roomCode?: string; solo?: boolean }) {
-  const setup = await createTestRenderer({ width: 120, height: 36 })
+  // Drive frames explicitly inside act, including during the idle seat countdown.
+  const setup = await createTestRenderer({ width: 120, height: 36, targetFps: 1, maxFps: 1 })
+  setup.renderer.pause()
   const root = createRoot(setup.renderer)
   act(() => {
     root.render(<App playerName="Alice" matchmake={false} solo={false} {...props} />)
@@ -109,13 +125,19 @@ async function mountApp(props: { roomCode?: string; solo?: boolean }) {
     await act(() => setup.renderOnce())
     return setup.captureCharFrame()
   }
-  return { frame }
+  const press = (key: string) => act(() => setup.mockInput.pressKey(key))
+  const repeat = (key: string) =>
+    act(() => {
+      setup.renderer.keyInput.emit('keypress', new KeyEvent({ ...parseKeypress(key)!, repeated: true }))
+    })
+  const sync = (state: GameState) => act(() => pushState?.(state))
+  return { frame, press, repeat, sync, renderer: setup.renderer }
 }
 
 // Text each screen prints (from the components), used as the screen's marker.
 const LOBBY = 'Room: TEST01'
 const COUNTDOWN = 'GET READY!'
-const WAVE_BANNER = 'WAVE'
+const WAVE_BANNER = '  WAVE  ' // Standalone banner, distinct from WAVE:n and WAVE CLEARED!
 const GAME_HUD = 'SPACE Shoot'
 const GAME_OVER = 'Final Score:'
 const MARKERS = [LOBBY, COUNTDOWN, WAVE_BANNER, GAME_HUD, GAME_OVER]
@@ -199,5 +221,214 @@ describe('TUI App solo start', () => {
     expect(frame).toContain('Starting game...')
     expect(screensShown(frame)).toEqual([])
     expect(sent).toEqual([{ type: 'start_solo' }])
+  })
+})
+
+function teamGame(status: GameStatus): GameState {
+  return {
+    ...stateFor(status),
+    mode: 'coop',
+    players: {
+      p1: alice,
+      p2: { ...alice, id: 'p2', name: 'Ben', slot: 2, x: 30, kills: 17 },
+      p3: { ...alice, id: 'p3', name: 'Cam', slot: 3, x: 90 },
+      p4: { ...alice, id: 'p4', name: 'Donna', slot: 4, x: 116 },
+    },
+    teamStats: { ...createTeamStats(), shotsFired: 50, hits: 20, perfectWaves: 2, lastPlayerSaves: 1 },
+  }
+}
+
+function checkAscii(frame: string) {
+  if (process.env.VADERS_ASCII === '1') expect(frame).not.toMatch(/[^ -~\n]/)
+}
+
+describe('TUI multiplayer navigation at 120x36', () => {
+  test('R and menu actions vote and withdraw in place until the server returns the team unready', async () => {
+    const results = teamGame('game_over')
+    initialState = { ...results, readyPlayerIds: ['p2'] }
+    const app = await mountApp({ roomCode: results.roomCode })
+    const scores = await app.frame()
+    checkAscii(scores)
+    expect(scores).toContain('TEAM ACCURACY 40% | PERFECT 2 | SAVES 1')
+    expect(scores).toMatch(/P2 Ben.*17 kills/)
+    expect(scores).toContain('Rematch votes: 1/4')
+    expect(scores).toContain('> [R] Vote for Rematch')
+    app.repeat('r')
+    expect(sent).toEqual([])
+    app.press('r')
+    expect(sent).toEqual([{ type: 'rematch', want: true }])
+    app.sync({ ...results, readyPlayerIds: ['p1', 'p2'] })
+    const voted = await app.frame()
+    expect(voted).toContain('Rematch votes: 2/4')
+    expect(voted).toContain('> [R] Withdraw Vote')
+    app.press('RETURN')
+    expect(sent.at(-1)).toEqual({ type: 'rematch', want: false })
+    app.sync(results)
+    app.press(' ')
+    expect(sent.at(-1)).toEqual({ type: 'rematch', want: true })
+    expect(await app.frame()).toContain(GAME_OVER)
+    app.sync({ ...teamGame('waiting'), teamStats: undefined })
+    const lobby = await app.frame()
+    checkAscii(lobby)
+    expect(lobby).toContain('Room: TEST01')
+    expect(lobby).toContain('0/4 ready')
+    expect(lobby).toContain('> Ready Up')
+    expect(lobby).not.toContain('Rematch')
+    expect(sent).toHaveLength(3)
+    expect(disconnected).not.toHaveBeenCalled()
+    app.press('RETURN')
+    expect(sent.at(-1)).toEqual({ type: 'ready' })
+    app.press('l')
+    expect(await app.frame()).toContain('CREATE ROOM')
+    expect(disconnected).toHaveBeenCalledTimes(1)
+  })
+
+  test('seat countdown ticks on idle results, keeps reserved members in total and clears on rejoin', async () => {
+    const game = teamGame('playing')
+    const now = Date.now()
+    const clock = spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      game.players.p2.rejoinUntil = now + 78_000
+      game.players.p3.rejoinUntil = now + 45_000
+      initialState = game
+      const app = await mountApp({ roomCode: game.roomCode })
+      const playing = await app.frame()
+      checkAscii(playing)
+      expect(playing.split('\n')[1]).toMatch(/Seats reserved: P2 78s [·|] P3 45s/)
+      expect(playing.split('\n')[35]).toContain('X Menu Q Quit')
+      app.sync({ ...teamGame('game_over'), readyPlayerIds: ['p1', 'p2'] })
+      expect(await app.frame()).toContain('Rematch votes: 2/4')
+      // On a new disconnect the server withdraws the vote but holds the seat.
+      app.sync({ ...game, status: 'game_over', readyPlayerIds: ['p1'] })
+      const results = await app.frame()
+      checkAscii(results)
+      expect(results).toContain('Rematch votes: 1/4')
+      expect(results).toContain('Reserved seats count too.')
+      expect(results).toContain('Seats reserved: P2 78s')
+      clock.mockReturnValue(now + 1000)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 550))
+      })
+      expect(await app.frame()).toContain('Seats reserved: P2 77s')
+      app.sync(teamGame('game_over'))
+      expect(await app.frame()).not.toContain('Seats reserved')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  test('X and repeats cannot end the game, Enter and Esc cancel, only Y confirms, including across waves', async () => {
+    initialState = teamGame('playing')
+    const app = await mountApp({ roomCode: 'TEST01' })
+    await app.frame()
+    app.repeat('x')
+    expect(await app.frame()).not.toContain('End game for everyone?')
+    app.press('x')
+    const prompt = await app.frame()
+    checkAscii(prompt)
+    expect(prompt.split('\n')[35]).toMatch(/End game for everyone\?.*Cancel.*Leave to main menu.*Quit.*Yes/)
+    app.press('x')
+    app.repeat('y')
+    app.press(' ')
+    app.press('ARROW_LEFT')
+    expect(shot).not.toHaveBeenCalled()
+    expect(move).not.toHaveBeenCalled()
+    app.press('RETURN')
+    expect(await app.frame()).not.toContain('End game for everyone?')
+    app.press('x')
+    app.press('ESCAPE')
+    // OpenTUI waits 5ms to distinguish a standalone Escape from an escape sequence.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15))
+    })
+    expect(await app.frame()).not.toContain('End game for everyone?')
+    expect(sent).toEqual([])
+    app.press('x')
+    for (const status of ['wipe_exit', 'wipe_hold', 'wipe_reveal'] as const) {
+      app.sync(teamGame(status))
+      expect(await app.frame()).toContain('End game for everyone?')
+    }
+    app.press('y')
+    app.press('y')
+    expect(sent).toEqual([{ type: 'forfeit', confirmTeam: true }])
+  })
+
+  test('the last teammate gets the confirmation and can leave personally without ending the game', async () => {
+    initialState = { ...stateFor('playing'), teamStats: createTeamStats() }
+    const app = await mountApp({ roomCode: 'TEST01' })
+    await app.frame()
+    app.press('x')
+    expect(await app.frame()).toContain('End game for everyone?')
+    app.press('l')
+    const launch = await app.frame()
+    checkAscii(launch)
+    expect(launch).toContain('CREATE ROOM')
+    expect(disconnected).toHaveBeenCalledTimes(1)
+    expect(sent).toEqual([])
+  })
+
+  test('last teammate can still vote, navigate to Leave and return to main menu', async () => {
+    initialState = { ...stateFor('game_over'), teamStats: createTeamStats() }
+    const app = await mountApp({ roomCode: 'TEST01' })
+    expect(await app.frame()).toContain('Rematch votes: 0/1')
+    app.press('r')
+    app.press('ARROW_DOWN')
+    expect(await app.frame()).toContain('> [M] Leave to Main Menu')
+    app.press('RETURN')
+    expect(await app.frame()).toContain('SOLO GAME')
+    expect(sent).toEqual([{ type: 'rematch', want: true }])
+  })
+
+  for (const shortcut of [false, true]) {
+    test(`explicit quit by ${shortcut ? 'Q' : 'menu'} disconnects first and never forfeits`, async () => {
+      initialState = teamGame(shortcut ? 'playing' : 'game_over')
+      const app = await mountApp({ roomCode: 'TEST01' })
+      await app.frame()
+      const destroy = spyOn(app.renderer, 'destroy').mockImplementation(() => {})
+      let closedBeforeExit = false
+      const exit = spyOn(process, 'exit').mockImplementation(() => {
+        closedBeforeExit = disconnected.mock.calls.length === 1
+        return undefined as never
+      })
+      try {
+        if (shortcut) {
+          app.press('x')
+          app.press('q')
+        } else {
+          app.press('ARROW_UP')
+          expect(await app.frame()).toContain('> [Q] Quit')
+          app.press('RETURN')
+        }
+        expect(exit).toHaveBeenCalledWith(0)
+        expect(closedBeforeExit).toBe(true)
+        expect(destroy).toHaveBeenCalled()
+        expect(sent).toEqual([])
+      } finally {
+        exit.mockRestore()
+        destroy.mockRestore()
+      }
+    })
+  }
+
+  test('solo X remains immediate and retry requests a fresh solo room', async () => {
+    initialState = stateFor('playing')
+    const app = await mountApp({ roomCode: 'TEST01' })
+    await app.frame()
+    app.press('x')
+    expect(sent).toEqual([{ type: 'forfeit' }])
+    app.sync(stateFor('game_over'))
+    expect(await app.frame()).toContain('> [R] Play Again')
+    const original = globalThis.fetch
+    const createRoom = mock(async () => Response.json({ roomCode: 'TEST02' }))
+    try {
+      globalThis.fetch = createRoom as unknown as typeof fetch
+      initialState = stateFor('waiting')
+      app.press('r')
+      expect(await app.frame()).toContain('Starting game...')
+      expect(createRoom).toHaveBeenCalledTimes(1)
+      expect(sent.at(-1)).toEqual({ type: 'start_solo' })
+    } finally {
+      globalThis.fetch = original
+    }
   })
 })

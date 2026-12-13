@@ -180,7 +180,7 @@ export const ASCII_SPRITES = {
   },
   bullet: {
     player: '|',
-    alien: 'v',
+    alien: 'V',
   },
   barrier: {
     4: ['###', '###'],
@@ -234,8 +234,7 @@ export function getSpinnerFrames(caps?: TerminalCapabilities): readonly string[]
  * Returns braille sprites for modern terminals, ASCII for limited ones.
  */
 export function getSprites() {
-  const caps = getTerminalCapabilities()
-  return caps.supportsUnicode ? SPRITES : ASCII_SPRITES
+  return supportsBraille() ? SPRITES : ASCII_SPRITES
 }
 
 /**

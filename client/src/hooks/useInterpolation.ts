@@ -34,7 +34,7 @@ export interface UseInterpolationOptions {
  * Return type of useInterpolation hook
  */
 export interface UseInterpolationReturn {
-  /** Update entities from game state (call on each game tick) */
+  /** Replace the set of moving entities with a complete tick. */
   updateEntities: (entities: EntityUpdate[], gameTick: number) => void
   /** Update a single entity */
   updateEntity: (id: string, x: number, y: number, gameTick: number) => void
@@ -101,8 +101,8 @@ export function useInterpolation(options: UseInterpolationOptions = {}): UseInte
   const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(new Map())
   const [factor, setFactor] = useState(0)
 
-  // Create interpolation manager ref - initialized synchronously
-  const managerRef = useRef<InterpolationManager>(new InterpolationManager(config))
+  // Keep one tracker for the mounted screen.
+  const [manager] = useState(() => new InterpolationManager(config))
   const animationFrameRef = useRef<number | null>(null)
 
   // Start render loop on mount
@@ -111,9 +111,9 @@ export function useInterpolation(options: UseInterpolationOptions = {}): UseInte
 
     const renderLoop = () => {
       if (!isActive) return
-      managerRef.current.interpolate()
-      setPositions(new Map(managerRef.current.getAllVisualPositions()))
-      setFactor(managerRef.current.getInterpolationFactor())
+      manager.interpolate()
+      setPositions(manager.getAllVisualPositions())
+      setFactor(manager.getInterpolationFactor())
       animationFrameRef.current = scheduler.requestFrame(renderLoop)
     }
 
@@ -125,50 +125,63 @@ export function useInterpolation(options: UseInterpolationOptions = {}): UseInte
         scheduler.cancelFrame(animationFrameRef.current)
       }
     }
-  }, [])
+  }, [manager, scheduler])
 
   // Update multiple entities
-  const updateEntities = useCallback((entities: EntityUpdate[], gameTick: number) => {
-    for (const entity of entities) {
-      managerRef.current.updateEntity(entity.id, entity.x, entity.y, gameTick)
-    }
-  }, [])
+  const updateEntities = useCallback(
+    (entities: EntityUpdate[], gameTick: number) => {
+      manager.syncEntities(entities, gameTick)
+    },
+    [manager],
+  )
 
   // Update single entity
-  const updateEntity = useCallback((id: string, x: number, y: number, gameTick: number) => {
-    managerRef.current.updateEntity(id, x, y, gameTick)
-  }, [])
+  const updateEntity = useCallback(
+    (id: string, x: number, y: number, gameTick: number) => {
+      manager.updateEntity(id, x, y, gameTick)
+    },
+    [manager],
+  )
 
   // Remove entity
-  const removeEntity = useCallback((id: string) => {
-    managerRef.current.removeEntity(id)
-  }, [])
+  const removeEntity = useCallback(
+    (id: string) => {
+      manager.removeEntity(id)
+    },
+    [manager],
+  )
 
   // Clear all
   const clear = useCallback(() => {
-    managerRef.current.clear()
+    manager.clear()
     setPositions(new Map())
-  }, [])
+  }, [manager])
 
   // Get visual position
-  const getPosition = useCallback((id: string): { x: number; y: number } | null => {
-    return managerRef.current.getVisualPosition(id)
-  }, [])
+  const getPosition = useCallback(
+    (id: string): { x: number; y: number } | null => {
+      return manager.getVisualPosition(id)
+    },
+    [manager],
+  )
 
   // Get render position with sub-cell info
   const getRenderPosition = useCallback(
     (id: string): RenderPosition | null => {
-      const pos = managerRef.current.getVisualPosition(id)
+      const pos = manager.getVisualPosition(id)
       if (!pos) return null
       return toRenderPosition(pos.x, pos.y, config.useAscii)
     },
-    [config.useAscii],
+    [config.useAscii, manager],
   )
 
   // Mark tick start
-  const markTickFn = useCallback((gameTick: number) => {
-    managerRef.current.startTick(gameTick)
-  }, [])
+  const markTickFn = useCallback(
+    (gameTick: number) => {
+      manager.startTick(gameTick)
+    },
+    [manager],
+  )
 
   return {
     updateEntities,

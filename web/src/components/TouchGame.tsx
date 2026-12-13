@@ -9,6 +9,7 @@ interface TouchGameProps {
   playing: boolean
   countdown: boolean
   multiplayer: boolean
+  confirming: boolean
   onMove: (held: InputState) => void
   onShoot: () => void
   tickMs: number
@@ -23,6 +24,7 @@ export function TouchGame({
   playing,
   countdown,
   multiplayer,
+  confirming,
   onMove,
   onShoot,
   tickMs,
@@ -33,16 +35,17 @@ export function TouchGame({
   const [menu, setMenu] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const { blocked } = useDevice()
+  const suspended = menu || confirming || blocked
   const binding = useRef<ReturnType<WebTouchInputAdapter['attach']> | null>(null)
   useLayoutEffect(() => {
-    if (menu || blocked || !panel.current) return
+    if (suspended || !panel.current) return
     const adapter = new WebTouchInputAdapter(onMove, onShoot, cooldownMs, tickMs)
     binding.current = adapter.attach(panel.current, playing)
     return () => {
       binding.current?.detach()
       binding.current = null
     }
-  }, [menu, blocked, onMove, onShoot, cooldownMs, tickMs])
+  }, [suspended, onMove, onShoot, cooldownMs, tickMs])
 
   useLayoutEffect(() => {
     binding.current?.setEnabled(playing)
@@ -51,7 +54,7 @@ export function TouchGame({
   return (
     <>
       <div className="touch-game" ref={panel} style={blocked ? { display: 'none' } : undefined}>
-        <div className="touch-move" inert={menu}>
+        <div className="touch-move" inert={suspended}>
           <button type="button" data-action="left" aria-label="Move left">
             ◀
           </button>
@@ -60,7 +63,7 @@ export function TouchGame({
           </button>
         </div>
         {children}
-        <div className="touch-actions" inert={menu}>
+        <div className="touch-actions" inert={suspended}>
           <button type="button" className="touch-menu" onClick={() => setMenu(true)}>
             Menu
           </button>
@@ -78,7 +81,7 @@ export function TouchGame({
         </PlayPrompt>
       )}
       {menu && (
-        <div className="game-options">
+        <div className="game-options" inert={confirming}>
           <p>Game still in progress</p>
           {audio}
           <div className="touch-row">

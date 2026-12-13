@@ -3,12 +3,15 @@
 
 import { useState, useEffect } from 'react'
 import type { GameState } from '../../../shared/types'
-import { SYMBOLS as SYM } from '../capabilities'
+import { teamSummary } from '../../../shared/team'
+import { ASCII_BORDER, ASCII_SYMBOLS, UNICODE_SYMBOLS } from '../capabilities'
+import { useSeatNotice } from './TeamControls'
+import { isReduceMotionEnabled } from '../hooks/useDamageFeedback'
 import { COLORS, getPlayerColor } from '../sprites'
 import { useTerminalSize } from '../hooks/useTerminalSize'
 import { GradientText } from './GradientText'
 import { GRADIENT_PRESETS, interpolateGradient } from '../gradient'
-import { supportsRichColor, getTerminalCapabilities, convertColorForTerminal } from '../terminal'
+import { supportsBraille, supportsRichColor, getTerminalCapabilities, convertColorForTerminal } from '../terminal'
 import { ConfettiSystem, getConfettiDisplayColor } from '../animation/confetti'
 
 interface GameOverScreenProps {
@@ -23,6 +26,14 @@ export function isVictory(state: GameState): boolean {
   return state.result === 'victory'
 }
 
+export function rematchStatus(state: GameState, currentPlayerId: string) {
+  if (state.status !== 'game_over' || !state.teamStats) return null
+  // A reserved seat still counts until the server removes it. Its vote is withdrawn on disconnect.
+  const players = Object.values(state.players)
+  const votes = players.filter((p) => state.readyPlayerIds.includes(p.id)).length
+  return { votes, total: players.length, voted: state.readyPlayerIds.includes(currentPlayerId) }
+}
+
 export function GameOverScreen({
   state,
   currentPlayerId,
@@ -30,15 +41,28 @@ export function GameOverScreen({
   onPlayAgain,
   onMainMenu,
 }: GameOverScreenProps) {
-  const { terminalWidth, terminalHeight, gameWidth, gameHeight } = useTerminalSize()
+  const { terminalWidth, terminalHeight, gameWidth } = useTerminalSize()
   const players = Object.values(state.players).sort((a, b) => b.kills - a.kills)
   const victory = isVictory(state)
   const richColor = supportsRichColor()
   const caps = getTerminalCapabilities()
+  const unicode = supportsBraille(caps)
+  const symbols = unicode ? UNICODE_SYMBOLS : ASCII_SYMBOLS
+  const reducedMotion = isReduceMotionEnabled()
+  const rematch = rematchStatus(state, currentPlayerId)
+  const notice = useSeatNotice(state, currentPlayerId)
+  const summary = teamSummary(state)
+  const retryLabel = rematch
+    ? rematch.voted
+      ? 'Withdraw Vote'
+      : 'Vote for Rematch'
+    : state.mode === 'coop'
+      ? 'Play Solo'
+      : 'Play Again'
 
   const menuItems = [
-    ...(onPlayAgain ? [{ label: 'Play Again', key: 'R' }] : []),
-    ...(onMainMenu ? [{ label: 'Main Menu', key: 'M' }] : []),
+    ...(onPlayAgain ? [{ label: retryLabel, key: 'R' }] : []),
+    ...(onMainMenu ? [{ label: rematch ? 'Leave to Main Menu' : 'Main Menu', key: 'M' }] : []),
     { label: 'Quit', key: 'Q' },
   ]
 
@@ -50,11 +74,11 @@ export function GameOverScreen({
   >([])
 
   useEffect(() => {
-    if (!victory) return
+    if (!victory || reducedMotion) return
 
     const system = new ConfettiSystem(
       { width: terminalWidth, height: terminalHeight },
-      { maxParticles: 100, particlesPerBurst: 20 },
+      { maxParticles: 100, particlesPerBurst: 20, useAscii: !unicode },
     )
     system.start()
 
@@ -76,10 +100,10 @@ export function GameOverScreen({
     }, 50)
 
     return () => clearInterval(id)
-  }, [victory, terminalWidth, terminalHeight])
+  }, [victory, terminalWidth, terminalHeight, reducedMotion, unicode])
 
   // Header text
-  const headerText = victory ? `${SYM.star} VICTORY ${SYM.star}` : `${SYM.cross} GAME OVER ${SYM.cross}`
+  const headerText = victory ? `${symbols.star} VICTORY ${symbols.star}` : `${symbols.cross} GAME OVER ${symbols.cross}`
   const headerPreset = victory ? GRADIENT_PRESETS.victory : GRADIENT_PRESETS.danger
   const headerFallback = victory ? COLORS.ui.success : COLORS.ui.error
 
@@ -96,6 +120,9 @@ export function GameOverScreen({
         flexDirection="column"
         width={boxWidth}
         borderStyle="double"
+        customBorderChars={unicode ? undefined : ASCII_BORDER}
+        backgroundColor="#080d19"
+        zIndex={1}
         borderColor={headerFallback}
         paddingLeft={2}
         paddingRight={2}
@@ -130,6 +157,7 @@ export function GameOverScreen({
         ) : (
           <text fg={COLORS.ui.wave}>Wave Reached: {state.wave}</text>
         )}
+        {summary && <text fg={COLORS.ui.selectedText}>{summary}</text>}
         <box height={1} />
         <text fg={COLORS.ui.selectedText}>
           <b>Player Stats:</b>
@@ -137,15 +165,30 @@ export function GameOverScreen({
         {players.map((p, i) => {
           const playerColor = getPlayerColor(p.slot)
           return (
-            <box key={p.id}>
+            <box key={p.id} flexDirection="row" height={1}>
               <text fg={i === 0 ? COLORS.ui.score : playerColor}>
-                {i === 0 ? SYM.trophy : ` ${i + 1}`} {p.name}
+                {i + 1}. P{p.slot} {p.name.replace(/\s/g, ' ')}
+                {p.id === currentPlayerId ? ' (you)' : ''}
               </text>
               <box flexGrow={1} />
               <text fg={COLORS.ui.selectedText}>{p.kills} kills</text>
             </box>
           )
         })}
+        {notice && <text fg={COLORS.ui.warning}>{notice}</text>}
+        {rematch && (
+          <>
+            <box height={1} />
+            <text fg={COLORS.ui.title}>
+              <b>
+                Rematch votes: {rematch.votes}/{rematch.total}
+              </b>
+              {'  '}Room {state.roomCode}
+            </text>
+            <text fg={COLORS.ui.label}>Everyone who stays must vote to return to this lobby.</text>
+            <text fg={COLORS.ui.label}>{notice ? 'Reserved seats count too. ' : ''}Ready up again to start.</text>
+          </>
+        )}
         <box height={1} />
         <box flexDirection="column">
           {menuItems.map((item, i) => {
@@ -153,8 +196,8 @@ export function GameOverScreen({
             const labelColors =
               selected && richColor ? interpolateGradient(GRADIENT_PRESETS.vaders, item.label.length) : null
             return (
-              <box key={i}>
-                <text fg={selected ? COLORS.ui.selected : COLORS.ui.unselected}>{selected ? '▶' : '  '}</text>
+              <box key={item.key} flexDirection="row" height={1}>
+                <text fg={COLORS.ui.selected}>{selected ? '> ' : '  '}</text>
                 <text fg={selected ? COLORS.ui.selectedText : COLORS.ui.label}>
                   <span fg={COLORS.ui.hotkey}>[{item.key}]</span>{' '}
                   {labelColors
@@ -170,7 +213,7 @@ export function GameOverScreen({
           })}
         </box>
         <box height={1} />
-        <text fg={COLORS.ui.unselected}>↑/↓ Navigate ENTER Select</text>
+        <text fg={COLORS.ui.label}>{'Up/Down Navigate   Enter Select'}</text>
       </box>
     </box>
   )

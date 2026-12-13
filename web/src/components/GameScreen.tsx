@@ -1,10 +1,12 @@
-import { useRef, useEffect } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef } from 'react'
 import type { GameState } from '../../../shared/types'
+import { waveAward } from '../../../shared/team'
 import { buildDrawCommands, executeDrawCommands, resetEffects, setReduceMotion } from '../renderer/canvasRenderer'
 import { useCanvasScale } from '../hooks/useCanvasScale'
 import { waitForFonts } from '../typography'
 import { useDevice } from './DeviceGate'
 import { HintsBar } from './HintsBar'
+import { ReservedSeats } from './ReservedSeats'
 
 // In-game keyboard hints — kept next to the component so the set is reviewable
 // at the call site rather than scattered through the codebase. Mirrors the
@@ -27,31 +29,48 @@ export const CANVAS_HEIGHT = 36 * CELL_H // 576
 
 interface GameScreenProps {
   state: GameState
+  getRenderState?: (lerpT?: number) => GameState | null
   playerId: string | null
   prevState?: GameState | null
 }
 
-export function GameScreen({ state, playerId, prevState = null }: GameScreenProps) {
+function animateWhileVisible(draw: () => void) {
+  let raf: number | null = null
+  const stop = () => {
+    if (raf !== null) cancelAnimationFrame(raf)
+    raf = null
+  }
+  const render = () => {
+    if (raf === null) return
+    draw()
+    raf = requestAnimationFrame(render)
+  }
+  const syncVisibility = () => {
+    if (document.hidden) stop()
+    else if (raf === null) raf = requestAnimationFrame(render)
+  }
+  document.addEventListener('visibilitychange', syncVisibility)
+  syncVisibility()
+  return () => {
+    document.removeEventListener('visibilitychange', syncVisibility)
+    stop()
+  }
+}
+
+export function GameScreen({ state, getRenderState, playerId, prevState = null }: GameScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const { touch } = useDevice()
+  const { touch, blocked } = useDevice()
   const stage = useRef<HTMLDivElement>(null)
   const { scale } = useCanvasScale(CANVAS_WIDTH, CANVAS_HEIGHT, touch ? stage : undefined)
 
-  // Timestamp of the most recent server state update — used to compute lerpT
-  // for per-frame interpolation on the rAF render loop below.
-  const lastStateTimeRef = useRef(performance.now())
-  useEffect(() => {
+  // Only a new server snapshot starts an interpolation interval.
+  const lastStateTimeRef = useRef(0)
+  useLayoutEffect(() => {
     lastStateTimeRef.current = performance.now()
   }, [state])
 
-  // Reset module-level effect state when this screen unmounts so a new game
-  // starts with clean effect state (no leftover dead-alien IDs, confetti, etc.).
-  // Limitation: this covers the quit→launch→new-game path because GameScreen
-  // fully unmounts. It does NOT cover staying mounted across wave transitions
-  // or room changes without unmount; those paths would need an in-place reset
-  // keyed on roomCode/tick drop. Deferred for now.
   // Reduce-motion: follow the OS/browser setting live (screen shake off).
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
     const query = window.matchMedia('(prefers-reduced-motion: reduce)')
     const apply = () => setReduceMotion(query.matches)
@@ -60,43 +79,37 @@ export function GameScreen({ state, playerId, prevState = null }: GameScreenProp
     return () => query.removeEventListener?.('change', apply)
   }, [])
 
-  useEffect(() => {
-    return () => resetEffects()
-  }, [])
+  useLayoutEffect(() => resetEffects, [])
 
-  useEffect(() => {
-    let raf = 0
-    let active = true
-    const render = () => {
-      if (!active) return
-      const canvas = canvasRef.current
-      if (canvas) {
-        const ctx = canvas.getContext('2d')
-        if (ctx) {
-          // 33ms ≈ one server tick at 30Hz. Clamp so we don't overshoot if
-          // the next sync is late (bullets park at the current position).
-          const elapsed = performance.now() - lastStateTimeRef.current
-          const lerpT = Math.min(1, elapsed / 33)
-          const commands = buildDrawCommands(state, playerId, prevState, scale, lerpT)
-          // Thread state.tick through so tick-deterministic effects (shake
-          // jitter, CRT scanline breathing) don't re-roll per rAF frame.
-          executeDrawCommands(ctx, commands, state.tick)
-        }
-      }
-      raf = requestAnimationFrame(render)
-    }
-    // Canvas text doesn't re-paint if a web font arrives after fillText, so
-    // gate the initial render loop on document.fonts.ready. This is a no-op in
-    // jsdom / environments lacking the Fonts API.
-    waitForFonts().then(() => {
-      if (!active) return
-      raf = requestAnimationFrame(render)
+  // Read the latest committed props and sample held input on every frame.
+  // Prediction and bullet drawing share the same interpolation clock.
+  const draw = useEffectEvent((ctx: CanvasRenderingContext2D) => {
+    const elapsed = performance.now() - lastStateTimeRef.current
+    const { tickIntervalMs } = state.config
+    const lerpT = tickIntervalMs > 0 ? Math.min(1, Math.max(0, elapsed / tickIntervalMs)) : 1
+    const frame = getRenderState?.(lerpT) ?? state
+    const commands = buildDrawCommands(frame, playerId, prevState, scale, lerpT)
+    executeDrawCommands(ctx, commands, frame.tick, scale)
+  })
+
+  // Keep the font gate across rotations. Switching touch layouts replaces
+  // the canvas, so acquire the context again only when the board reopens.
+  const fontsReady = useRef<Promise<void> | null>(null)
+  useLayoutEffect(() => {
+    if (blocked) return
+    let disposed = false
+    let stop: (() => void) | undefined
+    fontsReady.current ??= waitForFonts()
+    fontsReady.current.then(() => {
+      if (disposed) return
+      const ctx = canvasRef.current?.getContext('2d')
+      if (ctx) stop = animateWhileVisible(() => draw(ctx))
     })
     return () => {
-      active = false
-      if (raf) cancelAnimationFrame(raf)
+      disposed = true
+      stop?.()
     }
-  }, [state, playerId, prevState, scale])
+  }, [blocked, touch])
 
   // Set CSS width/height directly on the canvas (not a CSS transform) so that
   // the element's layout box matches its visible size. Using `transform: scale`
@@ -105,8 +118,9 @@ export function GameScreen({ state, playerId, prevState = null }: GameScreenProp
   const displayWidth = CANVAS_WIDTH * scale
   const displayHeight = CANVAS_HEIGHT * scale
 
+  const award = waveAward(state)
   const board = (
-    <div style={{ position: 'relative', width: displayWidth, height: displayHeight }}>
+    <div className="game-board" style={{ position: 'relative', width: displayWidth, height: displayHeight }}>
       <canvas
         ref={canvasRef}
         width={CANVAS_WIDTH}
@@ -124,6 +138,10 @@ export function GameScreen({ state, playerId, prevState = null }: GameScreenProp
       <span data-testid="score" style={{ position: 'absolute', opacity: 0, pointerEvents: 'none' }}>
         SCORE: {state.score}
       </span>
+      <output className="wave-award" aria-atomic="true">
+        {award && <span data-testid="wave-award">{award}</span>}
+      </output>
+      <ReservedSeats state={state} playerId={playerId} />
       <HintsBar screen="game" hints={GAME_HINTS} />
     </div>
   )

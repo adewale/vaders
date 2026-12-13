@@ -14,7 +14,9 @@ import {
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
 import { COLORS, GRADIENT_COLORS } from '../../../client-core/src/sprites/colors'
 import { getUFOColor } from '../../../client-core/src/effects/colorCycling'
-import { StarfieldSystem } from '../../../client-core/src/animation/starfield'
+import { waveClearFrame, waveColors } from '../../../client-core/src/animation/waveTheme'
+import { StarfieldSystem, starX } from '../../../client-core/src/animation/starfield'
+import { formationPose } from '../../../client-core/src/animation/formation'
 import { ENABLE_STARFIELD } from '../../../client-core/src/config/featureFlags'
 import { ConfettiSystem } from '../../../client-core/src/animation/confetti'
 import { easeOutQuad } from '../../../client-core/src/animation/easing'
@@ -22,6 +24,9 @@ import { detectLocalDamage, motionScale } from '../../../client-core/src/effects
 // DissolveSystem removed from web renderer — replaced by ExplosionSystem which
 // uses smooth radial gradients instead of blocky CELL-sized rects.
 import { ExplosionSystem } from './explosions'
+import { emitShipIndicators } from './shipIndicators'
+import { bulletGlow } from './bulletGlow'
+import { emitBarrierSurface } from './barrierSurface'
 import { applyCRTEffect } from './crtEffect'
 import { NebulaSystem } from './nebula'
 import { ShootingStarSystem } from './shootingStars'
@@ -37,6 +42,17 @@ export const CELL_W = 8
 
 /** Pixel height of one terminal cell on the canvas */
 export const CELL_H = 16
+
+// Follow the original stepped delta. Compute the lighting positions once
+// from the same bitmap that the atlas uses, in canvas pixels.
+const hullPixelW = (SPRITE_SIZE.player.width * CELL_W) / PIXEL_ART.player[0].length
+const hullPixelH = (SPRITE_SIZE.player.height * CELL_H) / PIXEL_ART.player.length
+const glintWidth = 2
+const rimOffsets = [
+  PIXEL_ART.player[1].indexOf(1) * hullPixelW,
+  (PIXEL_ART.player[1].lastIndexOf(1) + 1) * hullPixelW - glintWidth,
+]
+const hullTop = PIXEL_ART.player[0].map((_, x) => PIXEL_ART.player.findIndex((row) => row[x]) * hullPixelH)
 
 // ─── Draw Command Types ──────────────────────────────────────────────────────
 
@@ -181,8 +197,6 @@ let lastScoreBumpTick = -SCORE_BUMP_COOLDOWN_TICKS
 let waveBurstTicks = 0
 /** Ticks remaining to render FIGHT! flash (triggered on wipe_reveal→playing). */
 let fightFlashTicks = 0
-/** Ticks remaining to render WAVE CLEARED! flash (triggered on playing→wipe_exit). */
-let clearedFlashTicks = 0
 /** Previous status seen across buildDrawCommands calls (for transition detection). */
 let prevGameStatus: string | null = null
 /** Total duration of each flash when triggered (for alpha ramp). */
@@ -298,17 +312,13 @@ export function _getMatchStateForTests(): {
   seenDeadUfoIdsSize: number
   seenDeadPlayerIdsSize: number
   confettiStarted: boolean
-  barrierDamageScarsSize: number
-  barrierLastHealthSize: number
   barrierShimmersLength: number
-  trackedPrevBulletIdsSize: number
   prevGameStatus: string | null
   lastProcessedTick: number
   scoreBumpTicks: number
   lastScoreBumpTick: number
   waveBurstTicks: number
   fightFlashTicks: number
-  clearedFlashTicks: number
   shakeTicks: number
   shakeIntensity: number
   shakeDuration: number
@@ -321,17 +331,13 @@ export function _getMatchStateForTests(): {
     seenDeadUfoIdsSize: seenDeadUfoIds.size,
     seenDeadPlayerIdsSize: seenDeadPlayerIds.size,
     confettiStarted,
-    barrierDamageScarsSize: barrierDamageScars.size,
-    barrierLastHealthSize: barrierLastHealth.size,
-    barrierShimmersLength: barrierShimmers.length,
-    trackedPrevBulletIdsSize: trackedPrevBulletIds.size,
+    barrierShimmersLength: barrierShimmers.size,
     prevGameStatus,
     lastProcessedTick,
     scoreBumpTicks,
     lastScoreBumpTick,
     waveBurstTicks,
     fightFlashTicks,
-    clearedFlashTicks,
     shakeTicks,
     shakeIntensity,
     shakeDuration,
@@ -353,17 +359,13 @@ export const _RESET_MATCH_STATE = {
   seenDeadUfoIdsSize: 0,
   seenDeadPlayerIdsSize: 0,
   confettiStarted: false,
-  barrierDamageScarsSize: 0,
-  barrierLastHealthSize: 0,
   barrierShimmersLength: 0,
-  trackedPrevBulletIdsSize: 0,
   prevGameStatus: null as string | null,
   lastProcessedTick: -1,
   scoreBumpTicks: 0,
   lastScoreBumpTick: -SCORE_BUMP_COOLDOWN_TICKS,
   waveBurstTicks: 0,
   fightFlashTicks: 0,
-  clearedFlashTicks: 0,
   shakeTicks: 0,
   shakeIntensity: 0,
   shakeDuration: 0,
@@ -374,6 +376,11 @@ export const _RESET_MATCH_STATE = {
 
 /** Per-layer star dot sizes (px) — creates parallax: bigger = closer. */
 const STAR_LAYER_SIZES = [1, 2, 3] as const
+// Preserve the dark windows of both saucer poses. Illuminate one inset
+// pane at a time, using only the transparent pixels inside the cabin.
+const saucerWindows = [PIXEL_ART.ufo.a, PIXEL_ART.ufo.b].map((pose) =>
+  pose[2].flatMap((pixel, x) => (!pixel && pose[1][x] && pose[3][x] ? [x] : [])),
+)
 // (dissolveSystem removed — ExplosionSystem owns all death particles)
 const explosionSystem = new ExplosionSystem()
 const confettiSystem = new ConfettiSystem(
@@ -394,29 +401,8 @@ const seenDeadUfoIds = new Set<string>()
  */
 const seenDeadPlayerIds = new Set<string>()
 
-// ─── Barrier elevation state ────────────────────────────────────────────────
-// Per-segment cumulative damage scars. Each entry is a small offset within the
-// segment where a "hit" has been recorded. Segments are keyed by barrier id +
-// offsetX + offsetY. Reset via resetEffects().
-interface DamageScar {
-  offsetX: number // px within segment
-  offsetY: number // px within segment
-  radius: number // px
-}
-const barrierDamageScars = new Map<string, DamageScar[]>()
-/** Last-seen health per segment — used to detect health transitions. */
-const barrierLastHealth = new Map<string, number>()
-
-// Active shimmer rings on barrier segments. Each has an origin + remaining ticks.
-interface ShimmerRing {
-  cx: number
-  cy: number
-  ticksRemaining: number
-}
-const barrierShimmers: ShimmerRing[] = []
-/** Last-seen bullet IDs (module-scope) for barrier shimmer impact detection. */
-// eslint-disable-next-line prefer-const
-let trackedPrevBulletIds: Set<string> = new Set<string>()
+// Only the brief hit flash needs history, keyed by the segment's canvas position.
+const barrierShimmers = new Map<number, number>()
 
 /** Reset all stateful effect systems. Call between unrelated test runs. */
 export function resetEffects(): void {
@@ -435,17 +421,13 @@ export function resetEffects(): void {
   lastScoreBumpTick = -SCORE_BUMP_COOLDOWN_TICKS
   waveBurstTicks = 0
   fightFlashTicks = 0
-  clearedFlashTicks = 0
   prevGameStatus = null
   starfield.reset()
   shootingStars.reset()
   confettiSystem.stop()
   // (legacy DissolveSystem removed from web renderer)
   explosionSystem.reset()
-  barrierDamageScars.clear()
-  barrierLastHealth.clear()
-  barrierShimmers.length = 0
-  trackedPrevBulletIds = new Set()
+  barrierShimmers.clear()
 }
 
 /**
@@ -462,10 +444,10 @@ export function buildDrawCommands(
   // In-place replay detection. GameScreen stays mounted across waves and
   // into the next match (same room), so `useEffect(() => resetEffects, [])`
   // on unmount doesn't fire between games. Without this guard, module
-  // accumulators (seenDeadAlienIds, confettiStarted, barrierDamageScars,
+  // accumulators (seenDeadAlienIds, confettiStarted, barrierShimmers,
   // prevGameStatus, etc.) carry forward from one match to the next and
   // cause subtle bugs: phantom explosion suppression, confetti that doesn't
-  // re-fire on a second victory, scars on fresh barriers. The heuristic is
+  // re-fire on a second victory, flashes on fresh barriers. The heuristic is
   // "tick went backwards after we'd already processed a meaningful tick" —
   // that only happens when the server restarts the game. Ignore the very
   // first call (lastProcessedTick === -1) so fresh mounts aren't clobbered.
@@ -513,16 +495,17 @@ export function buildDrawCommands(
     }
   }
 
-  // 1b. Starfield background — size reflects depth (parallax via brightness).
+  // 1b. Stars keep their depth and speed as they twinkle and change hue.
   // Gated on the shared feature flag so TUI and web can enable/disable
   // atmospheric background together (prevents cross-frontend drift).
   if (ENABLE_STARFIELD) {
-    const stars = starfield.getCells(state.tick)
+    const starTick = reduceMotion ? 0 : state.tick
+    const stars = starfield.getCells(starTick, state.wave)
     for (const star of stars) {
-      const size = starSizeFromColor(star.color)
+      const size = STAR_LAYER_SIZES[star.layer]
       commands.push({
         type: 'rect',
-        x: star.x * CELL_W,
+        x: Math.floor(starX(star, starTick, STANDARD_WIDTH) * CELL_W),
         y: star.y * CELL_H,
         width: size,
         height: size,
@@ -534,9 +517,9 @@ export function buildDrawCommands(
   }
 
   // 1b-bis. Shooting stars — periodic diagonal streaks with fading trails.
-  shootingStars.update(state.tick)
-  for (const cmd of shootingStars.getDrawCalls()) {
-    commands.push(cmd)
+  if (!reduceMotion) {
+    shootingStars.update(state.tick)
+    for (const cmd of shootingStars.getDrawCalls()) commands.push(cmd)
   }
 
   // 1c. Wave transition announcement — render during wipe_hold AND wipe_reveal.
@@ -558,10 +541,12 @@ export function buildDrawCommands(
   const aliens = getAliens(state.entities)
   const tick = state.tick
   const isEntering = state.status === 'wipe_reveal'
+  const alienPose = formationPose(aliens)
+  const previousAlienPose = prevState ? formationPose(prevState.entities) : alienPose
   for (const alien of aliens) {
     if (!alien.alive) continue
     const spriteData = PIXEL_ART[alien.type]
-    const frame = Math.floor(tick / 15) % 2 === 0 ? spriteData.a : spriteData.b
+    const frame = spriteData[alienPose]
     const scheme = getSchemeOverride(getCurrentScheme())
     const baseGradient = scheme.aliens[alien.type]
     const renderY = isEntering ? entranceY(alien.y, alien.col ?? 0, state.wipeTicksRemaining, alien.row ?? 0) : alien.y
@@ -593,8 +578,9 @@ export function buildDrawCommands(
   const ufoH = SPRITE_SIZE.ufo.height * CELL_H
   for (const ufo of ufos) {
     if (!ufo.alive) continue
-    const frame = Math.floor(tick / 15) % 2 === 0 ? PIXEL_ART.ufo.a : PIXEL_ART.ufo.b
-    const ufoColor = getUFOColor(tick)
+    const pose = reduceMotion ? 0 : Math.floor(tick / 15) % 2
+    const frame = pose === 0 ? PIXEL_ART.ufo.a : PIXEL_ART.ufo.b
+    const ufoColor = getUFOColor(reduceMotion ? 0 : tick)
     const ufoPxX = ufo.x * CELL_W
     const ufoPxY = ufo.y * CELL_H
     const isNewlySpawned = prevState != null && !prevUfoIdsAlive.has(ufo.id)
@@ -650,18 +636,30 @@ export function buildDrawCommands(
         dark: ufoGrad.dark,
       },
     })
+    const panes = saucerWindows[pose]
+    const step = reduceMotion ? 0 : Math.floor(tick / 5) % panes.length
+    const pane = panes[ufo.direction === -1 ? panes.length - 1 - step : step]
+    const pixelW = ufoW / frame[0].length
+    const pixelH = ufoH / frame.length
+    commands.push({
+      type: 'rect',
+      kind: 'ufo-window',
+      x: ufoPxX + pane * pixelW + 1,
+      y: ufoPxY + 2 * pixelH + 1,
+      width: pixelW - 2,
+      height: pixelH - 2,
+      fill: '#ffffff',
+    })
   }
 
   // 4. Bullets — interpolate y between prevState and state for smooth motion
   const bullets = getBullets(state.entities)
-  const prevBulletById = new Map<string, { x: number; y: number }>()
-  const prevBulletIds = new Set<string>()
-  if (prevState) {
-    for (const pb of getBullets(prevState.entities)) {
-      prevBulletById.set(pb.id, { x: pb.x, y: pb.y })
-      prevBulletIds.add(pb.id)
-    }
-  }
+  const smallScreen = (scale ?? 1) < 0.75
+  const enemyHeads: Array<{ x: number; y: number }> = []
+  const emberColors = ['#ffad42', '#ff6827', '#ff3620']
+  const previousBullets = prevState ? getBullets(prevState.entities) : []
+  const prevBulletById = new Map<string, BulletEntity>()
+  for (const bullet of previousBullets) prevBulletById.set(bullet.id, bullet)
   // Default to midpoint (0.5) for backward compat when lerpT is not supplied.
   const t = lerpT ?? 0.5
   // Track muzzle flash effects keyed by bullet id — briefly show on first frame.
@@ -679,262 +677,77 @@ export function buildDrawCommands(
     // See resolveBulletSlotColor for fallback semantics (orphan owner → slot 1).
     const slotColor = resolveBulletSlotColor(state, bullet)
 
-    // Primary bullet fill
-    // - Player bullet: steady cyan/white
-    // - Alien bullet: flicker between red shades over time
-    let mainFill: string
-    if (isPlayerBullet) {
-      mainFill = COLORS.bullet.player
-    } else {
-      // Flicker red shades modulated by state.tick
-      const shades = ['#ff3333', '#ff5555', '#cc2222', '#ff7777']
-      mainFill = shades[state.tick % shades.length]
-    }
+    // A compact, feathered halo leaves clear space between adjacent lanes.
+    const cx = centerPxX + CELL_W / 2
+    const pulse = isPlayerBullet || reduceMotion ? 0 : 0.06 * Math.sin(state.tick * 0.4)
+    commands.push(bulletGlow(cx, centerPxY + CELL_H / 2, slotColor, 0.55 + pulse))
 
-    // 4a. Glow halo — 3× sprite size for player bullets; smaller for alien.
-    // Player bullets get a stronger halo; alien bullets get a more menacing smaller one.
-    if (isPlayerBullet && slotColor) {
-      const glowW = CELL_W * 3
-      const glowH = CELL_H * 3
-      // Blend slot hue 65% toward white so the halo is bright (reads as glow)
-      // but still carries enough slot identity for coop players to tell shots
-      // apart. Before fix this was hard-coded '#66ffff' for every slot.
-      const glowFill = blendHex(slotColor, '#ffffff', 0.55)
+    // A single centred wake begins at the trailing edge. Each step gets
+    // narrower and fainter, with no overlap under the bright head.
+    const step = isPlayerBullet ? 6 : 8
+    for (let i = 0; i < emberColors.length; i++) {
+      const width = CELL_W - 2 * (i + 1)
       commands.push({
         type: 'rect',
-        x: centerPxX - CELL_W,
-        y: centerPxY - CELL_H,
-        width: glowW,
-        height: glowH,
-        fill: glowFill,
-        alpha: 0.25,
-        kind: 'bullet-glow',
-      })
-      // Inner bright core overlay — smaller, higher alpha.
-      // Fill deliberately differs from COLORS.bullet.player so pre-existing
-      // bullet-rect finders that key on fill color still locate the primary.
-      // Near-white with a subtle slot tint preserves specular brightness.
-      const coreFill = blendHex(slotColor, '#ffffff', 0.85)
-      commands.push({
-        type: 'rect',
-        x: centerPxX - CELL_W / 4,
-        y: centerPxY - CELL_H / 4,
-        width: CELL_W * 1.5,
-        height: CELL_H * 1.5,
-        fill: coreFill,
-        alpha: 0.7,
-        kind: 'bullet-core',
-      })
-    } else if (!isPlayerBullet) {
-      // Alien bullet glow stays smaller to keep chromatic budget for the aura
-      const glowPadX = CELL_W
-      const glowPadY = CELL_H / 2
-      commands.push({
-        type: 'rect',
-        x: centerPxX - glowPadX,
-        y: centerPxY - glowPadY,
-        width: CELL_W + glowPadX * 2,
-        height: CELL_H + glowPadY * 2,
-        fill: '#ff6666',
-        alpha: 0.25,
-        kind: 'bullet-glow',
-      })
-    }
-
-    // 4a.i. Chromatic aberration (player bullet only) — two side-offset ghost rects
-    // Split symmetrically around the slot hue so the pair reads as RGB fringing
-    // on THIS player's bullet. Previously fixed as cyan/magenta regardless of
-    // slot, so all players' bullets looked identical.
-    if (isPlayerBullet && slotColor) {
-      const [cooler, warmer] = chromaticSplit(slotColor)
-      commands.push({
-        type: 'rect',
-        x: centerPxX + 1,
-        y: centerPxY,
-        width: CELL_W,
-        height: CELL_H,
-        fill: cooler,
-        alpha: 0.4,
-        kind: 'bullet-chromatic',
-      })
-      commands.push({
-        type: 'rect',
-        x: centerPxX - 1,
-        y: centerPxY,
-        width: CELL_W,
-        height: CELL_H,
-        fill: warmer,
-        alpha: 0.4,
-        kind: 'bullet-chromatic',
-      })
-    }
-
-    // 4a.ii. Electric fizzle particles (player bullet) — 1-2 sparkles every 3 ticks
-    if (isPlayerBullet && slotColor && state.tick % 3 === 0) {
-      // Fizzle leans brightwards so sparks read as electric arcs, but still
-      // carries slot identity (e.g. orange fizzle for slot 2).
-      const fizzleFill = blendHex(slotColor, '#ffffff', 0.4)
-      const count = 1 + ((state.tick / 3) % 2 === 0 ? 1 : 0)
-      for (let i = 0; i < count; i++) {
-        // Deterministic pseudo-random offset based on tick + bullet id char sum
-        const seed = state.tick * 31 + i * 17 + bullet.id.length
-        const dx = ((seed * 13) % 7) - 3
-        const dy = ((seed * 7) % 7) - 3
-        commands.push({
-          type: 'rect',
-          x: centerPxX + dx,
-          y: centerPxY + dy,
-          width: 2,
-          height: 2,
-          fill: fizzleFill,
-          alpha: 0.9,
-          kind: 'bullet-fizzle',
-        })
-      }
-    }
-
-    // 4a.iii. Alien bullet red pulsing aura
-    if (!isPlayerBullet) {
-      const auraAlpha = 0.2 + 0.2 * (0.5 + 0.5 * Math.sin(state.tick * 0.4))
-      commands.push({
-        type: 'rect',
-        x: centerPxX - CELL_W / 2,
-        y: centerPxY - CELL_H / 4,
-        width: CELL_W * 2,
-        height: CELL_H * 1.5,
-        fill: '#cc2222',
-        alpha: auraAlpha,
-        kind: 'bullet-aura',
-      })
-    }
-
-    // 4a.iv. Alien bullet occasional spark flash — every 10 ticks, 1-2 bright whites
-    if (!isPlayerBullet && state.tick % 10 === 0) {
-      const count = 1 + ((state.tick / 10) % 2 === 0 ? 1 : 0)
-      for (let i = 0; i < count; i++) {
-        const seed = state.tick + i * 11 + bullet.id.length
-        const dx = ((seed * 5) % 5) - 2
-        const dy = ((seed * 3) % 5) - 2
-        commands.push({
-          type: 'rect',
-          x: centerPxX + dx,
-          y: centerPxY + dy,
-          width: 1,
-          height: 1,
-          fill: '#ffffff',
-          alpha: 1,
-          kind: 'bullet-spark',
-        })
-      }
-    }
-
-    // 4b. Trail — 3 cells behind the bullet along travel direction.
-    // Player bullet dy=-1 (travels up), trail is BELOW (higher y).
-    // Alien bullet dy=+1 (travels down), trail is ABOVE (lower y).
-    const trailDir = -bullet.dy // opposite to travel
-    // Player trail is slot-tinted toward bright (65% slot + 35% white) so
-    // every player's tail reads as their own colour. Alien trail stays red.
-    const trailFill = isPlayerBullet && slotColor ? blendHex(slotColor, '#ffffff', 0.35) : '#ff4444'
-    const trailAlphas = [0.5, 0.3, 0.15]
-    for (let i = 0; i < trailAlphas.length; i++) {
-      const offsetCells = i + 1 // 1, 2, 3 cells behind
-      commands.push({
-        type: 'rect',
-        x: centerPxX,
-        y: centerPxY + trailDir * offsetCells * (CELL_H / 2),
-        width: CELL_W,
-        height: CELL_H / 2,
-        fill: trailFill,
-        alpha: trailAlphas[i],
+        x: cx - width / 2,
+        y: centerPxY + (isPlayerBullet ? CELL_H + i * step : -(i + 1) * step),
+        width,
+        height: step,
+        fill: slotColor ?? emberColors[i],
+        alpha: 0.9 - i * 0.32,
         kind: 'bullet-trail',
       })
     }
 
-    // 4b.ii. Alien bullet ember trail — 5 fading yellow→orange→red cells behind.
-    if (!isPlayerBullet) {
-      const emberDir = -bullet.dy // opposite of travel
-      // yellow → orange → red → dim red → darker red
-      const emberColors = ['#ffff66', '#ffaa33', '#ff5522', '#aa2200', '#661100']
-      const emberAlphas = [0.9, 0.75, 0.55, 0.35, 0.2]
-      for (let i = 0; i < emberColors.length; i++) {
-        const offsetCells = i + 1
-        // Small random horizontal wobble to read as fluttering embers
-        const wobbleX = Math.sin((state.tick + i * 7) * 0.5) * 1.5
+    if (slotColor) {
+      // White bolt, bright leading tip and two thin slot-coloured edges.
+      const [cooler, warmer] = chromaticSplit(slotColor)
+      const tip = blendHex(slotColor, '#ffffff', 0.55)
+      commands.push(
+        { type: 'rect', x: centerPxX, y: centerPxY, width: CELL_W, height: CELL_H, fill: COLORS.bullet.player },
+        { type: 'rect', x: cx - 2, y: centerPxY - 3, width: 4, height: 3, fill: tip, kind: 'bullet-core' },
+        {
+          type: 'rect',
+          x: centerPxX - 2,
+          y: centerPxY + 3,
+          width: 2,
+          height: CELL_H - 6,
+          fill: cooler,
+          alpha: 0.85,
+          kind: 'bullet-chromatic',
+        },
+        {
+          type: 'rect',
+          x: centerPxX + CELL_W,
+          y: centerPxY + 3,
+          width: 2,
+          height: CELL_H - 6,
+          fill: warmer,
+          alpha: 0.85,
+          kind: 'bullet-chromatic',
+        },
+      )
+      if (!smallScreen && !reduceMotion && state.tick % 3 === 0) {
         commands.push({
           type: 'rect',
-          x: centerPxX + wobbleX + CELL_W / 4,
-          y: centerPxY + emberDir * offsetCells * (CELL_H / 2),
-          width: CELL_W / 2,
-          height: CELL_H / 2,
-          fill: emberColors[i],
-          alpha: emberAlphas[i],
-          kind: 'bullet-ember',
+          x: state.tick % 2 ? centerPxX - 3 : centerPxX + CELL_W + 1,
+          y: centerPxY + 1,
+          width: 2,
+          height: 2,
+          fill: tip,
+          alpha: 0.9,
+          kind: 'bullet-fizzle',
         })
       }
+    } else {
+      // Paint live threats after the explosion and impact layers.
+      enemyHeads.push({ x: centerPxX, y: centerPxY })
     }
-
-    // 4b.iii. Laser beam taper (player bullet only) — 3 stacked cells forming
-    // a tapered beam shape. Outer is widest (>CELL_W) dim slot-tint; mid is 80%
-    // width in slot colour; core is near-white with a whisper of slot tint.
-    // All three stay inside a 3×3 pixel-cell area around the main bullet cell.
-    if (isPlayerBullet && slotColor) {
-      // Outer: darkened slot colour (30% brightness) — was hard-coded #004466
-      const taperOuterFill = scaleHexBrightness(slotColor, 0.3)
-      const outerW = Math.round(CELL_W * 1.2)
-      commands.push({
-        type: 'rect',
-        x: centerPxX - Math.floor((outerW - CELL_W) / 2),
-        y: centerPxY,
-        width: outerW,
-        height: CELL_H,
-        fill: taperOuterFill,
-        alpha: 0.55,
-        kind: 'bullet-taper-outer',
-      })
-      // Mid: mid-bright slot colour — was hard-coded #66ffff
-      const taperMidFill = blendHex(slotColor, '#ffffff', 0.4)
-      const midW = Math.round(CELL_W * 0.8)
-      commands.push({
-        type: 'rect',
-        x: centerPxX + Math.floor((CELL_W - midW) / 2),
-        y: centerPxY,
-        width: midW,
-        height: CELL_H,
-        fill: taperMidFill,
-        alpha: 0.85,
-        kind: 'bullet-taper-mid',
-      })
-      // Core: near-white with a subtle slot tint (not pure #ffffff so bullet-fill
-      // finders don't grab it instead of the primary bullet rect).
-      const taperCoreFill = blendHex(slotColor, '#ffffff', 0.9)
-      const coreW = Math.max(1, Math.floor(CELL_W / 3))
-      commands.push({
-        type: 'rect',
-        x: centerPxX + Math.floor((CELL_W - coreW) / 2),
-        y: centerPxY + Math.floor(CELL_H / 4),
-        width: coreW,
-        height: Math.floor(CELL_H / 2),
-        fill: taperCoreFill,
-        alpha: 1,
-        kind: 'bullet-taper-core',
-      })
-    }
-
-    // 4c. Main bullet rect — UNCHANGED position/size/fill semantics.
-    // Position matches bullet.x * CELL_W, bullet.y * CELL_H when lerpT=1 and no prev.
-    commands.push({
-      type: 'rect',
-      x: centerPxX,
-      y: centerPxY,
-      width: CELL_W,
-      height: CELL_H,
-      fill: isPlayerBullet ? COLORS.bullet.player : mainFill,
-    })
 
     // 4c.i. Muzzle lightning arc — on new player bullet, draw 3-4 small zigzag
     // cells between the nearest player cockpit and the bullet. Arc is tinted
     // toward the slot hue so it reads as this player's signature flash.
-    if (isPlayerBullet && slotColor && prevState && !prevBulletIds.has(bullet.id)) {
+    if (!reduceMotion && isPlayerBullet && slotColor && prevState && !prev) {
       const owner = bullet.ownerId ? state.players[bullet.ownerId] : null
       if (owner?.alive) {
         const cockpitX = owner.x * CELL_W + CELL_W / 2
@@ -947,7 +760,7 @@ export function buildDrawCommands(
           for (let i = 0; i < arcCount; i++) {
             const t = (i + 1) / (arcCount + 1)
             // Linear interpolate, then add zigzag on x based on i
-            const lx = cockpitX + (centerPxX + CELL_W / 2 - cockpitX) * t
+            const lx = cockpitX + (cx - cockpitX) * t
             const ly = cockpitY + (centerPxY + CELL_H / 2 - cockpitY) * t
             const zig = (i % 2 === 0 ? 1 : -1) * 2
             commands.push({
@@ -969,16 +782,15 @@ export function buildDrawCommands(
     // We use prevState bullet IDs as the reference for "was this bullet here last tick?".
     // Player muzzle flash is slot-tinted (bright, not pure white) so two
     // players spawn bullets with visually distinct muzzle flashes.
-    if (prevState && !prevBulletIds.has(bullet.id)) {
-      // Flash is centered on the bullet spawn position, a bit larger
-      const flashSize = CELL_W * 2
+    if (!reduceMotion && prevState && !prev) {
+      // A short cross-stroke at launch leaves the nose visible.
       const muzzleFill = isPlayerBullet && slotColor ? blendHex(slotColor, '#ffffff', 0.7) : '#ffcc66'
       commands.push({
         type: 'rect',
-        x: bullet.x * CELL_W - flashSize / 2 + CELL_W / 2,
-        y: bullet.y * CELL_H - flashSize / 2 + CELL_H / 2,
-        width: flashSize,
-        height: flashSize,
+        x: cx - CELL_W,
+        y: centerPxY + (isPlayerBullet ? CELL_H - 3 : -6),
+        width: CELL_W * 2,
+        height: 3,
         fill: muzzleFill,
         alpha: 0.7,
         kind: 'muzzle-flash',
@@ -986,12 +798,12 @@ export function buildDrawCommands(
     }
   }
 
+  const currBulletIds = new Set(bullets.map((b) => b.id))
   // 4e. Bullet impact burst — for bullets in prev but not in curr that
   // disappeared on-screen (likely hit an alien/barrier), emit a small 6-rect
   // radial fragment burst at the last known bullet position.
-  if (prevState) {
-    const currBulletIds = new Set(bullets.map((b) => b.id))
-    for (const pb of getBullets(prevState.entities)) {
+  if (prevState && !reduceMotion) {
+    for (const pb of previousBullets) {
       if (currBulletIds.has(pb.id)) continue
       // Off-screen: y was above row 0 or below STANDARD_HEIGHT
       if (pb.y < 1 || pb.y >= STANDARD_HEIGHT - 1) continue
@@ -1021,192 +833,45 @@ export function buildDrawCommands(
     }
   }
 
-  // 5. Barriers (alive segments only)
-  const barriers = getBarriers(state.entities)
-
-  // Hoisted here so barrier shimmer / damage logic can see it (used again later).
+  // 5. Render the complete collision footprint of every live segment.
+  // Fractures come from the current snapshot, even on a mid-wave rejoin.
   const tickAdvanced = state.tick !== lastProcessedTick
-
-  // ── Detect bullet-barrier impacts for shield shimmer (#10) ──
-  // A bullet has "impacted" a barrier when: it existed in prevState but is
-  // gone now AND its last position overlapped a live barrier segment.
-  const impactPoints: Array<{ cx: number; cy: number }> = []
-  if (prevState && tickAdvanced) {
-    const currBulletIdsLocal = new Set(getBullets(state.entities).map((b) => b.id))
-    for (const pb of getBullets(prevState.entities)) {
-      if (currBulletIdsLocal.has(pb.id)) continue // still alive
-      // Bullet disappeared. Was it overlapping a barrier segment?
-      for (const bar of barriers) {
-        for (const seg of bar.segments) {
-          if (seg.health <= 0) continue
-          const segLeftCell = bar.x + seg.offsetX * 3
-          const segTopCell = LAYOUT.BARRIER_Y + seg.offsetY * 2
-          // Hit detection: bullet within 1 cell of segment rectangle
-          if (pb.x >= segLeftCell - 1 && pb.x <= segLeftCell + 3 && pb.y >= segTopCell - 2 && pb.y <= segTopCell + 3) {
-            impactPoints.push({
-              cx: pb.x * CELL_W + CELL_W / 2,
-              cy: pb.y * CELL_H + CELL_H / 2,
-            })
-            break // one impact per bullet
-          }
-        }
-      }
-    }
-    // Spawn shimmers from impacts
-    for (const p of impactPoints) {
-      barrierShimmers.push({ cx: p.cx, cy: p.cy, ticksRemaining: 5 })
-    }
-    // Update module-scope bullet tracker (used to detect between-frame changes).
-    trackedPrevBulletIds = currBulletIdsLocal
-  }
-
-  // Advance shimmer countdowns ONCE per tick
-  if (tickAdvanced) {
-    for (const sh of barrierShimmers) sh.ticksRemaining -= 1
-    // Remove expired
-    for (let i = barrierShimmers.length - 1; i >= 0; i--) {
-      if (barrierShimmers[i].ticksRemaining <= 0) {
-        barrierShimmers.splice(i, 1)
-      }
+  const segW = SPRITE_SIZE.barrier.width * CELL_W
+  const segH = SPRITE_SIZE.barrier.height * CELL_H
+  const continuous = !reduceMotion && prevState && state.tick === prevState.tick + 1
+  const previousBarriers = continuous && tickAdvanced ? getBarriers(prevState.entities) : undefined
+  if (!continuous) barrierShimmers.clear()
+  if (tickAdvanced && barrierShimmers.size) {
+    for (const [key, hitTick] of barrierShimmers) {
+      if (state.tick - hitTick >= 5) barrierShimmers.delete(key)
     }
   }
 
-  // ── Precompute UFO positions for ambient-glow (#11) ──
-  const liveUFOs = getUFOs(state.entities).filter((u) => u.alive)
-
-  for (const barrier of barriers) {
+  for (const barrier of getBarriers(state.entities)) {
+    const prevBarrier = previousBarriers?.find((b) => b.id === barrier.id)
     for (const seg of barrier.segments) {
-      if (seg.health <= 0) continue
-      const segX = (barrier.x + seg.offsetX * 3) * CELL_W
-      const segY = (LAYOUT.BARRIER_Y + seg.offsetY * 2) * CELL_H
-      const segW = SPRITE_SIZE.barrier.width * CELL_W
-      const segH = SPRITE_SIZE.barrier.height * CELL_H
-      const segKey = `${barrier.id}:${seg.offsetX}:${seg.offsetY}`
+      const x = barrier.x * CELL_W + seg.offsetX * segW
+      const y = LAYOUT.BARRIER_Y * CELL_H + seg.offsetY * segH
+      const key = y * STANDARD_WIDTH * CELL_W + x
+      if (barrierShimmers.size && (seg.health === 0 || seg.health === 4)) barrierShimmers.delete(key)
+      if (seg.health === 0) continue
+      emitBarrierSurface(commands, x, y, segW, segH, seg.health)
 
-      // ── Cumulative damage tracking (#5) ──
-      // On health transition (decrease), record a new scar at a random position
-      // within the segment. Scars accumulate and render on every frame.
-      if (prevState) {
-        const prevBarrier = getBarriers(prevState.entities).find((b) => b.id === barrier.id)
-        const prevSeg = prevBarrier?.segments.find((s) => s.offsetX === seg.offsetX && s.offsetY === seg.offsetY)
-        const lastH = barrierLastHealth.get(segKey) ?? prevSeg?.health ?? seg.health
-        if (seg.health < lastH) {
-          // Damage event — spawn a scar
-          const scarList = barrierDamageScars.get(segKey) ?? []
-          // Deterministic position from segKey + tick so repeated hits are distinct
-          const seed = hashString(`${segKey}:${state.tick}`)
-          const rng = mulberry32(seed)
-          scarList.push({
-            offsetX: Math.floor(rng() * (segW - 6)) + 3,
-            offsetY: Math.floor(rng() * (segH - 6)) + 3,
-            radius: 1.5 + rng() * 1.5,
-          })
-          barrierDamageScars.set(segKey, scarList)
-        }
-        barrierLastHealth.set(segKey, seg.health)
-      }
-
-      // Primary segment rect (contract-required position/size).
-      commands.push({
-        type: 'rect',
-        x: segX,
-        y: segY,
-        width: segW,
-        height: segH,
-        fill: COLORS.barrier[seg.health as 1 | 2 | 3 | 4],
-        kind: 'barrier-segment',
-      })
-
-      // 3D bevel effect — bright highlight at top-left, dark shadow at bottom-right.
-      commands.push({
-        type: 'rect',
-        x: segX,
-        y: segY,
-        width: 2,
-        height: 2,
-        fill: '#ffffff',
-        alpha: 0.35,
-        kind: 'barrier-bevel-highlight',
-      })
-      commands.push({
-        type: 'rect',
-        x: segX + segW - 2,
-        y: segY + segH - 2,
-        width: 2,
-        height: 2,
-        fill: '#000000',
-        alpha: 0.45,
-        kind: 'barrier-bevel-shadow',
-      })
-
-      // ── Concrete noise texture (#1) ──
-      // Deterministic pitted-concrete speckle using small circles of varying
-      // size/alpha. Seed derived from barrier+segment so it's stable.
-      {
-        const seed = hashString(`${segKey}:noise`)
-        const rng = mulberry32(seed)
-        const pitCount = 6
-        for (let i = 0; i < pitCount; i++) {
-          const radius = 0.6 + rng() * 1.5
-          const margin = radius + 0.5
-          const cxPx = segX + margin + rng() * (segW - 2 * margin)
-          const cyPx = segY + margin + rng() * (segH - 2 * margin)
-          const alpha = 0.12 + rng() * 0.25
-          // Alternate between darker speckle and slightly lighter pits
-          const fill = i % 2 === 0 ? '#2a3a1a' : '#556b2f'
-          commands.push({
-            type: 'circle',
-            cx: cxPx,
-            cy: cyPx,
-            radius,
-            fill,
-            alpha,
-            kind: 'barrier-noise',
-          })
-        }
-      }
-
-      // ── Cumulative damage scars (#5) — render all tracked scars ──
-      {
-        const scars = barrierDamageScars.get(segKey)
-        if (scars && scars.length > 0) {
-          for (const scar of scars) {
-            commands.push({
-              type: 'circle',
-              cx: segX + scar.offsetX,
-              cy: segY + scar.offsetY,
-              radius: scar.radius,
-              fill: '#000000',
-              alpha: 0.55,
-              kind: 'barrier-damage-scar',
-            })
-          }
-        }
-      }
-
-      // ── Ambient glow from UFO (#11) ──
-      // Each live UFO casts a soft radial tint on the top of barrier segments.
-      // Intensity falls off with horizontal distance.
-      for (const ufo of liveUFOs) {
+      const cx = x + segW / 2
+      for (const ufo of ufos) {
+        if (!ufo.alive) continue
         const ufoCx = (ufo.x + SPRITE_SIZE.ufo.width / 2) * CELL_W
-        const ufoCy = (ufo.y + SPRITE_SIZE.ufo.height / 2) * CELL_H
-        const segCx = segX + segW / 2
-        const dx = segCx - ufoCx
-        const _verticalDist = Math.max(0, segY - ufoCy)
-        // Light cone: influence falls to 0 beyond ~30 cells horizontal
-        const falloff = Math.max(0, 1 - Math.abs(dx) / (30 * CELL_W))
+        const falloff = 1 - Math.abs(cx - ufoCx) / (30 * CELL_W)
         if (falloff <= 0.01) continue
-        const color = getUFOColor(state.tick)
-        const glowRadius = 10 + falloff * 12 // px
-        const glowAlpha = 0.3 * falloff
+        const color = getUFOColor(reduceMotion ? 0 : state.tick)
         commands.push({
           type: 'radial',
-          cx: segCx,
-          cy: segY, // top edge of segment
-          radius: glowRadius,
+          cx,
+          cy: y,
+          radius: 10 + falloff * 12,
           stops: [
-            { offset: 0, color, alpha: glowAlpha },
-            { offset: 0.6, color, alpha: glowAlpha * 0.4 },
+            { offset: 0, color, alpha: 0.3 * falloff },
+            { offset: 0.6, color, alpha: 0.12 * falloff },
             { offset: 1, color, alpha: 0 },
           ],
           compositeOp: 'lighter',
@@ -1214,156 +879,40 @@ export function buildDrawCommands(
         })
       }
 
-      // Edge highlight — 1px bright-green strip at top of segment (full health only).
-      if (seg.health === 4) {
-        commands.push({
-          type: 'rect',
-          x: segX,
-          y: segY,
-          width: segW,
-          height: 1,
-          fill: '#aaffaa',
-          kind: 'barrier-highlight',
-        })
-        // Rim lighting: TOP and LEFT edges get 1px bright strips (health 4 only).
-        commands.push({
-          type: 'rect',
-          x: segX,
-          y: segY,
-          width: segW,
-          height: 1,
-          fill: '#ccffcc',
-          alpha: 0.7,
-          kind: 'barrier-rim-top',
-        })
-        commands.push({
-          type: 'rect',
-          x: segX,
-          y: segY,
-          width: 1,
-          height: segH,
-          fill: '#ccffcc',
-          alpha: 0.7,
-          kind: 'barrier-rim-left',
-        })
-      }
-
-      // Heat glow on cracks — visible at health <= 3. Warm orange rect at the
-      // crack intersection (center of segment), low alpha so base still reads.
-      if (seg.health <= 3) {
-        const glowW = Math.min(segW, 6)
-        const glowH = Math.min(segH, 6)
-        commands.push({
-          type: 'rect',
-          x: segX + Math.floor(segW / 2 - glowW / 2),
-          y: segY + Math.floor(segH / 2 - glowH / 2),
-          width: glowW,
-          height: glowH,
-          fill: '#ff8844',
-          alpha: 0.3,
-          kind: 'barrier-heat-glow',
-        })
-      }
-
-      // Damage decorations — progressively more aggressive at lower health.
-      if (seg.health <= 3) {
-        // Cross-shaped crack overlay (dark).
-        commands.push({
-          type: 'rect',
-          x: segX + segW / 2 - 1,
-          y: segY,
-          width: 2,
-          height: segH,
-          fill: '#000000',
-          alpha: 0.4,
-          kind: 'barrier-crack',
-        })
-        commands.push({
-          type: 'rect',
-          x: segX,
-          y: segY + segH / 2 - 1,
-          width: segW,
-          height: 2,
-          fill: '#000000',
-          alpha: 0.4,
-          kind: 'barrier-crack',
-        })
-      }
-      if (seg.health <= 2) {
-        // Chipped-off corner (solid black).
-        commands.push({
-          type: 'rect',
-          x: segX + segW - 4,
-          y: segY,
-          width: 4,
-          height: 3,
-          fill: '#000000',
-          kind: 'barrier-chip',
-        })
-      }
-      if (seg.health === 1) {
-        // Heavy damage — alpha-blended dark overlay covers most of segment.
-        commands.push({
-          type: 'rect',
-          x: segX,
-          y: segY,
-          width: segW,
-          height: segH,
-          fill: '#000000',
-          alpha: 0.5,
-          kind: 'barrier-heavy-damage',
-        })
-      }
-
-      // Smoke/debris above badly damaged segments — wobble via sin(tick).
-      // At health <= 2 we emit three trailing puffs rising over 3 ticks,
-      // with occasional red-hot color variation (flickering ember).
-      if (seg.health <= 2) {
-        const wobble = Math.sin(state.tick * 0.2 + seg.offsetX) * 2
-        const smokePalette = ['#888888', '#aa6655', '#994422']
-        for (let trail = 0; trail < 3; trail++) {
-          const color = smokePalette[(state.tick + trail + seg.offsetX) % smokePalette.length]
-          commands.push({
-            type: 'rect',
-            x: segX + segW / 2 + wobble - trail,
-            y: segY - 4 - trail * 2,
-            width: 2,
-            height: 2,
-            fill: color,
-            alpha: 0.5 - trail * 0.12,
-            kind: 'barrier-smoke',
-          })
-        }
-      }
+      // Shimmer inside the cell that actually lost health. A projectile
+      // disappearing in an adjacent opening must leave the cover unchanged.
+      if (!continuous || seg.health === 4) continue
+      const before = prevBarrier?.segments.find((s) => s.offsetX === seg.offsetX && s.offsetY === seg.offsetY)
+      if (before && before.health > seg.health) barrierShimmers.set(key, state.tick)
+      const hitTick = barrierShimmers.get(key)
+      if (hitTick === undefined) continue
+      const t = (state.tick - hitTick) / 5
+      const alpha = 0.7 * (1 - t)
+      commands.push({
+        type: 'radial',
+        cx,
+        cy: y + segH / 2,
+        radius: 6 + t * (segW / 2 - 6),
+        stops: [
+          { offset: 0, color: '#aaffff', alpha: 0 },
+          { offset: 0.6, color: '#88ddff', alpha: alpha * 0.5 },
+          { offset: 0.85, color: '#ffffff', alpha },
+          { offset: 1, color: '#aaffff', alpha: 0 },
+        ],
+        compositeOp: 'lighter',
+        kind: 'barrier-shimmer',
+      })
     }
   }
 
-  // ── Barrier shield shimmer rings (#10) ──
-  // Dissipating radial ring at each active shimmer's origin. Rendered AFTER
-  // all barrier segments so the shimmer is visible on top.
-  for (const sh of barrierShimmers) {
-    const t = 1 - sh.ticksRemaining / 5 // 0 at spawn → ~1 at expiry
-    const radius = 6 + t * 14
-    const alpha = 0.7 * (1 - t)
-    commands.push({
-      type: 'radial',
-      cx: sh.cx,
-      cy: sh.cy,
-      radius,
-      stops: [
-        { offset: 0, color: '#aaffff', alpha: 0 },
-        { offset: 0.6, color: '#88ddff', alpha: alpha * 0.5 },
-        { offset: 0.85, color: '#ffffff', alpha },
-        { offset: 1, color: '#aaffff', alpha: 0 },
-      ],
-      compositeOp: 'lighter',
-      kind: 'barrier-shimmer',
-    })
-  }
-
-  // 6. Players (alive only)
-  for (const player of Object.values(state.players)) {
-    if (!player.alive) continue
+  // 6. Keep the local hull on top even when ships occupy the same cell.
+  const ships = Object.values(state.players)
+    .filter((p) => p.alive)
+    .sort((a, b) => Number(a.id === playerId) - Number(b.id === playerId) || a.slot - b.slot)
+  const engineTick = reduceMotion ? 0 : state.tick
+  for (const player of ships) {
+    // A respawn re-arms the death effect for the next life.
+    seenDeadPlayerIds.delete(player.id)
 
     // 6a. Primary player sprite. CONTRACT: left edge is (player.x - 3) * CELL_W,
     // dimensions exactly 7 * CELL_W × 2 * CELL_H. The hitbox derives from these.
@@ -1373,13 +922,12 @@ export function buildDrawCommands(
     const spriteH = SPRITE_SIZE.player.height * CELL_H
     const baseColor = COLORS.player[player.slot]
 
-    // Invulnerability: pulse between base color and a BRIGHTENED slot colour
-    // every 3 ticks. Previously the bright phase was pure '#ffffff', which
-    // collapsed the ship's slot identity during respawn (bug #7). Now we
-    // blend strongly toward white while still letting slot hue show through.
+    // The atlas draws the gradient, so tint both stops as well as the
+    // fallback colour. Use just two levels to keep the atlas cache bounded.
     const isInvuln = player.invulnerableUntilTick !== null && state.tick < player.invulnerableUntilTick
-    const invulnBright = isInvuln && Math.floor(state.tick / 3) % 2 === 0
-    const spriteColor = invulnBright ? blendHex(baseColor, '#ffffff', 0.75) : baseColor
+    const invulnBright = isInvuln && !reduceMotion && Math.floor(state.tick / 10) % 2 === 0
+    const tint = invulnBright ? 0.45 : 0.25
+    const gradient = getSchemeOverride(getCurrentScheme()).player[player.slot]
 
     commands.push({
       type: 'sprite',
@@ -1388,9 +936,11 @@ export function buildDrawCommands(
       y: spriteTop,
       width: spriteW,
       height: spriteH,
-      pixels: PIXEL_ART.player as unknown as number[][],
-      color: spriteColor,
-      gradientColors: getSchemeOverride(getCurrentScheme()).player[player.slot],
+      pixels: PIXEL_ART.player,
+      color: isInvuln ? blendHex(baseColor, '#ffffff', tint) : baseColor,
+      gradientColors: isInvuln
+        ? { bright: blendHex(gradient.bright, '#ffffff', tint), dark: blendHex(gradient.dark, '#ffffff', tint) }
+        : gradient,
     })
 
     // 6b. Cockpit highlight — 2 bright white pixels at the top-center of the ship.
@@ -1446,12 +996,12 @@ export function buildDrawCommands(
 
     // 6e. Engine exhaust — 4 small shimmering rects below the sprite.
     // These live BELOW the hitbox so they don't conflict with the sprite bounds.
-    const shimmer = Math.sin(state.tick * 0.3) * 0.1
+    const shimmer = Math.sin(engineTick * 0.3) * 0.1
     const exhaustColors = ['#ff8800', '#ff6600', '#ff4400', '#881100']
     for (let i = 0; i < 4; i++) {
       commands.push({
         type: 'rect',
-        x: player.x * CELL_W - 4 + ((i * 7 + state.tick) % 5) * 2,
+        x: player.x * CELL_W - 4 + ((i * 7 + engineTick) % 5) * 2,
         y: (LAYOUT.PLAYER_Y + SPRITE_SIZE.player.height) * CELL_H + i * 3,
         width: 3,
         height: 3,
@@ -1465,9 +1015,9 @@ export function buildDrawCommands(
     // Each plume shimmers with its own phase so they don't pulse in unison.
     const plumeBaseY = (LAYOUT.PLAYER_Y + SPRITE_SIZE.player.height) * CELL_H
     const centerPxX = player.x * CELL_W
-    const centerPhase = Math.sin(state.tick * 0.35) * 0.15 + 0.85
-    const leftPhase = Math.sin(state.tick * 0.25 + 1.1) * 0.18 + 0.7
-    const rightPhase = Math.sin(state.tick * 0.3 + 2.3) * 0.18 + 0.7
+    const centerPhase = Math.sin(engineTick * 0.35) * 0.15 + 0.85
+    const leftPhase = Math.sin(engineTick * 0.25 + 1.1) * 0.18 + 0.7
+    const rightPhase = Math.sin(engineTick * 0.3 + 2.3) * 0.18 + 0.7
     const centerCells = 4
     const centerFills = ['#ffee88', '#ffcc44', '#ff8800', '#ff4400']
     for (let i = 0; i < centerCells; i++) {
@@ -1532,30 +1082,20 @@ export function buildDrawCommands(
       }
     }
 
-    // 6h. Rim lighting — 1px highlights at top-left and top-right of the sprite.
-    // Was hard-coded '#aaffff' — bug #9 fix: bright slot-tinted so each player
-    // reads as having their own edge-glow.
+    // 6h. Two slot-coloured glints on the first step below the nose.
     const rimFill = blendHex(baseColor, '#ffffff', 0.5)
-    commands.push({
-      type: 'rect',
-      x: spriteLeft,
-      y: spriteTop,
-      width: 2,
-      height: 1,
-      fill: rimFill,
-      alpha: 0.5,
-      kind: 'player-rim',
-    })
-    commands.push({
-      type: 'rect',
-      x: spriteLeft + spriteW - 2,
-      y: spriteTop,
-      width: 2,
-      height: 1,
-      fill: rimFill,
-      alpha: 0.5,
-      kind: 'player-rim',
-    })
+    for (const offset of rimOffsets) {
+      commands.push({
+        type: 'rect',
+        x: spriteLeft + offset,
+        y: spriteTop + hullPixelH,
+        width: glintWidth,
+        height: 1,
+        fill: rimFill,
+        alpha: 0.5,
+        kind: 'player-rim',
+      })
+    }
 
     // 6i. Engine trail — subtle fading vertical streak below the sprite.
     // Previously '#66ffff' (cyan) for all slots (bug #9). Now slot-tinted
@@ -1577,7 +1117,7 @@ export function buildDrawCommands(
 
     // 6j. Landing lights — two tiny blinking lights on outer wing tips,
     // alternating cyan/dim on a 30-tick cadence.
-    const lightOn = Math.floor(state.tick / 30) % 2 === 0
+    const lightOn = Math.floor(engineTick / 30) % 2 === 0
     const lightFill = lightOn ? '#66ffff' : '#224444'
     commands.push({
       type: 'rect',
@@ -1605,7 +1145,7 @@ export function buildDrawCommands(
     // Width oscillates with sin(tick) for flicker. Widest at top, narrowing
     // to single cell at ~row 8.
     {
-      const flicker = 0.5 + 0.5 * Math.sin(state.tick * 0.5)
+      const flicker = 0.5 + 0.5 * Math.sin(engineTick * 0.5)
       const flameRows = 8
       const flameBaseY = (LAYOUT.PLAYER_Y + SPRITE_SIZE.player.height) * CELL_H
       // Core palette: 3 decreasing-brightness slot tints. The brightest blends
@@ -1656,17 +1196,16 @@ export function buildDrawCommands(
       }
     }
 
-    // 6m. Reflected highlight — 2px bright streak moves left-to-right across
-    // the top of the sprite every 120 ticks. Stays within sprite bounds.
-    {
+    // 6m. Keep the whole reflection on one step as it sweeps across the hull.
+    if (!reduceMotion) {
       const phase = (state.tick % 120) / 120
-      const usableW = Math.max(1, spriteW - 2)
-      const reflX = spriteLeft + Math.floor(phase * usableW)
+      const offset = Math.floor(phase * (spriteW - glintWidth))
+      const column = Math.floor(offset / hullPixelW)
       commands.push({
         type: 'rect',
-        x: reflX,
-        y: spriteTop,
-        width: 2,
+        x: spriteLeft + Math.min(offset, (column + 1) * hullPixelW - glintWidth),
+        y: spriteTop + hullTop[column],
+        width: glintWidth,
         height: 1,
         fill: '#ffffff',
         alpha: 0.9,
@@ -1674,34 +1213,25 @@ export function buildDrawCommands(
       })
     }
 
-    // 6n. Low-lives warning pulse — when player.lives === 1, tint the sprite
-    // red for 3 ticks every 20 ticks.
-    if (player.lives === 1) {
-      const phase = state.tick % 20
-      if (phase < 3) {
-        commands.push({
-          type: 'rect',
-          x: spriteLeft,
-          y: spriteTop,
-          width: spriteW,
-          height: spriteH,
-          fill: '#ff2222',
-          alpha: 0.3,
-          kind: 'player-warning-pulse',
-        })
-      }
+    // 6n. Tint the hull alone for three ticks out of twenty on the last life.
+    if (!reduceMotion && !isInvuln && player.lives === 1 && state.tick % 20 < 3) {
+      commands.push({
+        type: 'sprite',
+        x: spriteLeft,
+        y: spriteTop,
+        width: spriteW,
+        height: spriteH,
+        pixels: PIXEL_ART.player,
+        color: '#ff2222',
+        alpha: 0.3,
+        kind: 'player-warning-pulse',
+      })
     }
 
-    // 6o. Impact shield burst — when player takes a hit (detected via
-    // invulnerableUntilTick newly set in prev→curr), emit 12 rects in two
-    // concentric rings around the sprite. Note: the alive→dead transition is
-    // unreachable here because we `continue` above when !player.alive.
-    if (prevState) {
+    // 6o. Brief burst when the respawn shield activates.
+    if (!reduceMotion && isInvuln && prevState) {
       const prevPlayer = prevState.players[player.id]
-      const invulnChanged =
-        player.invulnerableUntilTick !== null &&
-        (prevPlayer == null || prevPlayer.invulnerableUntilTick !== player.invulnerableUntilTick)
-      if (invulnChanged) {
+      if (prevPlayer?.invulnerableUntilTick !== player.invulnerableUntilTick) {
         // Bug #5: ring fill was hard-coded '#66aaff' (blue), so every slot's
         // impact-shield burst looked identical in coop. Derive from slot
         // colour blended toward white (50/50) — brighter than the base slot
@@ -1725,32 +1255,6 @@ export function buildDrawCommands(
             kind: 'player-impact-shield',
           })
         }
-      }
-    }
-
-    // 6k. Shield bubble — when invulnerable, place 6 small transparent cyan
-    // cells around the sprite perimeter (rotating by tick). Replaces outline ring.
-    if (isInvuln) {
-      const bubbleCount = 6
-      const cx = centerPxX + CELL_W / 2
-      const cy = spriteTop + spriteH / 2
-      const rx = spriteW / 2 - 1
-      const ry = spriteH / 2 - 1
-      const rot = state.tick * 0.2
-      for (let i = 0; i < bubbleCount; i++) {
-        const ang = (i / bubbleCount) * Math.PI * 2 + rot
-        const bx = cx + Math.cos(ang) * rx - 1
-        const by = cy + Math.sin(ang) * ry - 1
-        commands.push({
-          type: 'rect',
-          x: bx,
-          y: by,
-          width: 2,
-          height: 2,
-          fill: '#aaffff',
-          alpha: 0.5,
-          kind: 'player-shield-bubble',
-        })
       }
     }
   }
@@ -1798,7 +1302,6 @@ export function buildDrawCommands(
     if (scoreBumpTicks > 0) scoreBumpTicks -= 1
     if (waveBurstTicks > 0) waveBurstTicks -= 1
     if (fightFlashTicks > 0) fightFlashTicks -= 1
-    if (clearedFlashTicks > 0) clearedFlashTicks -= 1
   }
 
   // Status-transition flash triggers (cross-tick). Prefer module-level
@@ -1809,15 +1312,10 @@ export function buildDrawCommands(
   if (effectivePrevStatus !== null && effectivePrevStatus !== state.status) {
     if (effectivePrevStatus === 'wipe_reveal' && state.status === 'playing') {
       fightFlashTicks = FLASH_DURATION_TICKS
-    } else if (effectivePrevStatus === 'playing' && state.status === 'wipe_exit') {
-      clearedFlashTicks = FLASH_DURATION_TICKS
     }
   }
 
-  // Death detection: on alien/UFO disappearance, spawn a multi-stage explosion.
-  // The legacy `dissolveSystem` (which emitted blocky full-cell alien-colored
-  // rects) has been removed — ExplosionSystem provides all particle effects
-  // now, using smooth radial gradients and circles.
+  // Match the last visible alien, even when the formation steps on the kill tick.
   if (prevState && tickAdvanced) {
     const currentAliveAlienIds = new Set(
       getAliens(state.entities)
@@ -1827,12 +1325,17 @@ export function buildDrawCommands(
     for (const prevAlien of getAliens(prevState.entities)) {
       if (prevAlien.alive && !currentAliveAlienIds.has(prevAlien.id) && !seenDeadAlienIds.has(prevAlien.id)) {
         seenDeadAlienIds.add(prevAlien.id)
-        explosionSystem.spawn(
+        const row = prevAlien.row ?? 0
+        const gradient = getSchemeOverride(getCurrentScheme()).aliens[prevAlien.type]
+        const y =
+          prevState.status === 'wipe_reveal'
+            ? entranceY(prevAlien.y, prevAlien.col ?? 0, prevState.wipeTicksRemaining, row)
+            : prevAlien.y
+        explosionSystem.spawnAlien(
           prevAlien.x,
-          prevAlien.y,
-          SPRITE_SIZE.alien.width,
-          SPRITE_SIZE.alien.height,
-          COLORS.alien[prevAlien.type],
+          y,
+          PIXEL_ART[prevAlien.type][previousAlienPose],
+          cycleGradient(gradient, prevState.tick, row),
           state.tick,
         )
       }
@@ -1879,7 +1382,7 @@ export function buildDrawCommands(
 
   // Multi-stage explosions — prune old and emit all active stage commands.
   explosionSystem.prune(state.tick)
-  for (const cmd of explosionSystem.getDrawCalls(state.tick)) {
+  for (const cmd of explosionSystem.getDrawCalls(state.tick, reduceMotion)) {
     commands.push(cmd)
   }
 
@@ -1907,28 +1410,82 @@ export function buildDrawCommands(
     })
   }
 
+  // Use the same stepped silhouette for the dark outline and the red dart.
+  // Finish all fins before any core so adjacent shots stay visible over debris.
+  if (enemyHeads.length) {
+    const pad = smallScreen ? 3 : 2
+    const bands = [
+      { top: 0, height: CELL_H, width: CELL_W, fill: COLORS.bullet.alien },
+      { top: 0, height: 6, width: smallScreen ? 20 : 18, fill: '#ff4a30', kind: 'bullet-enemy-fin' },
+      { top: 6, height: 5, width: 14, fill: '#ff4a30', kind: 'bullet-enemy-fin' },
+      { top: CELL_H, height: 4, width: 4, fill: '#ff4a30', kind: 'bullet-enemy-fin' },
+    ]
+    for (const border of [pad, 0]) {
+      for (const { x, y } of enemyHeads) {
+        for (const band of bands) {
+          commands.push({
+            type: 'rect',
+            x: x + (CELL_W - band.width) / 2 - border,
+            y: y + band.top - border,
+            width: band.width + 2 * border,
+            height: band.height + 2 * border,
+            fill: border ? '#170616' : band.fill,
+            kind: border ? 'bullet-enemy-outline' : band.kind,
+          })
+        }
+      }
+    }
+    for (const { x, y } of enemyHeads) {
+      commands.push({
+        type: 'rect',
+        x: x + CELL_W / 2 - pad,
+        y: y + 3,
+        width: pad * 2,
+        height: CELL_H - 6,
+        fill: '#fff9bc',
+        kind: 'bullet-enemy-core',
+      })
+    }
+  }
+
+  emitShipIndicators(commands, state, ships, playerId, smallScreen, CELL_W, CELL_H, reduceMotion)
   lastProcessedTick = state.tick
 
   // 9. HUD — score, wave, lives
   // Canvas is always drawn at internal resolution (STANDARD_WIDTH * CELL_W = 960).
-  // CSS scale is applied OUTSIDE the canvas via transform — it doesn't affect
+  // CSS sizing is applied outside the canvas and doesn't affect
   // drawing coordinates. Font sizes can grow at smaller scales to stay readable.
   const effectiveScale = scale ?? 1
-  // Cap inverse scaling so the three HUD columns fit even on a phone.
-  const hudFontSize = Math.min(36, Math.max(28, Math.round(28 / effectiveScale)))
+  // The saucer flies at row 1. During a pass keep the HUD above its
+  // windows (y=24), without moving the ship away from its hitbox.
+  const overhead = ufos.some((u) => u.alive && u.y < LAYOUT.ALIEN_START_Y)
+  const hudFontSize = overhead ? 28 : Math.min(36, Math.max(28, Math.round(28 / effectiveScale)))
   const heartFontSize = hudFontSize
   const hudFont = canvasFont(hudFontSize, FONT_HUD)
   const heartFont = canvasFontBold(heartFontSize, FONT_HUD)
   const canvasW = STANDARD_WIDTH * CELL_W // 960
-  const hudY = hudFontSize
+  const hudY = overhead ? 22 : hudFontSize
   const playerEntries = Object.values(state.players)
   // Keep badges in the same row as the wave counter. The first formation
   // starts immediately below the HUD, even at phone scale.
   const waveX = playerEntries.length > 1 ? 288 : canvasW / 2 - 50
 
+  // Muzzle trails can reach the score row after the alien formation
+  // descends. Keep the top three cells readable without covering the formation.
+  commands.push({
+    type: 'rect',
+    x: 0,
+    y: 0,
+    width: canvasW,
+    height: overhead ? 1.5 * CELL_H : 3 * CELL_H,
+    fill: '#01020b',
+    alpha: 0.87,
+    kind: 'hud-backdrop',
+  })
+
   // Score text: briefly bigger & with stronger glow while scoreBumpTicks > 0.
   const scoreIsBumping = scoreBumpTicks > 0
-  const scoreFontSize = scoreIsBumping ? Math.round(hudFontSize * 1.4) : hudFontSize
+  const scoreFontSize = scoreIsBumping && !overhead ? Math.round(hudFontSize * 1.4) : hudFontSize
   const scoreFont = scoreIsBumping ? canvasFontBold(scoreFontSize, FONT_HUD) : hudFont
   const scoreGlow = scoreIsBumping ? 18 : 8
   commands.push({
@@ -1987,7 +1544,7 @@ export function buildDrawCommands(
   commands.push({
     type: 'text-row',
     x: canvasW - 12,
-    y: 6,
+    y: overhead ? 0 : 6,
     align: 'right',
     baseline: 'top',
     segments: [
@@ -2006,11 +1563,11 @@ export function buildDrawCommands(
   // coop players can match their on-screen avatar to their HUD badge.
   // Non-local badges are unchanged — the marker is an additive decoration.
   if (playerEntries.length >= 2) {
-    const badgeFontSize = Math.max(14, Math.round(hudFontSize * 0.7))
+    const badgeFontSize = smallScreen && !overhead ? 32 : Math.round(hudFontSize * 0.8)
     const badgeFont = canvasFontBold(badgeFontSize, FONT_HUD)
     // Sort by slot so badges render left→right in slot order
     const sorted = [...playerEntries].sort((a, b) => a.slot - b.slot)
-    const spacing = Math.round(badgeFontSize * 1.8) // approx px per badge
+    const spacing = Math.min(46, Math.round(badgeFontSize * 1.8))
     const totalW = spacing * sorted.length
     const startX = 544 - totalW / 2
     const legendY = hudY
@@ -2025,9 +1582,10 @@ export function buildDrawCommands(
         x: startX + i * spacing,
         y: legendY,
         text: `[${p.slot}]`,
+        maxWidth: spacing - 4,
         color: isAlive ? baseColor : scaleHexBrightness(baseColor, 0.35),
         font: badgeFont,
-        shadowBlur: isAlive ? 10 : 0,
+        shadowBlur: isAlive ? 5 : 0,
         kind: `hud-player-legend-${p.slot}`,
       })
 
@@ -2038,13 +1596,13 @@ export function buildDrawCommands(
         // so it reads as a line, not a full bar.
         const markerW = Math.round(spacing * 0.6)
         const markerX = startX + i * spacing + Math.round((spacing - markerW) / 2) - 6
-        const markerY = legendY + 4
+        const markerY = overhead ? 21 : legendY + 4
         commands.push({
           type: 'rect',
           x: markerX,
           y: markerY,
           width: markerW,
-          height: 2,
+          height: smallScreen ? 4 : 3,
           fill: baseColor,
           alpha: 0.9,
           kind: 'hud-player-legend-local-marker',
@@ -2061,7 +1619,7 @@ export function buildDrawCommands(
   }
 
   // 9d. Flash text — FIGHT! / WAVE CLEARED!
-  if (fightFlashTicks > 0) {
+  if (fightFlashTicks > 0 && state.status === 'playing') {
     const ratio = fightFlashTicks / FLASH_DURATION_TICKS
     const alpha = Math.max(0, Math.min(1, ratio))
     const flashFontSize = Math.min(72, Math.max(40, Math.round(48 / (scale ?? 1))))
@@ -2077,21 +1635,39 @@ export function buildDrawCommands(
       kind: 'wave-flash-fight',
     })
   }
-  if (clearedFlashTicks > 0) {
-    const ratio = clearedFlashTicks / FLASH_DURATION_TICKS
-    const alpha = Math.max(0, Math.min(1, ratio))
+  if (state.status === 'wipe_exit') {
+    const clear = waveClearFrame(state.wave, state.wipeTicksRemaining, reduceMotion)
+    const height = STANDARD_HEIGHT * CELL_H
+    for (const spark of clear.sparks) {
+      // Stepped tails echo the sprite art without a filter per particle.
+      for (let i = 3; i >= 0; i--) {
+        const size = 7 - i
+        commands.push({
+          type: 'rect',
+          x: Math.round((spark.x - i * spark.dx * 0.11) * canvasW) - 3,
+          y: Math.round((spark.y - i * spark.dy * 0.11) * height) - 3,
+          width: size,
+          height: size,
+          fill: i === 0 ? '#fffce0' : spark.color,
+          alpha: spark.alpha * (1 - i * 0.2),
+          kind: 'wave-spark',
+        })
+      }
+    }
     const flashFontSize = Math.min(64, Math.max(36, Math.round(44 / (scale ?? 1))))
-    commands.push({
-      type: 'text',
-      x: canvasW / 2,
-      centered: true,
-      y: (STANDARD_HEIGHT * CELL_H) / 2,
-      text: 'WAVE CLEARED!',
-      color: rgbaFromHex('#00ff88', alpha),
-      font: canvasFontBold(flashFontSize, FONT_DISPLAY),
-      shadowBlur: Math.round(20 * alpha + 8),
-      kind: 'wave-flash-cleared',
-    })
+    if (clear.alpha > 0)
+      commands.push({
+        type: 'text',
+        x: canvasW / 2,
+        centered: true,
+        y: height / 2,
+        text: 'WAVE CLEARED!',
+        maxWidth: canvasW * 0.88,
+        color: rgbaFromHex(clear.color, clear.alpha),
+        font: canvasFontBold(flashFontSize, FONT_DISPLAY),
+        shadowBlur: Math.round(16 * clear.alpha),
+        kind: 'wave-flash-cleared',
+      })
   }
 
   // Record status for next-call transition detection.
@@ -2106,7 +1682,12 @@ export function buildDrawCommands(
  * Paint draw commands onto a canvas 2D context.
  * This is the only side-effectful function in this module.
  */
-export function executeDrawCommands(ctx: CanvasRenderingContext2D, commands: DrawCommand[], tick?: number): void {
+export function executeDrawCommands(
+  ctx: CanvasRenderingContext2D,
+  commands: DrawCommand[],
+  tick?: number,
+  displayScale = 1,
+): void {
   // Screen shake: translate by a DETERMINISTIC offset driven off the server
   // tick (not Math.random, which re-rolls every rAF frame and caused visible
   // flicker). See shakeJitter for rationale.
@@ -2312,7 +1893,7 @@ export function executeDrawCommands(ctx: CanvasRenderingContext2D, commands: Dra
           // jsdom often lacks arc; skip silently.
         } finally {
           ctx.globalAlpha = prevAlpha
-          ctx.filter = prevBlur
+          if (cmd.blur) ctx.filter = prevBlur
           ctx.globalCompositeOperation = prevOp
         }
         break
@@ -2338,7 +1919,7 @@ export function executeDrawCommands(ctx: CanvasRenderingContext2D, commands: Dra
         } catch {
           // jsdom — skip silently.
         } finally {
-          ctx.filter = prevBlur
+          if (cmd.blur) ctx.filter = prevBlur
           ctx.globalCompositeOperation = prevOp
         }
         break
@@ -2371,24 +1952,7 @@ export function executeDrawCommands(ctx: CanvasRenderingContext2D, commands: Dra
 
   // CRT scanlines + bloom on top of everything. Pass the current tick so the
   // scanline alpha "breathes" over time.
-  applyCRTEffect(ctx, canvasW || 960, canvasH || 576, tick)
-}
-
-/**
- * Determine star dot size from color brightness. Brighter stars are in the near
- * depth layer (bigger); dimmer stars are in the far layer (smaller).
- * Produces 3 distinct sizes (1, 2, 3) matching STAR_LAYERS in client-core.
- */
-function starSizeFromColor(hex: string): number {
-  const h = hex.replace('#', '')
-  if (h.length !== 6) return 1
-  const r = Number.parseInt(h.slice(0, 2), 16)
-  const g = Number.parseInt(h.slice(2, 4), 16)
-  const b = Number.parseInt(h.slice(4, 6), 16)
-  const brightness = (r + g + b) / 3
-  if (brightness >= 140) return STAR_LAYER_SIZES[2] // near/bright
-  if (brightness >= 80) return STAR_LAYER_SIZES[1] // mid
-  return STAR_LAYER_SIZES[0] // far/dim
+  applyCRTEffect(ctx, canvasW || 960, canvasH || 576, reduceMotion ? undefined : tick, displayScale)
 }
 
 /**
@@ -2422,11 +1986,12 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
   const fontSize = Math.min(72, Math.max(32, Math.round(48 / effectiveScale)))
 
   // Pulse period ~30 ticks (1s at 30Hz). Alpha ramps 0.55→1.0.
-  const pulse = 0.5 + 0.5 * Math.sin((tick * Math.PI) / 15)
+  const [base, highlight] = waveColors(waveNumber)
+  const pulse = reduceMotion ? 0.5 : 0.5 + 0.5 * Math.cos((tick * Math.PI) / 15)
   const alpha = 0.55 + 0.45 * pulse
 
   // Border grows slightly with tick, ~±8px breathing.
-  const baseHalfW = 160
+  const baseHalfW = Math.min(390, fontSize * (4 + String(waveNumber).length * 0.5))
   const baseHalfH = fontSize
   const grow = 4 + 4 * pulse
   const halfW = baseHalfW + grow
@@ -2443,10 +2008,29 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
     y: cy - halfH,
     width: halfW * 2,
     height: halfH * 2,
-    fill: '#002244',
-    alpha: 0.15 + 0.15 * pulse,
+    fill: '#030616',
+    alpha: 0.74 + 0.12 * pulse,
     kind: 'wave-announce-border',
   })
+
+  // Two mirrored, colour-cycling rails frame the title. The highlight
+  // travels outwards while the centre stays dark behind the lettering.
+  for (let i = 0; i < 24; i++) {
+    const phase = Math.abs(i - 11.5) / 12
+    const lit = reduceMotion ? 0.6 : 0.5 + 0.5 * Math.cos(Math.PI * 2 * (phase - tick / 36))
+    for (const side of [-1, 1]) {
+      commands.push({
+        type: 'rect',
+        x: cx - halfW + (i * halfW) / 12,
+        y: cy + side * halfH - 2,
+        width: halfW / 12 - 3,
+        height: 4,
+        fill: lit > 0.75 ? highlight : base,
+        alpha: 0.32 + 0.68 * lit,
+        kind: 'wave-rail',
+      })
+    }
+  }
 
   // Primary announcement text. shadowBlur varies with pulse for glow effect.
   commands.push({
@@ -2455,7 +2039,8 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
     centered: true,
     y: cy,
     text: `WAVE ${waveNumber}`,
-    color: '#00ffff',
+    color: blendHex(highlight, '#ffffff', 0.3),
+    maxWidth: halfW * 1.9,
     font: canvasFontBold(fontSize, FONT_DISPLAY),
     shadowBlur: Math.round(12 + 20 * alpha),
     kind: 'wave-announce',
@@ -2574,28 +2159,6 @@ function chromaticSplit(slotColor: string): [string, string] {
  * Convert a hex color (#rrggbb) plus alpha (0..1) to an `rgba(r, g, b, a)`
  * CSS string for canvas fill/stroke. Used by radial-gradient stops.
  */
-/** Tiny deterministic hash — string → 32-bit unsigned. Used for per-segment seeds. */
-function hashString(s: string): number {
-  let h = 0x811c9dc5
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i)
-    h = Math.imul(h, 0x01000193)
-  }
-  return h >>> 0
-}
-
-/** Seeded PRNG (mulberry32) — deterministic given the same seed. */
-function mulberry32(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
 export function rgbaFromHex(hex: string, alpha: number): string {
   const h = hex.replace('#', '')
   if (h.length !== 6) return hex

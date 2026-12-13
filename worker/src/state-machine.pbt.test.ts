@@ -767,7 +767,7 @@ const ForfeitCommand = (roomIdx: number, playerIdx: number): Command => ({
       throw new Error('Forfeit ran after its precondition became false')
     }
     const { code, room, player } = target
-    await ctx.real.sendAs(player.id, { type: 'forfeit' })
+    await ctx.real.sendAs(player.id, { type: 'forfeit', confirmTeam: true })
     const realState = ctx.real.getState(code)
     if (realState?.status !== 'game_over') {
       throw new Error('Forfeit postcondition failed: expected game_over')

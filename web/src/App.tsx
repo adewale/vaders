@@ -4,6 +4,7 @@ import { LobbyScreen } from './components/LobbyScreen'
 import { TouchGame } from './components/TouchGame'
 import { PlayPrompt, useDevice } from './components/DeviceGate'
 import { GameScreen } from './components/GameScreen'
+import { ForfeitDialog } from './components/ForfeitDialog'
 import { GameOverScreen } from './components/GameOverScreen'
 import { LoadingSpinner } from './components/LoadingSpinner'
 import { PauseOverlay } from './components/PauseOverlay'
@@ -13,6 +14,7 @@ import { ErrorToast } from './components/ErrorToast'
 import { PlayerDepartureNotice } from './components/PlayerDepartureNotice'
 import { useGameConnection } from '../../client-core/src/connection/useGameConnection'
 import { detectAudioTriggers } from '../../client-core/src/audio/triggers'
+import { didFormationStep } from '../../client-core/src/animation/formation'
 import { createHeldKeysTracker } from '../../client-core/src/input/heldKeys'
 import { createShotGate, shotGateTimingFromConfig, canLocalPlayerShoot } from '../../client-core/src/input/shotGate'
 import { DEFAULT_CONFIG } from '../../shared/types'
@@ -395,6 +397,34 @@ function GameContainer({
   serverStateRef.current = serverState
   playerIdRef.current = playerId
 
+  const active =
+    connected && !!serverState && (serverState.status === 'playing' || serverState.status.startsWith('wipe_'))
+  const multiplayer = serverState?.mode === 'coop' || !!serverState?.teamStats
+  const results = serverState?.status === 'game_over'
+  const [forfeit, setForfeit] = useState<'idle' | 'confirm' | 'sent'>('idle')
+  const cancelForfeit = useCallback(() => setForfeit('idle'), [])
+
+  useLayoutEffect(() => {
+    if (!active || !multiplayer) cancelForfeit()
+  }, [active, multiplayer, cancelForfeit])
+
+  const requestForfeit = useCallback(() => {
+    if (!active || forfeit !== 'idle') return
+    if (multiplayer) setForfeit('confirm')
+    else send({ type: 'forfeit' })
+  }, [active, multiplayer, forfeit, send])
+
+  // A key held when a dialog or score screen opens must not keep steering
+  // in the background or carry over to the next game.
+  useLayoutEffect(() => {
+    const tracker = trackerRef.current
+    if ((results || forfeit !== 'idle') && (tracker.held.left || tracker.held.right)) {
+      tracker.onRelease({ type: 'key', key: 'left' })
+      tracker.onRelease({ type: 'key', key: 'right' })
+      updateInput({ left: false, right: false })
+    }
+  }, [forfeit, results, updateInput])
+
   const fire = useCallback(() => {
     shoot()
     // Mirror the TUI's `playShootSound()` (client/src/hooks/useGameAudio.ts)
@@ -435,6 +465,8 @@ function GameContainer({
     const adapter = new WebInputAdapter()
 
     const unsubscribe = adapter.onKey((key: VadersKey, type: 'down' | 'up') => {
+      // Scores have their own X (share), R, Enter, Q and Escape shortcuts.
+      if (serverStateRef.current?.status === 'game_over' && key !== 'mute' && key !== 'mute-music') return
       // Handle action keys on keydown only
       if (type === 'down') {
         // Any keypress is a user gesture — resume AudioContext if suspended.
@@ -464,7 +496,7 @@ function GameContainer({
           return
         }
         if (key === 'forfeit') {
-          send({ type: 'forfeit' })
+          requestForfeit()
           return
         }
         if (key === 'escape' || key === 'quit') {
@@ -493,7 +525,7 @@ function GameContainer({
       tracker.cleanup()
       if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
     }
-  }, [send, requestStart, updateInput, fire, onBackToLaunch, getAudio, kickSamples, toggleAudio])
+  }, [send, requestStart, requestForfeit, updateInput, fire, onBackToLaunch, getAudio, kickSamples, toggleAudio])
 
   // ── Tab visibility: release all keys when tab hidden ──────────────────
 
@@ -533,6 +565,7 @@ function GameContainer({
 
     const triggers = detectAudioTriggers(prevState, serverState, playerId)
     const audio = getAudio()
+    if (!document.hidden && didFormationStep(prevState, serverState)) audio.play('alien_step')
 
     // For alien_killed, compute a stereo pan from the x position of the
     // alien that disappeared between prev and current state. Mapping:
@@ -694,34 +727,50 @@ function GameContainer({
   if (state.status === 'game_over') {
     return (
       <ErrorBoundary name="GameOver">
-        <GameOverScreen state={state} playerId={playerId} onReplay={onReplay} onQuit={onBackToLaunch} />
+        <GameOverScreen
+          state={state}
+          playerId={playerId}
+          onReplay={onReplay}
+          onRematch={(want) => send({ type: 'rematch', want })}
+          onQuit={onBackToLaunch}
+        />
         {overlays}
       </ErrorBoundary>
     )
   }
 
   // countdown, wipe_exit, wipe_hold, wipe_reveal, playing
-  const renderState = getRenderState() ?? state
-  const board = <GameScreen state={renderState} playerId={playerId} prevState={prevState} />
+  const board = <GameScreen state={state} getRenderState={getRenderState} playerId={playerId} prevState={prevState} />
   return (
     <ErrorBoundary name="Game">
       {touch ? (
         <TouchGame
           audio={audioControls}
           countdown={state.status === 'countdown'}
-          multiplayer={Object.keys(state.players).length > 1}
+          multiplayer={multiplayer}
+          confirming={forfeit !== 'idle'}
           playing={state.status === 'playing' && !!playerId && !!state.players[playerId]?.alive}
           onMove={updateInput}
           onShoot={fire}
           tickMs={state.config.tickIntervalMs}
           cooldownMs={shotGateTimingFromConfig(state.config).cooldownMs}
-          onForfeit={() => send({ type: 'forfeit' })}
+          onForfeit={requestForfeit}
           onLeave={onBackToLaunch}
         >
           {board}
         </TouchGame>
       ) : (
         board
+      )}
+      {forfeit === 'confirm' && active && multiplayer && (
+        <ForfeitDialog
+          onCancel={cancelForfeit}
+          onLeave={onBackToLaunch}
+          onConfirm={() => {
+            setForfeit('sent')
+            send({ type: 'forfeit', confirmTeam: true })
+          }}
+        />
       )}
       {overlays}
     </ErrorBoundary>

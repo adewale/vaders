@@ -6,8 +6,9 @@ import { useState, useCallback } from 'react'
 import { Logo } from './Logo'
 import { normalizeKey } from '../input'
 import { COLORS } from '../sprites'
+import { ASCII_BORDER } from '../capabilities'
 import { GRADIENT_PRESETS, interpolateGradient } from '../gradient'
-import { supportsRichColor } from '../terminal'
+import { supportsBraille, supportsRichColor } from '../terminal'
 import { useTerminalSize } from '../hooks/useTerminalSize'
 import { AudioManager } from '../audio/AudioManager'
 import { MusicManager } from '../audio/MusicManager'
@@ -163,6 +164,7 @@ export function LaunchScreen({
         <box
           flexDirection="column"
           borderStyle="single"
+          customBorderChars={supportsBraille() ? undefined : ASCII_BORDER}
           borderColor={COLORS.ui.border}
           paddingLeft={1}
           paddingRight={1}
@@ -182,8 +184,8 @@ export function LaunchScreen({
             richColor={richColor}
           />
           {joinMode ? (
-            <box>
-              <text fg={COLORS.ui.selected}>▶</text>
+            <box flexDirection="row">
+              <text fg={COLORS.ui.selected}>&gt; </text>
               <text fg={COLORS.ui.hotkey}>[3]</text>
               <box width={1} />
               <text fg={COLORS.ui.selectedText}>JOIN ROOM </text>
@@ -210,8 +212,8 @@ export function LaunchScreen({
         </box>
 
         <box height={1}>{error && <text fg={COLORS.ui.error}>{error}</text>}</box>
-        <box paddingLeft={2}>
-          <text fg={COLORS.ui.unselected}>↑/↓ Navigate ENTER Select M SFX N Music Q Quit</text>
+        <box paddingLeft={2} flexDirection="row">
+          <text fg={COLORS.ui.label}>Up/Down Navigate ENTER Select M SFX N Music Q Quit</text>
           <box flexGrow={1} />
           <text fg={isMuted ? COLORS.ui.dim : COLORS.ui.unselected}>{isMuted ? '[SFX OFF]' : '[SFX ON]'} </text>
           <text fg={isMusicMuted ? COLORS.ui.dim : COLORS.ui.unselected}>
@@ -221,11 +223,11 @@ export function LaunchScreen({
         </box>
         <box flexGrow={1} />
         <box flexDirection="column">
-          <box>
+          <box flexDirection="row">
             <text fg={COLORS.ui.dim}>Server: {serverUrl}</text>
             {logPath && <text fg={COLORS.ui.dim}> Log: {logPath}</text>}
           </box>
-          <box>
+          <box flexDirection="row">
             <text fg={COLORS.ui.dim}>v{version}</text>
             <box flexGrow={1} />
             <text fg={COLORS.ui.dim}>1-4 Players OpenTUI + Bun</text>
@@ -251,8 +253,8 @@ function MenuItemRow({
 }) {
   const labelColors = selected && richColor ? interpolateGradient(GRADIENT_PRESETS.vaders, label.length) : null
   return (
-    <box>
-      <text fg={selected ? COLORS.ui.selected : COLORS.ui.unselected}>{selected ? '▶' : '  '}</text>
+    <box flexDirection="row">
+      <text fg={COLORS.ui.selected}>{selected ? '> ' : '  '}</text>
       <text fg={COLORS.ui.hotkey}>[{hotkey}]</text>
       <box width={1} />
       <text fg={selected ? COLORS.ui.selectedText : COLORS.ui.label} width={16}>
