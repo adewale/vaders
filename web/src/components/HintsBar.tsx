@@ -28,7 +28,7 @@ export function HintsBar({ hints, screen }: HintsBarProps): React.ReactElement |
       data-testid="hints-bar"
       data-role={screen}
       style={{
-        position: results ? 'static' : 'absolute',
+        position: results || screen === 'game' ? 'static' : 'absolute',
         left: 0,
         right: 0,
         bottom: 0,

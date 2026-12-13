@@ -61,7 +61,7 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const { touch, blocked } = useDevice()
   const stage = useRef<HTMLDivElement>(null)
-  const { scale } = useCanvasScale(CANVAS_WIDTH, CANVAS_HEIGHT, touch ? stage : undefined)
+  const { scale } = useCanvasScale(CANVAS_WIDTH, CANVAS_HEIGHT, stage)
 
   // Only a new server snapshot starts an interpolation interval.
   const lastStateTimeRef = useRef(0)
@@ -119,6 +119,7 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
   const displayHeight = CANVAS_HEIGHT * scale
 
   const award = waveAward(state)
+  const seats = <ReservedSeats state={state} playerId={playerId} />
   const board = (
     <div className="game-board" style={{ position: 'relative', width: displayWidth, height: displayHeight }}>
       <canvas
@@ -141,15 +142,22 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
       <output className="wave-award" aria-atomic="true">
         {award && <span data-testid="wave-award">{award}</span>}
       </output>
-      <ReservedSeats state={state} playerId={playerId} />
-      <HintsBar screen="game" hints={GAME_HINTS} />
+      {touch && seats}
     </div>
   )
-  return touch ? (
-    <div className="touch-stage" ref={stage}>
+  const playfield = (
+    <div className="game-stage" ref={stage}>
       {board}
     </div>
-  ) : (
-    board
+  )
+  if (touch) return playfield
+
+  // The bottom of the canvas belongs to player numbers and respawn labels.
+  return (
+    <div className="desktop-game">
+      {playfield}
+      {seats}
+      <HintsBar screen="game" hints={GAME_HINTS} />
+    </div>
   )
 }

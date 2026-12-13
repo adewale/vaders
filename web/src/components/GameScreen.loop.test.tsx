@@ -66,6 +66,11 @@ function resize(width: number, height: number) {
 }
 
 it('keeps the pending frame across syncs, player changes and resizes, with fresh draw inputs', async () => {
+  // jsdom has no layout. Give the stage the space above a 36px shortcut row.
+  vi.stubGlobal('innerHeight', CANVAS_HEIGHT + 36)
+  vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockImplementation(
+    () => new DOMRect(0, 0, window.innerWidth, window.innerHeight - 36),
+  )
   const first = coopState(2, { tick: 10 })
   first.config.tickIntervalMs = 40
   const initial = vi.fn(() => first)
@@ -78,7 +83,7 @@ it('keeps the pending frame across syncs, player changes and resizes, with fresh
   now = 15
   const predict = vi.fn(() => null)
   rerender(<GameScreen state={first} playerId="player-1" getRenderState={predict} />)
-  resize(CANVAS_WIDTH * 0.75, CANVAS_HEIGHT)
+  resize(CANVAS_WIDTH, CANVAS_HEIGHT * 0.75 + 36)
   runFrame(20)
   expect(buildDrawCommands).toHaveBeenLastCalledWith(first, 'player-1', null, 0.75, 0.5)
   runFrame(35)
