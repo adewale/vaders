@@ -4,7 +4,14 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import fc from 'fast-check'
-import { buildDrawCommands, resetEffects, CELL_W, CELL_H, type DrawCommand } from './renderer/canvasRenderer'
+import {
+  buildDrawCommands,
+  resetEffects,
+  setReduceMotion,
+  CELL_W,
+  CELL_H,
+  type DrawCommand,
+} from './renderer/canvasRenderer'
 
 // Reset module-level effect systems before each test to avoid cross-test pollution
 beforeEach(() => {
@@ -20,7 +27,7 @@ import type {
   PlayerSlot,
   ClassicAlienType,
 } from '../../shared/types'
-import { LAYOUT } from '../../shared/types'
+import { createBarrierSegments, LAYOUT } from '../../shared/types'
 import { GRADIENT_COLORS, COLORS } from '../../client-core/src/sprites/colors'
 import { PIXEL_ART, getAnimationFrame } from '../../client-core/src/sprites/bitmaps'
 import { getUFOColor } from '../../client-core/src/effects/colorCycling'
@@ -100,6 +107,7 @@ function stateWith(
 
 /** Type guard for sprite commands that may have gradient colors */
 type SpriteCommand = DrawCommand & { type: 'sprite' }
+type RectCommand = Extract<DrawCommand, { type: 'rect' }>
 type GradientSpriteCommand = SpriteCommand & { gradientColors: { bright: string; dark: string } }
 
 function isSpriteCommand(cmd: DrawCommand): cmd is SpriteCommand {
@@ -178,21 +186,16 @@ describe('Renderer: gradient sprite coloring', () => {
 // ACCEPTANCE: alien animation frame alternation — parity with TUI
 
 describe('Renderer: alien animation frame alternation', () => {
-  it('even tick groups use frame A, odd tick groups use frame B', () => {
+  it('holds a pose between steps and changes on each horizontal step or drop', () => {
     const alien = makeAlien({ type: 'squid' })
-
-    // Tick 0 -> floor(0/15)=0, 0%2=0 -> frame A
-    const stateA = stateWith([alien], {}, { tick: 0 })
-    const commandsA = buildDrawCommands(stateA, null)
-    const spriteA = commandsA.filter(isSpriteCommand)[0]
-
-    // Tick 15 -> floor(15/15)=1, 1%2=1 -> frame B
-    const stateB = stateWith([alien], {}, { tick: 15 })
-    const commandsB = buildDrawCommands(stateB, null)
-    const spriteB = commandsB.filter(isSpriteCommand)[0]
-
-    // The pixel data for frames A and B must differ
-    expect(spriteA.pixels).not.toEqual(spriteB.pixels)
+    const pose = (tick: number, x: number, y: number) =>
+      buildDrawCommands(stateWith([{ ...alien, x, y }], {}, { tick }), null).filter(isSpriteCommand)[0].pixels
+    const first = pose(0, 11, 3)
+    expect(pose(15, 11, 3)).toBe(first)
+    const second = pose(18, 13, 3)
+    expect(second).not.toEqual(first)
+    expect(pose(36, 13, 4)).toBe(first)
+    expect(pose(54, 11, 4)).toBe(second)
   })
 
   it('frame A and frame B pixel data are actually different for all alien types', () => {
@@ -236,6 +239,37 @@ describe('Renderer: alien animation frame alternation', () => {
 // ACCEPTANCE: UFO color cycling — parity with TUI
 
 describe('Renderer: UFO color cycling', () => {
+  it.each([0.38, 1])('leaves the real row-one window clear of the HUD at scale %s', (scale) => {
+    const ufo = makeUFO({ y: 1 })
+    const state = stateWith([ufo], { p1: makePlayer({ id: 'p1' }), p2: makePlayer({ id: 'p2', slot: 2 }) })
+    const commands = buildDrawCommands(state, 'p1', null, scale)
+    const pane = commands.find((cmd): cmd is RectCommand => cmd.type === 'rect' && cmd.kind === 'ufo-window')!
+    expect(pane.y).toBe(25)
+    for (const cmd of commands) {
+      if (cmd.type === 'rect' && cmd.kind?.startsWith('hud-')) expect(cmd.y + cmd.height).toBeLessThanOrEqual(pane.y)
+    }
+  })
+
+  it('sweeps just the four inset window pixels in the direction of travel', ({ onTestFinished }) => {
+    onTestFinished(() => setReduceMotion(false))
+    const windowX = (tick: number, direction: 1 | -1) => {
+      const ufo = makeUFO({ x: 20, y: 3, direction })
+      const commands = buildDrawCommands(stateWith([ufo], {}, { tick }), null)
+      const pane = commands.find((cmd): cmd is RectCommand => cmd.type === 'rect' && cmd.kind === 'ufo-window')!
+      const saucer = commands.filter(isSpriteCommand)[0]
+      const col = Math.floor(((pane.x - saucer.x) * 14) / saucer.width)
+      const row = Math.floor(((pane.y - saucer.y) * 8) / saucer.height)
+      expect(saucer.pixels[row][col]).toBe(0)
+      expect(saucer.pixels[row - 1][col]).toBe(1)
+      expect(saucer.pixels[row + 1][col]).toBe(1)
+      return col
+    }
+    expect([0, 5, 10, 15].map((tick) => windowX(tick, 1))).toEqual([4, 5, 8, 9])
+    expect([20, 25, 30, 35].map((tick) => windowX(tick, -1))).toEqual([9, 7, 5, 4])
+    setReduceMotion(true)
+    expect(windowX(0, 1)).toBe(windowX(25, 1))
+  })
+
   it('UFO sprite command uses getUFOColor(tick) not hardcoded magenta', () => {
     const ufo = makeUFO()
 
@@ -279,6 +313,28 @@ describe('Renderer: UFO color cycling', () => {
 // ACCEPTANCE: starfield background — parity with TUI
 
 describe('Renderer: starfield background', () => {
+  it('drifts the three layers independently, wrapping inside the board and freezing for reduced motion', ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => setReduceMotion(false))
+    const positions = (tick: number) =>
+      buildDrawCommands(stateWith([], {}, { tick }), null)
+        .filter((cmd): cmd is RectCommand => cmd.type === 'rect' && cmd.kind === 'star')
+        .map(({ x, width }) => ({ x, width }))
+    const first = positions(0)
+    const next = positions(30)
+    const board = 120 * CELL_W
+    const speeds = new Set<number>()
+    first.forEach(({ x, width }, i) => {
+      const distance = (x - next[i].x + board) % board
+      expect(distance).toBe(2 ** width)
+      speeds.add(distance)
+    })
+    expect(speeds.size).toBe(3)
+    setReduceMotion(true)
+    expect(positions(300)).toEqual(first)
+  })
+
   it('buildDrawCommands includes starfield dot commands when starfield is active', () => {
     const state = stateWith([], {}, { tick: 10 })
     // Pass a starfield config or expect buildDrawCommands to include stars by default
@@ -362,6 +418,8 @@ describe('Effects: dissolve particles on entity death', () => {
   it('death-effect debris carries the dying entity color', () => {
     const alien = makeAlien({ type: 'squid', alive: true })
     const prevState = stateWith([alien], {}, { tick: 100 })
+    const live = buildDrawCommands(prevState, null).find(hasGradientColors)
+    if (!live) throw new Error('Expected the live squid')
 
     const deadAlien = makeAlien({ type: 'squid', alive: false })
     const currentState = stateWith([deadAlien], {}, { tick: 101 })
@@ -370,10 +428,10 @@ describe('Effects: dissolve particles on entity death', () => {
     const debris = commands.filter((cmd) => 'kind' in cmd && (cmd as { kind?: string }).kind === 'explosion-debris')
 
     expect(debris.length).toBeGreaterThan(0)
-    const expectedColor = COLORS.alien.squid
     for (const cmd of debris) {
-      const fill = (cmd as any).fill
-      expect(fill).toBe(expectedColor)
+      if (cmd.type !== 'rect') throw new Error('Expected a sprite fragment')
+      const top = cmd.y < live.y + live.height / 2
+      expect(cmd.fill).toBe(top ? live.gradientColors.bright : live.gradientColors.dark)
     }
   })
 
@@ -1325,19 +1383,6 @@ describe('Barrier visual polish', () => {
     }
   }
 
-  /** Get rect commands whose x/y fall inside the given segment's pixel bounds. */
-  function getSegmentRects(commands: DrawCommand[], barrierX: number): RectCmd[] {
-    const segX = (barrierX + 0 * 3) * CELL_W
-    const segY = (LAYOUT.BARRIER_Y + 0 * 2) * CELL_H
-    const segW = 3 * CELL_W
-    const segH = 2 * CELL_H
-    return commands.filter((c): c is RectCmd => {
-      if (!isRect(c)) return false
-      // Contained (or touching) the segment bounds
-      return c.x >= segX - 8 && c.x <= segX + segW + 8 && c.y >= segY - 8 && c.y <= segY + segH + 8
-    })
-  }
-
   function getPrimaryRect(commands: DrawCommand[], barrierX: number): RectCmd | undefined {
     const segX = (barrierX + 0 * 3) * CELL_W
     const segY = (LAYOUT.BARRIER_Y + 0 * 2) * CELL_H
@@ -1355,10 +1400,7 @@ describe('Barrier visual polish', () => {
     const primary = getPrimaryRect(commands, 20)
     expect(primary).toBeDefined()
     expect(primary!.fill).toBe(COLORS.barrier[4])
-    // No damage decorations — no cracks/chips/heavy-damage/smoke.
-    const damageKinds = new Set(['barrier-crack', 'barrier-chip', 'barrier-heavy-damage', 'barrier-smoke'])
-    const damageRects = commands.filter((c): c is RectCmd => isRect(c) && damageKinds.has((c as any).kind))
-    expect(damageRects.length).toBe(0)
+    expect(commands.some((c) => isRect(c) && c.kind === 'barrier-crack')).toBe(false)
   })
 
   it('barrier at health 4 produces noise texture (replaced rivet rects)', () => {
@@ -1432,8 +1474,7 @@ describe('Barrier visual polish', () => {
           const segW = 3 * CELL_W
           const segH = 2 * CELL_H
           const decorations = commands.filter(
-            (c): c is RectCmd =>
-              isRect(c) && ((c as any).kind === 'barrier-texture' || (c as any).kind === 'barrier-highlight'),
+            (c): c is RectCmd => isRect(c) && (c.kind === 'barrier-crack' || c.kind === 'barrier-highlight'),
           )
           for (const d of decorations) {
             if (d.x < segX) return false
@@ -1448,51 +1489,42 @@ describe('Barrier visual polish', () => {
     )
   })
 
-  it('barrier at health 3 has crack overlay commands', () => {
-    const b = makeBarrier(3, 20)
-    const state = stateWith([b], {})
-    const commands = buildDrawCommands(state, null)
-    const segRects = getSegmentRects(commands, 20)
-    // Primary + 2 crack rects (horizontal + vertical) at minimum.
-    expect(segRects.length).toBeGreaterThanOrEqual(3)
-    // Dark overlays must exist (black fill).
-    const darkOverlays = segRects.filter((r) => r.fill === '#000000')
-    expect(darkOverlays.length).toBeGreaterThanOrEqual(2)
-    // Primary is present with contract-correct geometry.
-    expect(getPrimaryRect(commands, 20)).toBeDefined()
+  it('extends the same pixel fractures at each health stage on a 360px board', () => {
+    const scale = 360 / (120 * CELL_W)
+    // Sample the 9×12 displayed pixel centres of four adjacent segments.
+    for (const x of [20, 23, 26, 29]) {
+      let previous = new Set<number>()
+      for (const health of [3, 2, 1] as const) {
+        const state = stateWith([makeBarrier(health, x)], {})
+        const cmds = buildDrawCommands(state, null, null, scale)
+        const cracks = cmds.filter((c): c is RectCmd => isRect(c) && c.kind === 'barrier-crack')
+        const fractured = new Set<number>()
+        for (let pixel = 0; pixel < 9 * 12; pixel++) {
+          const px = x * CELL_W + ((pixel % 9) + 0.5) / scale
+          const py = LAYOUT.BARRIER_Y * CELL_H + (Math.floor(pixel / 9) + 0.5) / scale
+          if (cracks.some((r) => px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height)) {
+            fractured.add(pixel)
+          }
+        }
+        expect(fractured.size).toBeGreaterThan(previous.size)
+        for (const pixel of previous) expect(fractured.has(pixel)).toBe(true)
+        // Even at one hit point most of the panel reads as solid cover.
+        expect(fractured.size).toBeLessThan(9 * 12 * 0.6)
+        previous = fractured
+      }
+    }
   })
 
-  it('barrier at health 2 has more damage decorations + smoke particle', () => {
-    const b = makeBarrier(2, 20)
-    const state = stateWith([b], {}, { tick: 5 })
-    const commands = buildDrawCommands(state, null)
-    const segRects = getSegmentRects(commands, 20)
-    // Primary + crack cross (2) + chipped corner (1) + smoke (1 above) = 5+
-    expect(segRects.length).toBeGreaterThanOrEqual(4)
-    // Chipped corner + cracks → several black rects.
-    const blacks = segRects.filter((r) => r.fill === '#000000')
-    expect(blacks.length).toBeGreaterThanOrEqual(3)
-    // Smoke rect is gray and above the segment top.
-    const segY = (LAYOUT.BARRIER_Y + 0 * 2) * CELL_H
-    const smoke = segRects.find((r) => r.fill === '#888888' && r.y < segY)
-    expect(smoke).toBeDefined()
-  })
-
-  it('barrier at health 1 has heavy damage (dark alpha overlay)', () => {
-    const b = makeBarrier(1, 20)
-    const state = stateWith([b], {})
-    const commands = buildDrawCommands(state, null)
-    const segRects = getSegmentRects(commands, 20)
-    // Heavy-damage state has an alpha-blended black overlay.
-    const heavyOverlay = segRects.find(
-      (r) =>
-        r.fill === '#000000' &&
-        (r as unknown as { alpha?: number }).alpha !== undefined &&
-        (r as unknown as { alpha?: number }).alpha! >= 0.4,
-    )
-    expect(heavyOverlay).toBeDefined()
-    // Primary rect still present with contract geometry.
-    expect(getPrimaryRect(commands, 20)).toBeDefined()
+  it('leaves the arch opening and destroyed cells empty beside a one-hit segment', () => {
+    const barrier = { ...makeBarrier(4), segments: createBarrierSegments() }
+    barrier.segments[1].health = 0
+    barrier.segments[2].health = 1
+    const cmds = buildDrawCommands(stateWith([barrier], {}), null)
+    const cover = cmds.filter((c): c is RectCmd => isRect(c) && c.kind === 'barrier-segment')
+    expect(cover).toHaveLength(8)
+    expect(getPrimaryRect(cmds, 23)).toBeUndefined()
+    expect(getPrimaryRect(cmds, 26)?.fill).toBe(COLORS.barrier[1])
+    expect(cover.some((r) => r.x === 26 * CELL_W && r.y === (LAYOUT.BARRIER_Y + 2) * CELL_H)).toBe(false)
   })
 
   it('primary segment rect at all health levels matches exact contract position and size', () => {
@@ -1510,22 +1542,13 @@ describe('Barrier visual polish', () => {
     }
   })
 
-  it('health 0 segment produces no commands (destroyed)', () => {
-    const b: import('../../shared/types').BarrierEntity = {
-      kind: 'barrier',
-      id: 'destroyed',
-      x: 20,
-      segments: [{ offsetX: 0, offsetY: 0, health: 0 }],
-    }
-    const state = stateWith([b], {})
-    const commands = buildDrawCommands(state, null)
-    const segRects = getSegmentRects(commands, 20)
-    // No segment rect (primary) should exist for a destroyed segment.
-    const primary = getPrimaryRect(commands, 20)
-    expect(primary).toBeUndefined()
-    // And no decorations either.
-    const blacks = segRects.filter((r) => r.fill === '#000000')
-    expect(blacks.length).toBe(0)
+  it('leaves no surface or fading shimmer behind a destroyed segment', () => {
+    const frame = (tick: number, health: 0 | 1 | 2) => stateWith([{ ...makeBarrier(health), id: 'same' }], {}, { tick })
+    const hit = frame(11, 1)
+    buildDrawCommands(hit, null, frame(10, 2))
+    const commands = buildDrawCommands(frame(12, 0), null, hit)
+    expect(getPrimaryRect(commands, 20)).toBeUndefined()
+    expect(commands.some((c) => 'kind' in c && c.kind?.startsWith('barrier-'))).toBe(false)
   })
 
   it('PBT: for any barrier x/offsets/health 1..4, primary rect is contract-correct', () => {
@@ -1584,20 +1607,20 @@ describe('Bullet visual polish', () => {
     )
   }
 
-  it('player bullet produces a glow halo command', () => {
-    const bullet = makeBullet({ id: 'b1', x: 50, y: 20, ownerId: 'p1', dy: -1 })
+  it('centres one soft slot glow on the shot with a fully transparent edge', () => {
+    const bullet = makeBullet({ x: 50, y: 20 })
     const state = stateWith([bullet], {}, { tick: 50 })
-    const cmds = buildDrawCommands(state, null, state, 1, 1)
-    const glows = cmds.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-glow')
-    expect(glows.length).toBeGreaterThan(0)
+    const glows = buildDrawCommands(state, null, state, 1, 1).filter((c) => 'kind' in c && c.kind === 'bullet-glow')
+    expect(glows).toHaveLength(1)
     const glow = glows[0]
-    // Larger than the core cell
-    expect(glow.width).toBeGreaterThan(CELL_W)
-    expect(glow.height).toBeGreaterThan(CELL_H)
-    // Has alpha < 1 (transparent)
-    expect((glow as any).alpha).toBeDefined()
-    expect((glow as any).alpha).toBeLessThan(1)
-    expect((glow as any).alpha).toBeGreaterThan(0)
+    if (glow.type !== 'radial') throw new Error('Expected a feathered glow')
+    expect(glow.cx).toBe(50.5 * CELL_W)
+    expect(glow.cy).toBe(20.5 * CELL_H)
+    expect(glow.radius).toBeGreaterThan(CELL_H / 2)
+    expect(glow.radius).toBeLessThanOrEqual(1.5 * CELL_W)
+    expect(glow.stops[0].alpha).toBeGreaterThan(0)
+    expect(glow.stops[0].alpha).toBeLessThan(1)
+    expect(glow.stops.at(-1)).toMatchObject({ offset: 1, alpha: 0 })
   })
 
   it('player bullet produces trail commands', () => {
@@ -2188,12 +2211,11 @@ describe('Barrier polish upgrades', () => {
 
   it('PBT: all barrier decorations stay within segment bounds for any health and position', () => {
     const decorKinds = new Set([
-      'barrier-texture',
+      'barrier-crack',
       'barrier-highlight',
       'barrier-bevel-highlight',
       'barrier-bevel-shadow',
       'barrier-heat-glow',
-      'barrier-rivet-spec',
       'barrier-rim-top',
       'barrier-rim-left',
     ])
@@ -2506,20 +2528,17 @@ describe('Player bullet visual polish (extended)', () => {
     expect(ticksWithFizzle).toBeGreaterThanOrEqual(3)
   })
 
-  it('player bullet glow halo is 3× sprite size, plus inner bright core', () => {
-    const bullet = makeBullet({ id: 'b-g3', x: 50, y: 20, ownerId: 'p1', dy: -1 })
-    const state = stateWith([bullet], {}, { tick: 50 })
-    const cmds = buildDrawCommands(state, null, state, 1, 1)
-    const glows = cmds.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-glow')
-    expect(glows.length).toBeGreaterThan(0)
-    const glow = glows[0]
-    expect(glow.width).toBeGreaterThanOrEqual(3 * CELL_W)
-    expect(glow.height).toBeGreaterThanOrEqual(3 * CELL_H)
-    // Inner bright core
-    const cores = cmds.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-core')
-    expect(cores.length).toBeGreaterThan(0)
-    const core = cores[0]
-    expect((core as any).alpha).toBeGreaterThanOrEqual(0.5)
+  it('keeps the bright tip narrow and the launch flash clear of the nose on phones', () => {
+    const bullet = makeBullet({ x: 50, y: 20 })
+    const cmds = buildDrawCommands(stateWith([bullet]), null, stateWith([]), 360 / 960, 1)
+    const tip = cmds.find((c): c is RectCmd => isRect(c) && c.kind === 'bullet-core')
+    const flash = cmds.find((c): c is RectCmd => isRect(c) && c.kind === 'muzzle-flash')
+    expect(tip!.width).toBeLessThan(CELL_W)
+    expect(tip!.x + tip!.width / 2).toBe(50.5 * CELL_W)
+    expect(tip!.y + tip!.height).toBe(20 * CELL_H)
+    expect(flash!.height).toBeLessThanOrEqual(CELL_H / 4)
+    expect(flash!.y).toBeGreaterThan(20.5 * CELL_H)
+    expect(cmds.some((c) => isRect(c) && c.kind === 'bullet-fizzle')).toBe(false)
   })
 
   it('primary player bullet rect still at contract position', () => {
@@ -2557,61 +2576,80 @@ describe('Alien bullet visual polish (extended)', () => {
   type RectCmd = DrawCommand & { type: 'rect' }
   const isRect = (cmd: DrawCommand): cmd is RectCmd => cmd.type === 'rect'
 
-  it('alien bullet has ember trail (multi-color yellow/orange/red)', () => {
-    const bullet = makeBullet({ id: 'b-em', x: 50, y: 15, ownerId: null, dy: 1 })
+  it('keeps a single warm, fading trail above the enemy shot', () => {
+    const bullet = makeBullet({ x: 50, y: 15, ownerId: null, dy: 1 })
     const state = stateWith([bullet], {}, { tick: 50 })
-    const cmds = buildDrawCommands(state, null, state, 1, 1)
-    const embers = cmds.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-ember')
-    expect(embers.length).toBeGreaterThanOrEqual(4)
-    // Collect fill colors — should include yellow-ish, orange-ish, red-ish
-    const fills = embers.map((e) => e.fill.toLowerCase())
-    const distinct = new Set(fills)
-    expect(distinct.size).toBeGreaterThanOrEqual(3)
-    // Alien bullet goes down; embers should be above (lower y) than bullet
-    const bulletPxY = 15 * CELL_H
-    for (const e of embers) {
-      expect(e.y).toBeLessThan(bulletPxY + CELL_H)
+    const trail = buildDrawCommands(state, null, state, 1, 1).filter(
+      (c): c is RectCmd => isRect(c) && c.kind === 'bullet-trail',
+    )
+    expect(new Set(trail.map((c) => c.fill)).size).toBeGreaterThanOrEqual(3)
+    let edge = 15 * CELL_H
+    let alpha = 1
+    for (const part of trail) {
+      expect(part.y + part.height).toBe(edge)
+      expect(part.alpha).toBeLessThan(alpha)
+      edge = part.y
+      alpha = part.alpha!
     }
   })
 
-  it('alien bullet has red pulsing aura', () => {
-    const bullet = makeBullet({ id: 'b-au', x: 50, y: 15, ownerId: null, dy: 1 })
-    const s1 = stateWith([bullet], {}, { tick: 0 })
-    const s2 = stateWith([bullet], {}, { tick: 7 })
-    const c1 = buildDrawCommands(s1, null, s1, 1, 1)
-    const c2 = buildDrawCommands(s2, null, s2, 1, 1)
-    const a1 = c1.find((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-aura')
-    const a2 = c2.find((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-aura')
-    expect(a1).toBeDefined()
-    expect(a2).toBeDefined()
-    // Red-ish (more red than green/blue)
-    const hex = a1!.fill.replace('#', '')
-    const r = Number.parseInt(hex.slice(0, 2), 16)
-    const g = Number.parseInt(hex.slice(2, 4), 16)
-    const b = Number.parseInt(hex.slice(4, 6), 16)
-    expect(r).toBeGreaterThan(g)
-    expect(r).toBeGreaterThan(b)
-    // Pulsing — alpha differs across ticks
-    expect((a1 as any).alpha).not.toBe((a2 as any).alpha)
+  it('pulses only the red halo, leaving the outline, fins and warm core steady', () => {
+    const bullet = makeBullet({ ownerId: null, dy: 1 })
+    const render = (tick: number) => buildDrawCommands(stateWith([bullet], {}, { tick }), null)
+    const first = render(0)
+    const later = render(7)
+    const glow = (cmds: DrawCommand[]) => {
+      const c = cmds.find((cmd) => 'kind' in cmd && cmd.kind === 'bullet-glow')
+      if (c?.type !== 'radial') throw new Error('Missing enemy glow')
+      return c.stops[0]
+    }
+    expect(glow(first).color).toMatch(/^#ff[0-7][0-9a-f][0-7][0-9a-f]$/i)
+    expect(glow(first).alpha).not.toBe(glow(later).alpha)
+    const head = (cmds: DrawCommand[]) => cmds.filter((c) => isRect(c) && c.kind?.startsWith('bullet-enemy-'))
+    expect(head(first)).toEqual(head(later))
   })
 
-  it('alien bullet occasionally emits spark flash', () => {
-    const bullet = makeBullet({ id: 'b-sp', x: 50, y: 15, ownerId: null, dy: 1 })
-    let ticksWithSpark = 0
-    for (let tick = 0; tick < 40; tick++) {
-      const state = stateWith([bullet], {}, { tick })
-      const cmds = buildDrawCommands(state, null, state, 1, 1)
-      const sparks = cmds.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-spark')
-      if (sparks.length > 0) {
-        ticksWithSpark += 1
-        // Sparks should be white/bright
-        for (const s of sparks) {
-          expect(s.fill.toLowerCase()).toMatch(/#f{2}f{2}f{2}|#fff/)
-        }
-      }
+  it.each([1, 360 / 960])('steps down from wide shoulders to an outlined point at scale %f', (scale) => {
+    const shot = makeBullet({ x: 40, y: 15, ownerId: null, dy: 1 })
+    const rects = buildDrawCommands(stateWith([shot]), null, null, scale).filter(isRect)
+    const dart = rects.filter((c) => c.kind === 'bullet-enemy-fin' || c.fill === COLORS.bullet.alien)
+    const outline = rects.filter((c) => c.kind === 'bullet-enemy-outline')
+    const widthAt = (dy: number) => {
+      const y = shot.y * CELL_H + dy
+      return Math.max(...dart.filter((c) => c.y <= y && c.y + c.height > y).map((c) => c.width))
     }
-    // Every 10 ticks — so in 40 ticks should see at least 3
-    expect(ticksWithSpark).toBeGreaterThanOrEqual(3)
+    expect(widthAt(3)).toBeGreaterThan(widthAt(8))
+    expect(widthAt(8)).toBeGreaterThan(widthAt(14))
+    expect(widthAt(14)).toBeGreaterThan(widthAt(CELL_H + 1))
+    expect(widthAt(CELL_H + 1) * scale).toBeGreaterThanOrEqual(1)
+    for (const part of dart) {
+      expect(part.x + part.width / 2).toBe((shot.x + 0.5) * CELL_W)
+      const edge = outline.find(
+        (o) =>
+          o.x < part.x && o.x + o.width > part.x + part.width && o.y < part.y && o.y + o.height > part.y + part.height,
+      )
+      expect(edge).toBeDefined()
+      expect(rects.indexOf(edge!)).toBeLessThan(rects.indexOf(part))
+    }
+  })
+
+  it('keeps both trails and enemy contrast steady in reduced motion', ({ onTestFinished }) => {
+    onTestFinished(() => setReduceMotion(false))
+    setReduceMotion(true)
+    const shots = [makeBullet(), makeBullet({ id: 'enemy', ownerId: null, x: 60, dy: 1 })]
+    const render = (tick: number) =>
+      buildDrawCommands(stateWith(shots, {}, { tick }), null, stateWith([])).filter(
+        (c) => 'kind' in c && (c.kind?.startsWith('bullet-') || c.kind === 'muzzle-flash'),
+      )
+    const start = render(0)
+    const kinds = start.map((c) => 'kind' in c && c.kind)
+    expect(kinds).toContain('bullet-enemy-core')
+    expect(kinds).toContain('bullet-enemy-outline')
+    expect(kinds.filter((k) => k === 'bullet-glow')).toHaveLength(2)
+    expect(kinds.filter((k) => k === 'bullet-trail').length).toBeGreaterThanOrEqual(4)
+    expect(kinds).not.toContain('bullet-fizzle')
+    expect(kinds).not.toContain('muzzle-flash')
+    expect(render(7)).toEqual(start)
   })
 
   it('primary alien bullet rect still at contract position', () => {
@@ -2908,59 +2946,71 @@ describe('Player elevation pass 2', () => {
     expect(sig0).not.toBe(sig1)
   })
 
-  it('reflection highlight moves across sprite over time', () => {
-    const player = makePlayer({ x: 60 })
-    const s0 = stateWith([], { [player.id]: player }, { tick: 0 })
-    const s60 = stateWith([], { [player.id]: player }, { tick: 60 })
-    const c0 = buildDrawCommands(s0, null)
-    const c60 = buildDrawCommands(s60, null)
-    const r0 = c0.find((c): c is RectCmd => isRect(c) && (c as any).kind === 'player-reflection')
-    const r60 = c60.find((c): c is RectCmd => isRect(c) && (c as any).kind === 'player-reflection')
-    expect(r0).toBeDefined()
-    expect(r60).toBeDefined()
-    expect(r0!.x).not.toBe(r60!.x)
-    // Stays within sprite bounds
-    const spriteLeft = (60 - 3) * CELL_W
-    const spriteRight = (60 + 4) * CELL_W
-    const spriteTop = LAYOUT.PLAYER_Y * CELL_H
-    const spriteBottom = spriteTop + 2 * CELL_H
-    for (const r of [r0!, r60!]) {
-      expect(r.x).toBeGreaterThanOrEqual(spriteLeft)
-      expect(r.x + r.width).toBeLessThanOrEqual(spriteRight)
-      expect(r.y).toBeGreaterThanOrEqual(spriteTop)
-      expect(r.y + r.height).toBeLessThanOrEqual(spriteBottom)
-    }
-  })
-
-  it('warning pulse appears only at 1 life', () => {
-    // 3 lives → no pulse
-    const player3 = makePlayer({ x: 60, lives: 3 })
-    const state3 = stateWith([], { [player3.id]: player3 }, { tick: 0 })
-    const cmds3 = buildDrawCommands(state3, null)
-    const pulse3 = cmds3.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'player-warning-pulse')
-    expect(pulse3.length).toBe(0)
-
-    // 1 life → pulse exists at some tick in [0..20)
-    const player1 = makePlayer({ x: 60, lives: 1 })
-    let found = 0
-    for (let tick = 0; tick < 20; tick++) {
-      const state1 = stateWith([], { [player1.id]: player1 }, { tick })
-      const cmds1 = buildDrawCommands(state1, null)
-      const pulse1 = cmds1.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'player-warning-pulse')
-      if (pulse1.length > 0) {
-        found += 1
-        // Red-ish fill
-        for (const p of pulse1) {
-          const hex = p.fill.replace('#', '')
-          const r = Number.parseInt(hex.slice(0, 2), 16)
-          const g = Number.parseInt(hex.slice(2, 4), 16)
-          const b = Number.parseInt(hex.slice(4, 6), 16)
-          expect(r).toBeGreaterThan(g)
-          expect(r).toBeGreaterThan(b)
+  it('keeps both rim lights and the moving reflection on the hull throughout a full sweep', () => {
+    const player = makePlayer({ x: LAYOUT.PLAYER_MAX_X })
+    const state = stateWith([], { [player.id]: player })
+    const columns = new Set<number>()
+    for (let tick = 0; tick < 120; tick++) {
+      state.tick = tick
+      const frame = buildDrawCommands(state, player.id)
+      const hull = frame.find(hasGradientColors)!
+      const lights = frame.filter(
+        (c): c is RectCmd => isRect(c) && (c.kind === 'player-rim' || c.kind === 'player-reflection'),
+      )
+      expect(lights.filter((c) => c.kind === 'player-rim')).toHaveLength(2)
+      expect(lights.filter((c) => c.kind === 'player-reflection')).toHaveLength(1)
+      for (const light of lights) {
+        const row = Math.floor(((light.y - hull.y) * hull.pixels.length) / hull.height)
+        for (let x = light.x; x < light.x + light.width; x++) {
+          const col = Math.floor(((x - hull.x) * hull.pixels[0].length) / hull.width)
+          expect(hull.pixels[row][col]).toBe(1)
+          if (light.kind === 'player-reflection') columns.add(col)
         }
       }
     }
-    expect(found).toBeGreaterThanOrEqual(1)
+    expect(columns.size).toBe(PIXEL_ART.player[0].length)
+  })
+
+  it('flashes only the last-life hull for three ticks per cycle and respects protection', () => {
+    const player = makePlayer({ lives: 1 })
+    const state = stateWith([], { [player.id]: player })
+    const warning = () =>
+      buildDrawCommands(state, player.id).find((c) => 'kind' in c && c.kind === 'player-warning-pulse')
+    for (let tick = 0; tick <= 20; tick++) {
+      state.tick = tick
+      if (tick % 20 < 3) {
+        expect(warning()).toMatchObject({
+          type: 'sprite',
+          pixels: PIXEL_ART.player,
+          x: (player.x - 3) * CELL_W,
+          y: LAYOUT.PLAYER_Y * CELL_H,
+          width: 7 * CELL_W,
+          height: 2 * CELL_H,
+          color: '#ff2222',
+          alpha: 0.3,
+        })
+      } else {
+        expect(warning()).toBeUndefined()
+      }
+    }
+    player.lives = 2
+    expect(warning()).toBeUndefined()
+    player.lives = 1
+    player.invulnerableUntilTick = 40
+    expect(warning()).toBeUndefined()
+  })
+
+  it('keeps static rim lights but suppresses reflection and last-life flashes with reduced motion', ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => setReduceMotion(false))
+    setReduceMotion(true)
+    const player = makePlayer({ lives: 1 })
+    const frame = buildDrawCommands(stateWith([], { [player.id]: player }, { tick: 20 }), player.id)
+    const kinds = frame.map((c) => 'kind' in c && c.kind)
+    expect(kinds).toContain('player-rim')
+    expect(kinds).not.toContain('player-reflection')
+    expect(kinds).not.toContain('player-warning-pulse')
   })
 
   it('impact shield burst on hit', () => {
@@ -3003,9 +3053,9 @@ describe('Player elevation pass 2', () => {
           // afterburner extends below, up to 10 cells
           const afterburnerMaxY = spriteBottom + 12 * CELL_H
           for (const c of cmds) {
-            if (c.type !== 'rect') continue
-            const k = (c as any).kind
-            if (!emKinds.has(k)) continue
+            if (c.type !== 'rect' && c.type !== 'sprite') continue
+            const k = c.kind
+            if (!k || !emKinds.has(k)) continue
             if (k === 'player-reflection' || k === 'player-warning-pulse') {
               // Must stay within sprite bounds
               if (c.x < spriteLeft) return false
@@ -3034,32 +3084,22 @@ describe('Player bullet elevation pass 2', () => {
   type RectCmd = DrawCommand & { type: 'rect' }
   const isRect = (c: DrawCommand): c is RectCmd => c.type === 'rect'
 
-  it('bullet has tapered beam (core + mid + outer)', () => {
-    const bullet = makeBullet({ id: 'b-tap', x: 50, y: 20, ownerId: 'p1', dy: -1 })
-    const state = stateWith([bullet], {}, { tick: 20 })
-    const cmds = buildDrawCommands(state, null, state, 1, 1)
-    const core = cmds.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-taper-core')
-    const mid = cmds.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-taper-mid')
-    const outer = cmds.filter((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-taper-outer')
-    expect(core.length).toBeGreaterThan(0)
-    expect(mid.length).toBeGreaterThan(0)
-    expect(outer.length).toBeGreaterThan(0)
-  })
-
-  it('beam outer is wider than primary cell', () => {
-    const bullet = makeBullet({ id: 'b-tp2', x: 50, y: 20, ownerId: 'p1', dy: -1 })
-    const state = stateWith([bullet], {}, { tick: 20 })
-    const cmds = buildDrawCommands(state, null, state, 1, 1)
-    const outer = cmds.find((c): c is RectCmd => isRect(c) && (c as any).kind === 'bullet-taper-outer')
-    expect(outer).toBeDefined()
-    expect(outer!.width).toBeGreaterThan(CELL_W)
-    // Stays within 3×3 area around the main bullet cell
-    const bulletPxX = 50 * CELL_W
-    const bulletPxY = 20 * CELL_H
-    expect(outer!.x).toBeGreaterThanOrEqual(bulletPxX - CELL_W)
-    expect(outer!.x + outer!.width).toBeLessThanOrEqual(bulletPxX + 2 * CELL_W)
-    expect(outer!.y).toBeGreaterThanOrEqual(bulletPxY - CELL_H)
-    expect(outer!.y + outer!.height).toBeLessThanOrEqual(bulletPxY + 2 * CELL_H)
+  it.each([1, 360 / 960])('tapers below the interpolated white bolt without overlapping it at scale %f', (scale) => {
+    const bullet = makeBullet({ x: 50, y: 20 })
+    const cmds = buildDrawCommands(stateWith([bullet]), null, stateWith([{ ...bullet, y: 21 }]), scale, 0.25)
+    const trail = cmds.filter((c): c is RectCmd => isRect(c) && c.kind === 'bullet-trail')
+    expect(trail.length).toBeGreaterThanOrEqual(2)
+    let width = CELL_W
+    let edge = 21.75 * CELL_H
+    for (const part of trail) {
+      expect(part.x + part.width / 2).toBe(50.5 * CELL_W)
+      expect(part.y).toBe(edge)
+      expect(part.width).toBeLessThan(width)
+      expect(part.width).toBeGreaterThan(0)
+      width = part.width
+      edge += part.height
+    }
+    expect(edge).toBeLessThanOrEqual(23.25 * CELL_H)
   })
 
   it('muzzle lightning arc emitted on new bullet', () => {
@@ -3255,17 +3295,16 @@ describe('Explosion elevation', () => {
     const deadAlien = makeAlien({ id: 'alien-zz', type: 'squid', alive: false })
     const currentState = stateWith([deadAlien], {}, { tick: 101 })
 
-    buildDrawCommands(currentState, null, prevState)
+    const impact = buildDrawCommands(currentState, null, prevState)
+    const initial = explosionCmds(impact, 'explosion-debris')
     const later = stateWith([deadAlien], {}, { tick: 104 })
     const commands = buildDrawCommands(later, null, currentState)
     const debris = explosionCmds(commands, 'explosion-debris')
     expect(debris.length).toBeGreaterThan(0)
-    const expectedColor = COLORS.alien.squid
-    // Debris should carry the alien's colour
-    for (const d of debris) {
-      if (d.type === 'circle') expect(d.fill).toBe(expectedColor)
-      else if (d.type === 'rect') expect(d.fill).toBe(expectedColor)
-    }
+    // Each flying fragment retains the colour it had on impact.
+    const fills = (calls: DrawCommand[]) => calls.map((c) => ('fill' in c ? c.fill : undefined))
+    expect(fills(debris)).toEqual(fills(initial))
+    expect(new Set(fills(debris)).size).toBe(2)
     // Distinct positions — radial scatter
     const xs = new Set(debris.map((d) => Math.round('cx' in d ? d.cx : (d as any).x)))
     expect(xs.size).toBeGreaterThan(2)
@@ -3421,141 +3460,56 @@ describe('Barrier concrete noise', () => {
   })
 })
 
-// ─── Barrier elevation #5: cumulative damage scars ────────────────────────────
-
-describe('Barrier cumulative damage', () => {
-  // Import resetEffects so each test starts fresh
-  const barrierAt = (x: number, offsetX: number, health: 1 | 2 | 3 | 4) => ({
-    kind: 'barrier' as const,
-    id: `cd-${x}-${offsetX}`,
-    x,
-    segments: [{ offsetX, offsetY: 0, health }],
-  })
-
-  it('no scars when no health transitions have occurred', async () => {
-    const { resetEffects } = await import('./renderer/canvasRenderer')
-    resetEffects()
-    const barrier = barrierAt(10, 0, 4)
-    const state = stateWith([barrier], {}, { tick: 0 })
-    const commands = buildDrawCommands(state, null, state)
-    const scars = commands.filter((c) => 'kind' in c && (c as any).kind === 'barrier-damage-scar')
-    expect(scars).toHaveLength(0)
-  })
-
-  it('records scar when segment health drops', async () => {
-    const { resetEffects } = await import('./renderer/canvasRenderer')
-    resetEffects()
-    const before = barrierAt(15, 0, 4)
-    const after = barrierAt(15, 0, 3)
-    const prev = stateWith([before], {}, { tick: 100 })
-    const curr = stateWith([after], {}, { tick: 101 })
-    const commands = buildDrawCommands(curr, null, prev)
-    const scars = commands.filter((c) => 'kind' in c && (c as any).kind === 'barrier-damage-scar')
-    expect(scars.length).toBeGreaterThan(0)
-  })
-
-  it('scars accumulate across multiple hits', async () => {
-    const { resetEffects } = await import('./renderer/canvasRenderer')
-    resetEffects()
-    // Hit 1: health 4 → 3
-    buildDrawCommands(
-      stateWith([barrierAt(20, 0, 3)], {}, { tick: 1 }),
-      null,
-      stateWith([barrierAt(20, 0, 4)], {}, { tick: 0 }),
-    )
-    // Hit 2: health 3 → 2
-    buildDrawCommands(
-      stateWith([barrierAt(20, 0, 2)], {}, { tick: 2 }),
-      null,
-      stateWith([barrierAt(20, 0, 3)], {}, { tick: 1 }),
-    )
-    // Render current frame: both scars should appear
-    const commands = buildDrawCommands(
-      stateWith([barrierAt(20, 0, 2)], {}, { tick: 3 }),
-      null,
-      stateWith([barrierAt(20, 0, 2)], {}, { tick: 2 }),
-    )
-    const scars = commands.filter((c) => 'kind' in c && (c as any).kind === 'barrier-damage-scar')
-    expect(scars.length).toBeGreaterThanOrEqual(2)
-  })
-})
-
-// ─── Barrier elevation #10: shield shimmer on impact ──────────────────────────
-
-describe('Barrier shield shimmer', () => {
-  it('shimmer appears when bullet disappears near a segment (within impact range)', async () => {
-    const { resetEffects } = await import('./renderer/canvasRenderer')
-    resetEffects()
+describe('Barrier damage and hit feedback', () => {
+  function frame(tick: number, health: 0 | 1 | 2 | 3 | 4) {
     const barrier: import('../../shared/types').BarrierEntity = {
       kind: 'barrier',
-      id: 'sh-1',
+      id: 'cover',
       x: 30,
-      segments: [{ offsetX: 0, offsetY: 0, health: 4 }],
+      segments: [{ offsetX: 0, offsetY: 0, health }],
     }
-    const bullet: import('../../shared/types').BulletEntity = {
-      kind: 'bullet',
-      id: 'b-impact',
-      x: 31, // within barrier segment (30..33)
-      y: LAYOUT.BARRIER_Y, // at the barrier y
-      ownerId: 'p1',
-      dy: -1,
-    }
-    const prev = stateWith([barrier, bullet], {}, { tick: 100 })
-    // Bullet disappears (hit the barrier)
-    const curr = stateWith([barrier], {}, { tick: 101 })
-    const commands = buildDrawCommands(curr, null, prev)
-    const shimmer = commands.filter((c) => 'kind' in c && (c as any).kind === 'barrier-shimmer')
-    expect(shimmer.length).toBeGreaterThan(0)
+    return stateWith([barrier], {}, { tick })
+  }
+
+  function draw(state: GameState, prev?: GameState) {
+    return buildDrawCommands(state, null, prev).filter((c) => 'kind' in c && c.kind?.startsWith('barrier-'))
+  }
+
+  it('shows identical fractures after hits, a rejoin or a reset, and none on repair', () => {
+    draw(frame(10, 3), frame(9, 4))
+    draw(frame(11, 2), frame(10, 3))
+    const worn = draw(frame(12, 1), frame(11, 2)).filter((c) => 'kind' in c && c.kind === 'barrier-crack')
+    expect(worn.length).toBeGreaterThan(0)
+    expect(draw(frame(13, 4), frame(12, 1)).some((c) => 'kind' in c && c.kind === 'barrier-crack')).toBe(false)
+    resetEffects()
+    expect(draw(frame(92, 1)).filter((c) => 'kind' in c && c.kind === 'barrier-crack')).toEqual(worn)
   })
 
-  it('no shimmer when bullet goes off-screen (not a barrier hit)', async () => {
-    const { resetEffects } = await import('./renderer/canvasRenderer')
-    resetEffects()
-    const barrier: import('../../shared/types').BarrierEntity = {
-      kind: 'barrier',
-      id: 'sh-2',
-      x: 5,
-      segments: [{ offsetX: 0, offsetY: 0, health: 4 }],
-    }
-    const bullet: import('../../shared/types').BulletEntity = {
-      kind: 'bullet',
-      id: 'b-offscreen',
-      x: 60, // far from barrier
-      y: 0, // off top
-      ownerId: 'p1',
-      dy: -1,
-    }
-    const prev = stateWith([barrier, bullet], {}, { tick: 100 })
-    const curr = stateWith([barrier], {}, { tick: 101 })
-    const commands = buildDrawCommands(curr, null, prev)
-    const shimmer = commands.filter((c) => 'kind' in c && (c as any).kind === 'barrier-shimmer')
-    expect(shimmer).toHaveLength(0)
+  it('shimmers once per health drop, then fades without changing the surface', () => {
+    const prev = frame(10, 4)
+    const hit = frame(11, 3)
+    const start = draw(hit, prev)
+    const rings = start.filter((c) => c.type === 'radial' && c.kind === 'barrier-shimmer')
+    expect(rings).toHaveLength(1)
+    expect(rings[0]).toMatchObject({ cx: 31.5 * CELL_W, cy: (LAYOUT.BARRIER_Y + 1) * CELL_H })
+    expect(draw(hit, prev)).toEqual(start)
+    expect(draw(frame(16, 3), frame(15, 3))).toEqual(start.filter((c) => c !== rings[0]))
+    expect(draw(frame(17, 0), frame(16, 3))).toEqual([])
   })
 
-  it('shimmer uses radial gradient (smooth ring, not rects)', async () => {
-    const { resetEffects } = await import('./renderer/canvasRenderer')
-    resetEffects()
-    const barrier: import('../../shared/types').BarrierEntity = {
-      kind: 'barrier',
-      id: 'sh-3',
-      x: 40,
-      segments: [{ offsetX: 0, offsetY: 0, health: 4 }],
+  it('ignores vanished shots near unchanged cover and keeps reduced-motion damage steady', () => {
+    const prev = frame(10, 4)
+    prev.entities.push(makeBullet({ x: 31, y: LAYOUT.BARRIER_Y }))
+    const intact = draw(prev)
+    expect(draw(frame(11, 4), prev)).toEqual(intact)
+    setReduceMotion(true)
+    try {
+      const hit = draw(frame(12, 2), frame(11, 4))
+      expect(hit.some((c) => 'kind' in c && c.kind === 'barrier-crack')).toBe(true)
+      expect(hit).toEqual(draw(frame(55, 2)))
+    } finally {
+      setReduceMotion(false)
     }
-    const bullet: import('../../shared/types').BulletEntity = {
-      kind: 'bullet',
-      id: 'b-smooth',
-      x: 41,
-      y: LAYOUT.BARRIER_Y,
-      ownerId: 'p1',
-      dy: -1,
-    }
-    const prev = stateWith([barrier, bullet], {}, { tick: 100 })
-    const curr = stateWith([barrier], {}, { tick: 101 })
-    const commands = buildDrawCommands(curr, null, prev)
-    const shimmer = commands.filter((c) => 'kind' in c && (c as any).kind === 'barrier-shimmer')
-    // Must include at least one radial/circle (smooth), not only rects
-    const hasSmooth = shimmer.some((c) => c.type === 'radial' || c.type === 'circle')
-    expect(hasSmooth).toBe(true)
   })
 })
 

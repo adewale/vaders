@@ -2,7 +2,8 @@
 // Unit tests for GameOverScreen data logic, player ranking, victory detection, and menu items
 
 import { describe, test, expect } from 'bun:test'
-import { getGameOverMenuItemCount, isVictory } from './GameOverScreen'
+import { getGameOverMenuItemCount, isVictory, rematchStatus } from './GameOverScreen'
+import { createTeamStats } from '../../../shared/team'
 import type { GameState, Player, PlayerSlot, AlienEntity } from '../../../shared/types'
 import { DEFAULT_DIFFICULTY, DEFAULT_CONFIG } from '../../../shared/types'
 
@@ -86,6 +87,32 @@ describe('getGameOverMenuItemCount', () => {
 
   test('returns 1 when only Quit is available', () => {
     expect(getGameOverMenuItemCount(false, false)).toBe(1)
+  })
+})
+
+describe('co-op rematch votes', () => {
+  test('reserved seats count until removed by the server, including after the local clock passes the deadline', () => {
+    const p1 = createMockPlayer({ id: 'p1' })
+    const p2 = createMockPlayer({ id: 'p2', slot: 2, rejoinUntil: Date.now() + 80_000 })
+    const state = createMockGameState({
+      mode: 'coop',
+      teamStats: createTeamStats(),
+      players: { p1, p2 },
+      readyPlayerIds: ['p1'],
+    })
+    expect(rematchStatus(state, 'p1')).toEqual({ votes: 1, total: 2, voted: true })
+    p2.rejoinUntil = Date.now() - 1
+    expect(rematchStatus(state, 'p1')?.total).toBe(2)
+    expect(rematchStatus({ ...state, players: { p1 } }, 'p1')?.total).toBe(1)
+  })
+
+  test('a team result with one remaining player still offers a vote, solo and lobby do not', () => {
+    const state = createMockGameState()
+    expect(rematchStatus(state, 'player-1')).toBeNull()
+    expect(rematchStatus({ ...state, mode: 'coop', teamStats: undefined }, 'player-1')).toBeNull()
+    const team = { ...state, teamStats: createTeamStats() }
+    expect(rematchStatus(team, 'player-1')).toEqual({ votes: 0, total: 1, voted: false })
+    expect(rematchStatus({ ...team, status: 'waiting' }, 'player-1')).toBeNull()
   })
 })
 

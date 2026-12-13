@@ -798,6 +798,8 @@ describe('playable difficulty overrides', () => {
   test('checks base probabilities, the highest ramped rate and integral tick limits', () => {
     const config = structuredClone(DEFAULT_DIFFICULTY)
     config.waveRamp.shootPctPerWave = 4
+    expect(validateDifficultyConfig(config)).toEqual([]) // ship-v3 peaks at 0.028 × 29 = 0.812
+    config.perPlayerCount[4].shootMult = 2.5 // A higher override reaches 0.040 × 29 = 1.16
     expect(validateDifficultyConfig(config)).toContain('perPlayerCount.4 shot probability exceeds 1')
     config.waveRamp.shootPctPerWave = 0
     config.base.alienShootRate = 1.2

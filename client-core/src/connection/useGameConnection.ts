@@ -1,17 +1,20 @@
 // client-core/src/connection/useGameConnection.ts
 // WebSocket connection hook with prediction and interpolation
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type {
   GameState,
   GameConfig,
   ClientMessage,
   CompactSync,
+  PackedSync,
   ServerMessage,
   ServerEvent,
   InputState,
 } from '../../../shared/types'
-import { applyPlayerInput, RECONNECT_CLOSE_CODE } from '../../../shared/types'
+import { decodeCompactSync } from '../../../shared/sync'
+import { LEAVE_CLOSE_CODE, RECONNECT_CLOSE_CODE } from '../../../shared/types'
+import { createRenderSampler } from './renderState'
 import { type Liveness, createLiveness, markAlive, isConnectionStale, PING_INTERVAL } from './liveness'
 
 // Application-level heartbeat. Browsers cannot send WebSocket protocol ping
@@ -20,7 +23,6 @@ import { type Liveness, createLiveness, markAlive, isConnectionStale, PING_INTER
 // and user-visible reconnect behavior are worth that small idle-room cost.
 // PING_INTERVAL / PONG_TIMEOUT / staleness live in ./liveness so the heartbeat
 // reset on (re)open cannot drift from the staleness check that consumes it.
-const SYNC_INTERVAL_MS = 33 // Expected sync rate for lerp calculation
 
 function rejoinStorageKey(roomUrl: string): string {
   return `vaders:rejoin:${roomUrl}`
@@ -100,14 +102,18 @@ export function useGameConnection(roomUrl: string, playerName: string) {
   const intentionalCloseRef = useRef(false)
   const reconnectAttemptRef = useRef(0)
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const gameStatusRef = useRef<string | null>(null)
+  const soloResultRef = useRef(false)
 
   // Connect to WebSocket
   useEffect(() => {
     // Reset reconnection state on fresh mount / roomUrl change
     intentionalCloseRef.current = false
+    soloResultRef.current = false
+    let teamMatch = false
     reconnectAttemptRef.current = 0
     rejoinTokenRef.current = readStoredRejoinToken(roomUrl)
+    const syncOptions = { compactSync: true, packedSync: 1 } as const
+    const join = { type: 'join', name: playerName, ...syncOptions } satisfies ClientMessage
 
     const connect = () => {
       try {
@@ -126,9 +132,7 @@ export function useGameConnection(roomUrl: string, playerName: string) {
           // Rejoin if we have a room-scoped token; otherwise perform a fresh join.
           ws.send(
             JSON.stringify(
-              rejoinToken
-                ? ({ type: 'rejoin', token: rejoinToken, compactSync: true } satisfies ClientMessage)
-                : ({ type: 'join', name: playerName, compactSync: true } satisfies ClientMessage),
+              rejoinToken ? ({ type: 'rejoin', token: rejoinToken, ...syncOptions } satisfies ClientMessage) : join,
             ),
           )
 
@@ -149,7 +153,7 @@ export function useGameConnection(roomUrl: string, playerName: string) {
         let settings: Pick<GameState, 'config' | 'difficulty'> | undefined
         ws.onmessage = (event) => {
           try {
-            const msg: ServerMessage | CompactSync = JSON.parse(event.data)
+            const msg: ServerMessage | CompactSync | PackedSync = JSON.parse(event.data)
 
             if (msg.type === 'pong') {
               markAlive(livenessRef.current, Date.now())
@@ -160,7 +164,7 @@ export function useGameConnection(roomUrl: string, playerName: string) {
               let game: GameState
               if ('compact' in msg) {
                 if (!settings) return // wait for the next full refresh
-                game = { ...msg.state, ...settings }
+                game = decodeCompactSync(msg, settings)
               } else {
                 game = msg.state
                 settings = { config: game.config, difficulty: game.difficulty }
@@ -169,11 +173,15 @@ export function useGameConnection(roomUrl: string, playerName: string) {
                   writeStoredRejoinToken(roomUrl, msg.rejoinToken)
                 }
               }
-              gameStatusRef.current = game.status
+              teamMatch = game.mode === 'coop' || !!game.teamStats
+              soloResultRef.current = game.status === 'game_over' && !teamMatch
+              const inLobby = game.status === 'waiting'
+              if (inLobby) localInputRef.current = { left: false, right: false }
               const playerId = 'playerId' in msg ? msg.playerId : undefined
               setState((s) => ({
                 ...s,
-                prevState: s.serverState,
+                prevState: inLobby && s.serverState?.status === 'game_over' ? null : s.serverState,
+                lastEvent: inLobby && s.serverState?.status === 'game_over' ? null : s.lastEvent,
                 serverState: game,
                 gameResult: game.status === 'game_over' ? (game.result ?? s.gameResult) : null,
                 lastSyncTime: Date.now(),
@@ -188,7 +196,7 @@ export function useGameConnection(roomUrl: string, playerName: string) {
                 clearStoredRejoinToken(roomUrl)
                 rejoinTokenRef.current = null
                 if (ws.readyState === WebSocket.OPEN) {
-                  ws.send(JSON.stringify({ type: 'join', name: playerName, compactSync: true } satisfies ClientMessage))
+                  ws.send(JSON.stringify(join))
                 }
                 return
               }
@@ -198,13 +206,13 @@ export function useGameConnection(roomUrl: string, playerName: string) {
 
             // Handle game events
             if (msg.type === 'event') {
+              if (msg.name === 'game_over') soloResultRef.current = !teamMatch
               setState((s) => {
                 const updates: Partial<ConnectionState> = { lastEvent: msg }
 
                 // Extract game result from game_over event
                 if (msg.name === 'game_over') {
                   updates.gameResult = (msg.data as { result: 'victory' | 'defeat' }).result
-                  gameStatusRef.current = 'game_over'
                 }
 
                 return { ...s, ...updates }
@@ -230,9 +238,8 @@ export function useGameConnection(roomUrl: string, playerName: string) {
             pingIntervalRef.current = null
           }
 
-          // Attempt reconnection if the close was not intentional
-          // and the game is not over
-          if (!intentionalCloseRef.current && gameStatusRef.current !== 'game_over') {
+          // Co-op results remain interactive until the team leaves or votes to replay.
+          if (!intentionalCloseRef.current && !soloResultRef.current) {
             scheduleReconnect()
           }
         }
@@ -240,7 +247,7 @@ export function useGameConnection(roomUrl: string, playerName: string) {
         ws.onerror = () => {
           // Only set error if we're not going to retry
           // (onclose fires after onerror, which will trigger reconnection)
-          if (intentionalCloseRef.current || gameStatusRef.current === 'game_over') {
+          if (intentionalCloseRef.current || soloResultRef.current) {
             setState((s) => ({ ...s, error: 'Connection error' }))
           }
         }
@@ -281,7 +288,8 @@ export function useGameConnection(roomUrl: string, playerName: string) {
         reconnectTimerRef.current = null
       }
       if (wsRef.current) {
-        wsRef.current.close()
+        wsRef.current.onclose = null
+        wsRef.current.close(LEAVE_CLOSE_CODE, 'Leave room')
       }
       if (pingIntervalRef.current) {
         clearInterval(pingIntervalRef.current)
@@ -321,54 +329,21 @@ export function useGameConnection(roomUrl: string, playerName: string) {
     [send],
   )
 
-  // Get interpolated render state with local prediction
-  const getRenderState = useCallback((): GameState | null => {
-    const { serverState, prevState, lastSyncTime, playerId } = state
-
-    if (!serverState) return null
-
-    // Clone state for modification
-    const renderState = structuredClone(serverState)
-
-    // Calculate interpolation factor
-    const elapsed = Date.now() - lastSyncTime
-    const lerpT = Math.min(1, elapsed / SYNC_INTERVAL_MS)
-
-    // Interpolate other players' positions
-    if (prevState) {
-      for (const [id, player] of Object.entries(renderState.players)) {
-        if (id === playerId) continue // Local player uses prediction, not interpolation
-
-        const prevPlayer = prevState.players[id]
-        if (prevPlayer) {
-          player.x = prevPlayer.x + (player.x - prevPlayer.x) * lerpT
-        }
-      }
-
-      // Interpolate alien positions
-      for (const entity of renderState.entities) {
-        if (entity.kind !== 'alien') continue
-
-        const prevEntity = prevState.entities.find((e) => e.id === entity.id)
-        if (prevEntity && prevEntity.kind === 'alien') {
-          entity.x = prevEntity.x + (entity.x - prevEntity.x) * lerpT
-          entity.y = prevEntity.y + (entity.y - prevEntity.y) * lerpT
-        }
-      }
-    }
-
-    // Local player prediction: apply held input immediately
-    if (playerId && renderState.players[playerId]) {
-      const localPlayer = renderState.players[playerId]
-      const held = localInputRef.current
-
-      if (localPlayer.alive) {
-        localPlayer.x = applyPlayerInput(localPlayer.x, held, 1)
-      }
-    }
-
-    return renderState
-  }, [state])
+  const { serverState, prevState, playerId, lastSyncTime } = state
+  const sample = useMemo(
+    () => (serverState ? createRenderSampler(serverState, prevState, playerId) : null),
+    [serverState, prevState, playerId],
+  )
+  // The browser supplies the same animation clock it uses for projectiles.
+  // Terminal renders sample on demand when their React tree updates.
+  const getRenderState = useCallback(
+    (progress?: number) => {
+      if (!sample || !serverState) return null
+      const t = progress ?? (Date.now() - lastSyncTime) / serverState.config.tickIntervalMs
+      return sample(localInputRef.current, t)
+    },
+    [sample, serverState, lastSyncTime],
+  )
 
   return {
     serverState: state.serverState,

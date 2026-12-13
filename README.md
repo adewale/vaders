@@ -68,7 +68,8 @@ TUI and browser players can share the same room. The server is authoritative at 
 | Escape | Back / Cancel | both |
 | M | Toggle sound effects | both |
 | N | Toggle music | both |
-| X | Forfeit (during gameplay) | both |
+| X | Forfeit in solo or open the co-op confirmation | both |
+| R | Play again in solo or toggle your co-op rematch vote on results | both |
 | S | Start solo game (in lobby) | TUI |
 | ? | Controls cheatsheet | Web |
 | Q | Quit | TUI |
@@ -105,12 +106,25 @@ CI mode skips the platform-specific visual snapshots.
 
 ### Multiplayer behavior
 
-The default `ship-v2` uses 11 columns. The simulator accepts the original
-`ship-v1` by name for comparison. Live overrides must leave space for a move in
-both directions. Room and simulator use the final roster to distribute ships.
+The default `ship-v3` keeps the solo fire rate and 11-column formations. Each
+additional player adds 25% of the solo alien fire rate, down from 50% in
+`ship-v2`. The simulator accepts both `ship-v1` and `ship-v2` by name for
+comparison. Live overrides must leave space for a move in both directions.
+Room and simulator use the final roster to distribute ships.
 
-An unexpected disconnect reserves an active seat for up to 80 seconds. A clean
-exit releases it. Room checkpoints every 15 ticks bound normal mid-wave rollback
+Choose **Leave** to exit individually. To end a team game, press **X** and
+confirm (**Y** in the terminal). The team keeps playing during the prompt.
+On results, vote for a rematch or withdraw your vote. Once all remaining
+players agree, the same room reopens with the same names and colours.
+Ready up again when everyone is set.
+
+A **perfect wave** costs the team no lives. A **last-player save** means the
+only surviving ship landed the final alien hit. Team accuracy counts actual
+shots that hit aliens or UFOs. These awards do not change your score.
+
+An unexpected disconnect reserves a seat during play or co-op results for up
+to 80 seconds. Teammates see the countdown. Leaving releases the seat.
+Room checkpoints every 15 ticks bound normal mid-wave rollback
 to 14 ticks (under half a second). Match transitions and disconnects also save
 state. If the last player and alien die together, the team keeps its points and
 loses on the current wave.

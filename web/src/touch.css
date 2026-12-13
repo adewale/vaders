@@ -221,7 +221,8 @@
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template-columns: clamp(104px, 15vw, 172px) minmax(0, 1fr) clamp(104px, 15vw, 172px);
+  --control-width: clamp(104px, 15vw, 172px);
+  grid-template-columns: var(--control-width) minmax(0, 1fr) var(--control-width);
   grid-template-rows: minmax(0, 1fr);
   padding: var(--safe-y) var(--safe-x) var(--bottom);
   gap: 6px;
@@ -315,4 +316,179 @@
 .game-options button.danger {
   color: #ff8ba8;
   border-color: #ff8ba8;
+}
+
+/* Status text stays outside the firing and steering targets. On desktop a
+   reservation temporarily takes the place of the keyboard legend. */
+.reserved-seats,
+.wave-award {
+  color: #ffe66b;
+  text-align: center;
+  pointer-events: none;
+  line-height: 1.15;
+}
+.reserved-seats > [role="timer"] {
+  color: #fff;
+  display: inline-block;
+  margin-inline-start: 0.5em;
+}
+.wave-award {
+  position: absolute;
+  top: 59%;
+  left: 0;
+  width: 100%;
+  font-size: clamp(18px, 4dvh, 30px);
+  letter-spacing: 0.06em;
+}
+.wave-award > span,
+.game-board > .reserved-seats.active {
+  background: #080e1fef;
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+.game-board > .reserved-seats {
+  position: absolute;
+  inset: auto 0 0;
+  font-size: 18px;
+}
+.reserved-seats.active + footer {
+  display: none;
+}
+.touch-layout .game-board > .reserved-seats {
+  position: fixed;
+  inset: calc(var(--safe-y) + 4px) auto auto var(--safe-x);
+  width: var(--control-width);
+  padding-inline: 2px;
+  font-size: clamp(14px, 2.1vw, 19px);
+  text-wrap: balance;
+}
+.touch-layout .game-board > .reserved-seats > [role="timer"] {
+  display: block;
+  margin: 3px 0 0;
+}
+
+.forfeit-dialog {
+  margin: auto;
+  width: min(460px, 92vw);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: clamp(12px, 4dvh, 24px);
+  color: #ddf7ff;
+  font: clamp(17px, 5dvh, 20px) / 1.2 var(--font-body);
+  text-align: center;
+  background: #041020;
+  border: 2px solid #ff8ba8;
+  border-radius: 8px;
+}
+.forfeit-dialog::backdrop {
+  background: #000c;
+}
+.forfeit-dialog h2 {
+  color: #fff;
+  font-size: 1.3em;
+}
+.forfeit-dialog p {
+  margin: 0.5em 0 0.85em;
+  text-wrap: balance;
+}
+.forfeit-dialog > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.forfeit-dialog button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 5px 12px;
+  color: #54efff;
+  border: 1px solid #3387a5;
+  border-radius: 6px;
+  font: inherit;
+  background: #061b2b;
+  cursor: pointer;
+}
+.forfeit-dialog button.danger {
+  color: #ffafc3;
+  background: #350c21;
+  border-color: #ff8ba8;
+}
+.forfeit-dialog button:focus-visible,
+.match-actions button:focus-visible {
+  outline: 3px solid #ffef50;
+  outline-offset: 2px;
+}
+
+.results-screen {
+  line-height: 1.2;
+}
+/* Focus on entry announces results. The heading is not a control. */
+.results-screen h1:focus {
+  outline: none;
+}
+.results-screen > * {
+  flex-shrink: 0;
+}
+.match-stats {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 1em;
+  margin-top: 4px;
+}
+.team-summary {
+  color: #54efff;
+  margin-top: 6px;
+  text-wrap: balance;
+}
+.rematch-status {
+  grid-column: 1 / -1;
+  text-align: center;
+  color: #b3d0de;
+  text-wrap: balance;
+  margin-top: 12px;
+}
+.rematch-status output {
+  color: #54efff;
+  font-size: 1.2em;
+}
+.match-actions {
+  display: flex;
+  margin-top: 12px;
+  gap: 12px;
+}
+.match-actions button.vaders-menu-item {
+  width: auto;
+  display: inline-block;
+  font: inherit;
+  color: #fff;
+  background: #061b2b;
+  border-color: #3387a5;
+  padding: 8px 20px;
+}
+.match-actions button.vaders-menu-item:first-child {
+  color: #ffef50;
+  border-color: #ffde45;
+  background: #231e08;
+}
+.touch-layout .match-actions,
+.touch-layout .rematch-status {
+  margin-top: 0;
+}
+@media (max-height: 320px) {
+  .touch-layout .results-screen {
+    row-gap: 4px;
+    line-height: 1.1;
+  }
+}
+.touch-layout .match-actions button.vaders-menu-item {
+  padding: 5px 10px;
+  font-size: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vaders-screen.results-screen,
+  .results-screen .vaders-headline,
+  .results-screen .vaders-menu-item {
+    animation: none;
+    transition: none;
+  }
 }

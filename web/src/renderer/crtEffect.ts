@@ -35,8 +35,17 @@ export function getScanlineAlpha(tick: number): number {
  *             omitted, a constant mid-intensity is used (matches legacy look
  *             for tests that call the function without a tick).
  */
-export function applyCRTEffect(ctx: CanvasRenderingContext2D, width: number, height: number, tick?: number): void {
+export function applyCRTEffect(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  tick?: number,
+  displayScale = 1,
+): void {
   if (!crtEnabled) return
+  // A two-row pattern collapses into one display pixel at half scale.
+  // Fade it before that point to avoid banding. Keep the sprite glow.
+  const detail = Math.max(0, Math.min(1, displayScale * 2 - 1))
 
   // --- Bloom: blur a copy of the canvas and composite it back on top ---
   // Guard against environments without drawImage (most canvas contexts have it,
@@ -45,8 +54,8 @@ export function applyCRTEffect(ctx: CanvasRenderingContext2D, width: number, hei
   if (canvas && typeof ctx.drawImage === 'function' && typeof ctx.save === 'function') {
     try {
       ctx.save()
-      ctx.globalAlpha = 0.25
-      ctx.filter = 'blur(4px)'
+      ctx.globalAlpha = 0.1 + 0.15 * detail
+      ctx.filter = detail < 0.5 ? 'blur(2px)' : 'blur(4px)'
       ctx.drawImage(canvas as CanvasImageSource, 0, 0)
       ctx.filter = 'none'
       ctx.globalAlpha = 1
@@ -58,7 +67,8 @@ export function applyCRTEffect(ctx: CanvasRenderingContext2D, width: number, hei
   }
 
   // --- Scanlines: paint every 2nd row with a breathing-alpha overlay ---
-  const alpha = tick !== undefined ? getScanlineAlpha(tick) : 0.15
+  if (detail === 0) return
+  const alpha = (tick !== undefined ? getScanlineAlpha(tick) : 0.15) * detail
   ctx.fillStyle = `rgba(0, 0, 0, ${alpha.toFixed(3)})`
   for (let y = 0; y < height; y += 2) {
     ctx.fillRect(0, y, width, 1)

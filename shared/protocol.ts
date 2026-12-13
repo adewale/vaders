@@ -1,7 +1,7 @@
 // shared/protocol.ts
 // WebSocket message types for client-server communication
 
-import type { Player, GameState, GameConfig } from './types'
+import type { Player, GameState, GameConfig, Entity, ClassicAlienType, BarrierSegment } from './types'
 
 // ─── Input State ──────────────────────────────────────────────────────────────
 
@@ -13,13 +13,20 @@ export interface InputState {
 
 // ─── Client → Server Messages ─────────────────────────────────────────────────
 
+// Advertise both on each connection so older servers can still send compact ticks.
+export interface SyncOptions {
+  compactSync?: true
+  packedSync?: 1
+}
+
 export type ClientMessage =
-  | { type: 'join'; name: string; compactSync?: true }
-  | { type: 'rejoin'; token: string; compactSync?: true }
+  | ({ type: 'join'; name: string } & SyncOptions)
+  | ({ type: 'rejoin'; token: string } & SyncOptions)
   | { type: 'ready' }
   | { type: 'unready' }
   | { type: 'start_solo' }
-  | { type: 'forfeit' } // End game early (go to game_over)
+  | { type: 'forfeit'; confirmTeam?: true } // Explicit confirmation required to end co-op
+  | { type: 'rematch'; want: boolean } // Opt into or withdraw from a return to the lobby
   | { type: 'input'; held: InputState } // Held-state networking (no seq needed)
   | { type: 'move'; direction: 'left' | 'right' } // Discrete movement (one step per message)
   | { type: 'shoot' } // Discrete action (rate-limited server-side)
@@ -61,6 +68,34 @@ export interface CompactSync {
   type: 'sync'
   compact: true
   state: Omit<GameState, 'config' | 'difficulty'>
+}
+
+// Version 1 replaces only the entity list. Every tick carries every entity in
+// order, with plain objects allowed for shapes the tuple schema can't represent.
+export type PackedSegment = [offsetX: number, offsetY: number, health: BarrierSegment['health']]
+export type PackedEntity =
+  | Entity
+  | [
+      'a',
+      id: string,
+      x: number,
+      y: number,
+      type: ClassicAlienType,
+      alive: boolean,
+      row: number,
+      col: number,
+      points: number,
+      entering: boolean,
+    ]
+  | ['b', id: string, x: number, y: number, ownerId: string | null, dy: -1 | 1]
+  | ['s', id: string, x: number, segments: PackedSegment[]]
+  | ['u', id: string, x: number, y: number, direction: -1 | 1, alive: boolean, points: number]
+
+export interface PackedSync {
+  type: 'sync'
+  compact: true
+  packed: 1
+  state: Omit<CompactSync['state'], 'entities'> & { entities: PackedEntity[] }
 }
 
 // ─── Error Codes ──────────────────────────────────────────────────────────────

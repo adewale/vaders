@@ -73,4 +73,22 @@ describe('applyCRTEffect', () => {
     // setCRTEnabled(true) in beforeEach confirms round-trip
     expect(isCRTEnabled()).toBe(true)
   })
+
+  it('retains bloom while progressively fading scanlines as the board shrinks', () => {
+    const render = (scale: number) => {
+      const { ctx, fillRectCalls } = makeMockCtx()
+      let bloom = 0
+      vi.mocked(ctx.drawImage).mockImplementation(() => {
+        bloom = ctx.globalAlpha
+      })
+      applyCRTEffect(ctx, 960, 576, 0, scale)
+      expect(ctx.drawImage).toHaveBeenCalledTimes(1)
+      expect(ctx.globalAlpha).toBe(1)
+      return { bloom, scanline: fillRectCalls[0]?.fill }
+    }
+    expect(render(0.38)).toEqual({ bloom: 0.1, scanline: undefined })
+    expect(render(0.75)).toEqual({ bloom: 0.175, scanline: 'rgba(0, 0, 0, 0.075)' })
+    expect(render(1)).toEqual({ bloom: 0.25, scanline: 'rgba(0, 0, 0, 0.150)' })
+    expect(render(2)).toEqual(render(1))
+  })
 })

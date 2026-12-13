@@ -3,10 +3,19 @@
 
 import { describe, it, expect, vi, type Mock } from 'vitest'
 import { GameRoom, type Env } from './GameRoom'
+import type { MatchmakerStub } from './env'
 import { buildInitialSimState } from './sim/runner'
 import { createTestAlien, createTestBullet } from './test-utils'
-import { COUNTDOWN_SECONDS, DEFAULT_DIFFICULTY, WIPE_TIMING, LAYOUT, getAliens } from '../../shared/types'
-import type { DifficultyConfig, GameState } from '../../shared/types'
+import {
+  COUNTDOWN_SECONDS,
+  DEFAULT_DIFFICULTY,
+  LEAVE_CLOSE_CODE,
+  WIPE_TIMING,
+  LAYOUT,
+  getAliens,
+} from '../../shared/types'
+import type { DifficultyConfig, GameState, SyncOptions } from '../../shared/types'
+import { decodeCompactSync } from '../../shared/sync'
 
 // Response type helpers
 interface RoomInfoResponse {
@@ -721,7 +730,7 @@ describe('WebSocket Message Handling', () => {
         expect(invalid).toBeDefined()
         expect(invalid?.reason).toBe('json_parse_failed')
         // The game still started normally on defaults
-        expect(findLoggedEvent(consoleLogSpy, 'game_start')?.difficultyConfigName).toBe('ship-v2')
+        expect(findLoggedEvent(consoleLogSpy, 'game_start')?.difficultyConfigName).toBe('ship-v3')
       } finally {
         consoleLogSpy.mockRestore()
       }
@@ -893,8 +902,8 @@ describe('WebSocket Close Handling', () => {
     expect(cancelCall).toBeDefined()
   })
 
-  it('drains and cleans up the room when players disconnect at game_over (no leak)', async () => {
-    // Regression for the "game_over roach motel": disconnecting at the
+  it('drains and cleans up the room when players leave at game_over (no leak)', async () => {
+    // Regression for the "game_over roach motel": leaving at the
     // game-over screen must remove the player so the room reaches 0 players
     // and cleanup() runs, unregistering from the matchmaker. Previously
     // PLAYER_LEAVE was blocked in game_over, so the room + registry leaked.
@@ -911,11 +920,11 @@ describe('WebSocket Close Handling', () => {
     game.status = 'game_over'
 
     // First disconnect at game_over removes exactly one player.
-    await gameRoom.webSocketClose(ws1 as any, 1006, 'closed', false)
+    await gameRoom.webSocketClose(ws1 as any, 1000, 'left', true)
     expect(Object.keys((gameRoom as unknown as { game: GameState }).game.players)).toHaveLength(1)
 
     // Second disconnect empties the room.
-    await gameRoom.webSocketClose(ws2 as any, 1006, 'closed', false)
+    await gameRoom.webSocketClose(ws2 as any, 1000, 'left', true)
     expect(Object.keys((gameRoom as unknown as { game: GameState }).game.players)).toHaveLength(0)
 
     // The empty-room alarm fires cleanup, which unregisters from the matchmaker
@@ -970,7 +979,9 @@ describe('WebSocket Close Handling', () => {
     // hasn't sent rejoin/join yet), triggering the unauthenticated-socket alarm.
     const pending = createMockWebSocket() // no attachment -> unauthenticated
     ctx._webSockets.push(pending)
-    await (gameRoom as unknown as { ensureUnauthenticatedSocketAlarm(): Promise<void> }).ensureUnauthenticatedSocketAlarm()
+    await (
+      gameRoom as unknown as { ensureUnauthenticatedSocketAlarm(): Promise<void> }
+    ).ensureUnauthenticatedSocketAlarm()
 
     // The sooner game-tick alarm must survive — not be pushed out to +5s.
     const after = ctx._alarm()
@@ -2768,7 +2779,7 @@ describe('Error Handling', () => {
 
 describe('room lifecycle and recovery', () => {
   const current = (room: GameRoom) => (room as unknown as { game: GameState }).game
-  async function lobby(count: number, compactClients = 0) {
+  async function lobby(count: number, options: SyncOptions[] = []) {
     const room = await createInitializedGameRoom()
     const peers = Array.from({ length: count }, createMockWebSocket)
     room.ctx._webSockets.push(...peers)
@@ -2778,7 +2789,7 @@ describe('room lifecycle and recovery', () => {
         JSON.stringify({
           type: 'join',
           name: 'TestPlayer',
-          compactSync: index < compactClients || undefined,
+          ...options[index],
         }),
       )
     }
@@ -2866,7 +2877,7 @@ describe('room lifecycle and recovery', () => {
       ctx._webSockets.push(socket)
       await restored.webSocketMessage(
         socket as unknown as WebSocket,
-        JSON.stringify({ type: 'rejoin', token: rejoinToken }),
+        JSON.stringify({ type: 'rejoin', token: rejoinToken, compactSync: true, packedSync: 1 }),
       )
       const reply = JSON.parse(socket.send.mock.calls[0][0])
       if (expired) {
@@ -2877,25 +2888,34 @@ describe('room lifecycle and recovery', () => {
         expect(reply.state.score).toBe(123)
         expect(reply.state.players[playerId].slot).toBe(1)
         expect(reply.state.players[playerId].rejoinUntil).toBeUndefined()
+        expect(reply.state.difficulty).toEqual(DEFAULT_DIFFICULTY)
+        await restored.alarm()
+        const tick = JSON.parse(socket.send.mock.calls.at(-1)![0])
+        expect(tick.packed).toBe(1)
+        expect(decodeCompactSync(tick, reply.state)).toEqual(JSON.parse(JSON.stringify(current(restored))))
       }
     } finally {
       clock.mockRestore()
     }
   })
 
-  it('ignores a delayed close on a replaced connection', async () => {
-    const { start, peers, state, frames, gameRoom, ctx } = await lobby(1)
+  it('ignores a delayed close and renegotiates sync on a replaced connection', async () => {
+    const { start, peers, state, frames, gameRoom, ctx } = await lobby(1, [{ packedSync: 1 }])
     await start()
     const { rejoinToken, playerId } = frames(0)[0]
     const replacement = createMockWebSocket()
     ctx._webSockets.push(replacement)
     await gameRoom.webSocketMessage(
       replacement as unknown as WebSocket,
-      JSON.stringify({ type: 'rejoin', token: rejoinToken }),
+      JSON.stringify({ type: 'rejoin', token: rejoinToken, compactSync: true, packedSync: '1' }),
     )
     await gameRoom.webSocketClose(peers[0] as unknown as WebSocket, 1000, '', true)
     expect(state().status).toBe('playing')
     expect(state().players[playerId].rejoinUntil).toBeUndefined()
+    await gameRoom.alarm()
+    const tick = JSON.parse(replacement.send.mock.calls.at(-1)![0])
+    expect(tick.compact).toBe(true)
+    expect(tick).not.toHaveProperty('packed')
   })
 
   it('discards pending movement and shots on unexpected disconnect', async () => {
@@ -2945,36 +2965,204 @@ describe('room lifecycle and recovery', () => {
     expect(JSON.parse(ctx._sqlData.game_state.data).result).toBe('defeat')
   })
 
-  it('keeps full sync compatibility and bounds four-player tick traffic and checkpoint writes', async () => {
-    const { start, frames, peers, gameRoom, ctx, state, send } = await lobby(4, 3)
+  it('sends lossless mixed-format ticks and bounds four-player traffic and checkpoint writes', async () => {
+    const optIn = { compactSync: true, packedSync: 1 } as const
+    const { start, frames, peers, gameRoom, ctx, state, send } = await lobby(4, [optIn, optIn, { compactSync: true }])
+    expect(frames(0)[0].state.config).toBeDefined()
     await start()
     const baseline = frames(0).find((m) => m.type === 'sync' && m.state.status === 'wipe_hold')
     expect(baseline.state.difficulty).toEqual(DEFAULT_DIFFICULTY)
+    const reveal = frames(0).find((m) => m.type === 'sync' && m.state.status === 'wipe_reveal')
+    expect(reveal.packed).toBe(1)
+    expect(decodeCompactSync(reveal, baseline.state)).toEqual(
+      frames(3).find((m) => m.type === 'sync' && m.state.status === 'wipe_reveal').state,
+    )
     for (const ws of peers) ws.send.mockClear()
     ctx.storage.sql.exec.mockClear()
+    state().rngSeed = 1
+    for (let i = 0; i < peers.length; i++) await send(i, 'shoot')
     for (let tick = 0; tick < 30; tick++) await gameRoom.alarm()
-    const compact = frames(0).filter((m) => m.type === 'sync')
+    const packed = frames(0).filter((m) => m.type === 'sync')
+    const compact = frames(2).filter((m) => m.type === 'sync')
     const full = frames(3).filter((m) => m.type === 'sync')
+    expect(peers[1].send.mock.calls).toEqual(peers[0].send.mock.calls)
+    expect(packed).toHaveLength(30)
     expect(compact).toHaveLength(30)
     const encoder = new TextEncoder()
-    const bytes = (message: unknown) => encoder.encode(JSON.stringify(message)).length
+    const bytes = (index: number) =>
+      peers[index].send.mock.calls.reduce((n, [wire]) => n + encoder.encode(wire).byteLength, 0)
     for (const [i, frame] of compact.entries()) {
       expect(frame.compact).toBe(true)
+      expect(frame).not.toHaveProperty('packed')
       expect(frame.state).not.toHaveProperty('config')
       expect(frame.state).not.toHaveProperty('difficulty')
-      expect({ ...frame.state, config: baseline.state.config, difficulty: baseline.state.difficulty }).toEqual(
-        full[i].state,
-      )
-      expect(bytes(full[i]) - bytes(frame)).toBeGreaterThan(700)
+      expect(packed[i].packed).toBe(1)
+      expect(packed[i].state.entities.every(Array.isArray)).toBe(true)
+      expect(decodeCompactSync(frame, baseline.state)).toEqual(full[i].state)
+      expect(decodeCompactSync(packed[i], baseline.state)).toEqual(full[i].state)
     }
-    expect(compact.reduce((n, m) => n + bytes(m), 0) * 4).toBeLessThan(1_500_000)
+    expect(bytes(3) - bytes(2)).toBeGreaterThan(30 * 700)
+    expect(bytes(2) * 4).toBeLessThan(1_500_000)
+    expect(bytes(0) * 2).toBeLessThan(bytes(2))
     const writes = ctx.storage.sql.exec.mock.calls.filter(([q]) => q.includes('INSERT OR REPLACE INTO game_state'))
     expect(writes).toHaveLength(2)
     state().tick = 299
     await gameRoom.alarm()
+    expect(frames(0).at(-1)).toEqual(frames(3).at(-1))
+    expect(frames(2).at(-1)).toEqual(frames(3).at(-1))
     expect(frames(0).at(-1).state.config).toEqual(baseline.state.config)
-    await send(0, 'forfeit')
+    await gameRoom.alarm()
+    expect(frames(0).at(-1).packed).toBe(1)
+    await send(0, 'forfeit', { confirmTeam: true })
     expect(frames(0).at(-1).state).toMatchObject({ result: 'defeat', difficulty: DEFAULT_DIFFICULTY })
+  })
+
+  it('requires explicit team confirmation and fresh consent for each round', async () => {
+    const { start, state, send, frames, ctx } = await lobby(2)
+    const roster = () => Object.values(state().players).map(({ id, slot, name, color }) => ({ id, slot, name, color }))
+    const original = roster()
+    const id = original[0].id
+    const code = state().roomCode
+    await send(0, 'rematch', { want: true })
+    expect(state().readyPlayerIds).toEqual([])
+    await start()
+    await send(0, 'forfeit')
+    await send(0, 'forfeit', { confirmTeam: 'yes' })
+    await send(0, 'rematch', { want: true })
+    expect(state().status).toBe('playing')
+    expect(state().readyPlayerIds).toEqual([])
+    state().score = 720
+    state().wave = 3
+    state().teamStats!.shotsFired = 5
+    Object.assign(state().players[id], {
+      kills: 11,
+      lastShotTick: 700,
+      shotQueuedTick: 700,
+      inputState: { left: true, right: false },
+    })
+    await send(0, 'forfeit', { confirmTeam: true })
+    await send(1, 'ready')
+    await send(0, 'rematch', { want: 'true' })
+    expect(state().readyPlayerIds).toEqual([])
+    await send(0, 'rematch', { want: true })
+    await send(0, 'rematch', { want: true })
+    expect(state()).toMatchObject({ status: 'game_over', score: 720, readyPlayerIds: [id] })
+    expect(frames(1).at(-1).state.readyPlayerIds).toEqual([id])
+    await send(0, 'rematch', { want: false })
+    await send(1, 'rematch', { want: true })
+    expect(state().status).toBe('game_over')
+    await send(0, 'rematch', { want: true })
+    expect(state()).toMatchObject({
+      status: 'waiting',
+      roomCode: code,
+      result: null,
+      score: 0,
+      tick: 0,
+      entities: [],
+      wave: 1,
+      readyPlayerIds: [],
+      countdownRemaining: null,
+    })
+    expect(state().teamStats).toBeUndefined()
+    expect(roster()).toEqual(original)
+    expect(JSON.parse(ctx._sqlData.game_state.data).status).toBe('waiting')
+    expect(state().players[id]).toMatchObject({
+      alive: true,
+      lastShotTick: 0,
+      kills: 0,
+      inputState: { left: false, right: false },
+    })
+    expect(state().players[id].shotQueuedTick).toBeUndefined()
+    await start()
+    expect(state().status).toBe('playing')
+    expect(state().teamStats).toMatchObject({ shotsFired: 0, hits: 0, perfectWaves: 0, lastPlayerSaves: 0 })
+    expect(roster()).toEqual(original)
+  })
+
+  it('keeps instant solo forfeit and ignores co-op votes in a solo game', async () => {
+    const { start, send, state } = await lobby(1)
+    await start()
+    await send(0, 'forfeit')
+    await send(0, 'rematch', { want: true })
+    expect(state()).toMatchObject({ status: 'game_over', readyPlayerIds: [] })
+    expect(state().teamStats).toBeUndefined()
+  })
+
+  it('lets a pilot leave mid-match and releases a results vote when the last non-voter leaves', async () => {
+    const { start, send, gameRoom, peers, state, leave, frames } = await lobby(3)
+    await start()
+    const survivor = frames(1).find((m) => m.playerId).playerId
+    await gameRoom.webSocketClose(peers[0] as unknown as WebSocket, LEAVE_CLOSE_CODE, 'Leave room', false)
+    expect(state().status).toBe('playing')
+    expect(Object.keys(state().players)).toHaveLength(2)
+    await send(1, 'forfeit', { confirmTeam: true })
+    await send(1, 'rematch', { want: true })
+    await leave(2)
+    expect(state()).toMatchObject({ status: 'waiting', mode: 'solo', readyPlayerIds: [] })
+    expect(Object.keys(state().players)).toEqual([survivor])
+    expect(state().players[survivor].slot).toBe(2)
+    await send(1, 'start_solo')
+    expect(state().teamStats).toBeUndefined()
+  })
+
+  it('protects a reserved seat across results and hibernation, then releases votes at expiry', async () => {
+    const { start, send, state, ctx, env, leave, frames } = await lobby(2)
+    await start()
+    await leave(1, false)
+    const id = frames(1).find((m) => m.playerId).playerId
+    const expiry = state().players[id].rejoinUntil!
+    await send(0, 'forfeit', { confirmTeam: true })
+    await send(0, 'rematch', { want: true })
+    expect(state().status).toBe('game_over')
+    const restored = new GameRoom(ctx as unknown as DurableObjectState, env)
+    await ctx.blockConcurrencyWhile.mock.results.at(-1)!.value
+    expect(current(restored).players[id].rejoinUntil).toBe(expiry)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(expiry)
+    try {
+      await restored.alarm()
+      expect(current(restored).players[id]).toBeUndefined()
+      expect(frames(0).at(-1).state).toMatchObject({ status: 'waiting', readyPlayerIds: [] })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('withdraws a dropped results vote and lets the same seat rejoin and opt in again', async () => {
+    const { start, state, send, frames, leave, ctx, gameRoom } = await lobby(2)
+    await start()
+    await send(1, 'forfeit', { confirmTeam: true })
+    await send(0, 'rematch', { want: true })
+    await leave(0, false)
+    const { playerId, rejoinToken } = frames(0)[0]
+    expect(state().readyPlayerIds).toEqual([])
+    expect(state().players[playerId].rejoinUntil).toBeGreaterThan(Date.now())
+    await send(1, 'rematch', { want: true })
+    const socket = createMockWebSocket()
+    ctx._webSockets.push(socket)
+    const resume = (data: object) => gameRoom.webSocketMessage(socket as unknown as WebSocket, JSON.stringify(data))
+    await resume({ type: 'rejoin', token: rejoinToken })
+    expect(state().status).toBe('game_over')
+    expect(state().players[playerId].rejoinUntil).toBeUndefined()
+    await resume({ type: 'rematch', want: true })
+    expect(state().status).toBe('waiting')
+  })
+
+  it('cleans up when everyone loses connectivity on the results screen', async () => {
+    const { start, send, state, leave, gameRoom, env } = await lobby(2)
+    await start()
+    await send(0, 'forfeit', { confirmTeam: true })
+    await leave(0, false)
+    await leave(1, false)
+    const deadline = Math.max(...Object.values(state().players).map((p) => p.rejoinUntil!))
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(deadline)
+    try {
+      await gameRoom.alarm()
+      expect(state()).toBeNull()
+      const registry = env.MATCHMAKER.get(env.MATCHMAKER.idFromName('global')) as unknown as MatchmakerStub
+      expect(registry.unregister).toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   it('expires never-joined rooms and drains the last player during a wipe', async () => {

@@ -90,14 +90,15 @@ The core game server. Each room is a separate Durable Object instance.
 
 // GameState
 {
-  roomId: string,
+  roomCode: string,
   mode: 'solo' | 'coop',
   status: GameStatus,  // 'waiting' | 'countdown' | 'wipe_exit' | 'wipe_hold' | 'wipe_reveal' | 'playing' | 'game_over'
   tick: number,
   rngSeed: number,
   countdownRemaining: number | null,
   players: { [playerId]: Player },
-  readyPlayerIds: string[],
+  readyPlayerIds: string[], // Lobby readiness or co-op rematch votes on results
+  teamStats?: TeamStats,  // Only for games that started as co-op
   entities: Entity[],  // aliens, bullets, barriers, UFO
   wave: number,
   lives: number,
@@ -120,7 +121,8 @@ The core game server. Each room is a separate Durable Object instance.
 | `input` | Continuous key state `{ left: bool, right: bool }` |
 | `move` | Discrete movement for terminals without key release |
 | `shoot` | Fire player bullet (respects cooldown) |
-| `forfeit` | End game early (only during gameplay/wipe phases) |
+| `forfeit` | End active play or a wipe. Co-op requires `confirmTeam: true`. |
+| `rematch` | Set or withdraw a co-op replay vote while viewing results. |
 | `ping` | Liveness check, server responds with `pong` |
 
 #### Room Lifecycle
@@ -157,10 +159,25 @@ Created (POST /room)
     │
     │ all aliens dead OR players dead OR forfeit
     ▼
-┌───────────┐    5 min timeout    ┌─────────┐
-│ game_over │ ──────────────────► │ cleanup │
-└───────────┘                     └─────────┘
+┌───────────┐   room empty       ┌─────────┐
+│ game_over │ ─────────────────► │ cleanup │
+└───────────┘                    └─────────┘
+    │  co-op roster agrees
+    └──────────────────────────► waiting
 ```
+
+Co-op results reuse `readyPlayerIds` for replay votes. Each remaining player must opt in.
+Returning to the lobby preserves the room, session tokens, names and slot colours.
+The team readies up again with a fresh score, lives, controls and empty votes.
+Solo replay keeps its existing one-click path.
+
+An explicit leave (WebSocket code 4001) releases one seat immediately. During a
+match or co-op results, a lost connection or heartbeat timeout (4000) reserves
+the seat for 80 seconds and clears any results vote. Both clients display the
+remaining time using `rejoinUntil` in UTC milliseconds. Rejoining clears the
+timer. Leaving or expiry removes the seat and rechecks the remaining votes.
+Co-op `teamStats` persist through a disconnect and track shots, hits, perfect
+waves and last-player saves separately from score and lives.
 
 ### Matchmaker (`worker/src/Matchmaker.ts`)
 
@@ -526,11 +543,13 @@ goes directly to `wipe_hold`.
 ### Client → Server
 
 ```typescript
-{ type: 'join', name: string }
+{ type: 'join', name: string, compactSync?: true, packedSync?: 1 }
+{ type: 'rejoin', token: string, compactSync?: true, packedSync?: 1 }
 { type: 'ready' }
 { type: 'unready' }
 { type: 'start_solo' }
-{ type: 'forfeit' }                                // End game early
+{ type: 'forfeit', confirmTeam?: true }
+{ type: 'rematch', want: boolean }
 { type: 'input', held: { left: boolean, right: boolean } }
 { type: 'move', direction: 'left' | 'right' }
 { type: 'shoot' }
@@ -541,7 +560,11 @@ goes directly to `wipe_hold`.
 
 ```typescript
 // Full state sync
-{ type: 'sync', state: GameState, playerId?: string, config?: GameConfig }
+{ type: 'sync', state: GameState, playerId?: string, rejoinToken?: string, config?: GameConfig }
+
+// Optional tick formats defined in shared/protocol.ts
+{ type: 'sync', compact: true, state: CompactSync['state'] }
+{ type: 'sync', compact: true, packed: 1, state: PackedSync['state'] }
 
 // Game events
 { type: 'event', name: string, data: any }
@@ -554,21 +577,23 @@ goes directly to `wipe_hold`.
 { type: 'error', code: string, message: string }
 
 // Ping response
-{ type: 'pong', serverTime: number }
+{ type: 'pong', serverTime?: number }
 ```
 
 ---
 
 ## Scaling by Player Count
 
-Game difficulty scales with the number of players:
+The default `ship-v3` adds 25% of the solo alien fire rate per extra player.
+Each tick, the lowest surviving alien in each occupied column has the following
+chance to fire. These defaults stay constant across waves.
 
-| Players | Lives | Alien Speed | Grid Size | Alien Shots/s |
-|---------|-------|-------------|-----------|---------------|
-| 1 (solo) | 3 | 1.0x | 11x5 | 0.5 |
-| 2 | 5 each | 1.25x | 11x5 | 0.75 |
-| 3 | 5 each | 1.5x | 13x5 | 1.0 |
-| 4 | 5 each | 1.75x | 13x6 | 1.25 |
+| Players | Lives | Alien speed | Grid size | Fire multiplier | Fire chance per tick |
+|---------|-------|-------------|-----------|-----------------|----------------------|
+| 1 (solo) | 3 | 1.0x | 11x5 | 1.0x | 1.6% |
+| 2 | 5 each | 1.25x | 11x5 | 1.25x | 2.0% |
+| 3 | 5 each | 1.5x | 11x5 | 1.5x | 2.4% |
+| 4 | 5 each | 1.75x | 11x6 | 1.75x | 2.8% |
 
 ### Player Spawn Positions
 
@@ -583,32 +608,29 @@ Game difficulty scales with the number of players:
 
 ```typescript
 // Alien movement interval (lower = faster)
-alienMoveIntervalTicks = baseInterval / speedMultiplier
+alienMoveIntervalTicks = Math.max(1, Math.floor(baseInterval / speedMultiplier))
 
-// Alien shooting probability per tick
-alienShootProbability = shotsPerSecond / 30  // 30Hz tick rate
+// Fire chance per occupied column per tick
+alienShootProbability = difficulty.base.alienShootRate * shootMult
 ```
 
 ---
 
 ## State Synchronization
 
-The server uses **full state sync** - every tick, all connected clients receive the complete `GameState`.
+Every active tick carries the complete ordered list of entities and current player state. The server selects a format for each WebSocket using the capabilities on its join or rejoin message. It encodes each requested format once per broadcast. Old and new clients can share a room.
 
-### Why Full Sync?
+| Capability | Tick format |
+|---|---|
+| None | Full game state |
+| `compactSync: true` | Omit the unchanged config and difficulty |
+| `packedSync: 1` | Compact state with versioned entity tuples, including barrier segments |
 
-| Advantage | Description |
-|-----------|-------------|
-| Simplicity | No client-side prediction or reconciliation |
-| Correctness | Clients always have ground truth |
-| Debuggability | Easy to inspect state at any point |
-| Suitable for 30Hz | Low tick rate makes bandwidth acceptable |
+Both clients advertise both capabilities. The [shared codec](../shared/sync.ts) keeps an entity as a plain object if its shape differs from the [v1 tuple definition](../shared/protocol.ts). Future changes to tuple order or meaning require a new negotiated version.
 
-### Sync Points
+Join, rejoin, game start, game over and every 300th game tick use the full format. A new socket starts without cached settings and waits for a full snapshot before decoding compact updates. Each later tick can be decoded using those settings alone, even if a prior tick was missed.
 
-- **On Join**: Client receives full state + their `playerId` + game config
-- **Every Tick**: All clients receive complete game state
-- **Tick Counter**: Clients can detect missed frames via `state.tick`
+The clients read the reconstructed state for prediction and interpolation. The server remains authoritative for movement, collisions, timing and score.
 
 ---
 
@@ -625,8 +647,8 @@ wipe phase transitions,               → persist = true (reducer)
 game_start, game_over, next_wave,     → persist = true (GameRoom shell)
 forfeit                               → persist = true (GameRoom shell)
 
-// Not persisted (too frequent)
-tick, input, move, shoot              → persist = false
+// The room also checkpoints every 15 ticks during active play.
+// Input, move and shoot rely on the next checkpoint or lifecycle save.
 ```
 
 ### Cold Start Recovery
@@ -771,6 +793,6 @@ worker/
 | **Pure Reducer** | Game logic is a pure function: `(state, action) → state` |
 | **Input Queuing** | Messages queued, processed atomically each tick |
 | **Seeded RNG** | Deterministic alien behavior from tick + seed |
-| **Full State Sync** | Simple correctness over bandwidth optimization |
+| **Snapshot sync** | Complete entity lists with opt-in packing and periodic full refreshes |
 | **Server-Controlled Wipe** | Wave transitions timed server-side (wipe_exit → wipe_hold → wipe_reveal) |
 | **Wide Events** | One context-rich JSON log per request |

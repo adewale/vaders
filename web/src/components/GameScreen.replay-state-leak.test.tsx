@@ -97,25 +97,23 @@ describe('GameScreen in-place replay: renderer state does not leak across matche
     // GameScreen never unmounted.
     const fresh = makeState(0, { status: 'playing', lives: 3, entities: [] })
     rerender(<GameScreen state={fresh} playerId={null} prevState={gameOver} />)
-    buildDrawCommands(fresh, null, gameOver)
+    const freshDraws = buildDrawCommands(fresh, null, gameOver)
 
     // ── Assertion: no state leaked from match 1 into match 2. ──
     // We check every accumulator field. Advance-state fields
-    // (lastProcessedTick, prevGameStatus, barrierLastHealth,
-    // trackedPrevBulletIds) legitimately reflect the new match's
+    // (lastProcessedTick, prevGameStatus) legitimately reflect the new match's
     // current tick — those are not expected to match _RESET_MATCH_STATE
     // exactly after a buildDrawCommands call.
     const reset = _getMatchStateForTests()
     expect(reset.seenDeadAlienIdsSize).toBe(0)
     expect(reset.seenDeadUfoIdsSize).toBe(0)
     expect(reset.confettiStarted).toBe(false)
-    expect(reset.barrierDamageScarsSize).toBe(0)
     expect(reset.barrierShimmersLength).toBe(0)
     expect(reset.scoreBumpTicks).toBe(0)
     expect(reset.lastScoreBumpTick).toBe(_RESET_MATCH_STATE.lastScoreBumpTick)
     expect(reset.waveBurstTicks).toBe(0)
     expect(reset.fightFlashTicks).toBe(0)
-    expect(reset.clearedFlashTicks).toBe(0)
+    expect(freshDraws.some((c) => 'kind' in c && c.kind?.startsWith('wave-flash-cleared'))).toBe(false)
     expect(reset.shakeTicks).toBe(0)
     expect(reset.shakeIntensity).toBe(0)
     expect(reset.shakeDuration).toBe(0)

@@ -35,7 +35,7 @@ export function getScaledConfig(playerCount: number, wave: number, difficulty: D
 
   return {
     alienMoveIntervalTicks: Math.max(1, Math.floor(difficulty.base.alienMoveIntervalTicks / speedMult)),
-    alienShootProbability: difficulty.base.alienShootRate * shootMult, // ~0.016 to 0.040 per tick (default)
+    alienShootProbability: difficulty.base.alienShootRate * shootMult, // Per occupied column per tick
     alienCols: entry.cols,
     alienRows: entry.rows,
     lives,

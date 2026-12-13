@@ -168,33 +168,21 @@ describe('Contract B — local-player discriminability', () => {
         const state = coopState(playerCount)
         const playerId = `player-${localSlot}`
         const commands = buildDrawCommands(state, playerId, null, 1, 1)
-        // Find at least one command keyed specifically to "local" identity.
-        // The canonical marker is `hud-player-legend-local-marker`, but the
-        // contract leaves room for additional markers (e.g., a mini-badge
-        // over the local ship) — any `*-local-*` kind counts.
-        return commands.some((c) => {
-          const k = (c as { kind?: string }).kind
-          return typeof k === 'string' && k.includes('local')
-        })
+        // A legend alone doesn't locate the ship in the playfield.
+        return commands.filter((c) => 'kind' in c && c.kind === 'player-local-marker').length === 1
       }),
       { numRuns: 12 },
     )
   })
 
-  it('solo play (1 player) does NOT emit a local marker — single ship is self-identifying', () => {
-    // Solo has exactly one ship on screen, so a local marker carries no
-    // information. The HUD player legend (which renders the marker)
-    // deliberately only activates at ≥2 players. Contract records this
-    // as a design choice so a future "always show marker" regression
-    // trips the test.
+  it('solo keeps the same local hull marking without a multiplayer HUD or numbered badge', () => {
     const state = coopState(2) // coopState minimum is 2
     state.players = { 'player-1': state.players['player-1'] }
     state.mode = 'solo'
     const commands = buildDrawCommands(state, 'player-1', null, 1, 1)
-    const hasLocalMarker = commands.some(
-      (c) => typeof (c as { kind?: string }).kind === 'string' && (c as { kind: string }).kind.includes('local'),
-    )
-    expect(hasLocalMarker).toBe(false)
+    expect(commands.filter((c) => 'kind' in c && c.kind === 'player-local-marker')).toHaveLength(1)
+    expect(commands.some((c) => 'kind' in c && c.kind?.startsWith('hud-player-legend'))).toBe(false)
+    expect(commands.some((c) => 'kind' in c && c.kind === 'player-overlap-badge')).toBe(false)
   })
 
   it('playerId = null suppresses the local marker', () => {
@@ -303,6 +291,9 @@ const STATIC_PLAYER_OWNED_KINDS: Record<string, string> = {
   'bullet-ember': 'orange ember particles, palette is red/warm by design',
   'bullet-spark': 'yellow spark flash, palette is warm by design',
   'bullet-aura': 'alien-bullet-only decoration',
+  'bullet-enemy-outline': 'dark edge separating threats from debris',
+  'bullet-enemy-fin': 'red directional mark on enemy shots',
+  'bullet-enemy-core': 'steady high-contrast centre of an enemy shot',
   'bullet-fizzle': 'slot-threaded via blend, skip strict check',
   // Player highlights that are specular (white) across any hull colour
   'player-cockpit': 'specular highlight — white reads right on any hue',
@@ -313,6 +304,13 @@ const STATIC_PLAYER_OWNED_KINDS: Record<string, string> = {
   'player-afterburner-edge': 'warm ember edge, palette by design',
   'player-exhaust': 'warm orange ember, palette by design',
   'player-shield-bubble': 'cyan shield effect, palette by design',
+  'player-shield-tab': 'shield status for a stacked ship',
+  'player-shield-label': 'local protection status',
+  'player-local-marker': 'white chevron on the local hull',
+  'player-local-keyline': 'dark contrast behind the chevron',
+  'player-local-underline': 'white line below the local slot',
+  'player-overlap-number': 'dark numeral on slot-coloured background',
+  'player-label-back': 'dark backing for text over debris',
   'player-halo': 'respawn halo — separate colour logic',
   'player-impact-shield': 'now slot-tinted (bug #5); kept listed for audit trail',
   'player-warning-pulse': 'red low-health warning, palette by design',
@@ -324,7 +322,9 @@ describe('Contract D — every entity-owned kind is classified', () => {
     const state = coopState(3, { tick: 20 })
     const bullet1 = coopBullet(1, { id: 'b1', ownerId: 'player-1' })
     const bullet2 = coopBullet(2, { id: 'b2', ownerId: 'player-2' })
-    state.entities = [bullet1, bullet2]
+    state.entities = [bullet1, bullet2, coopBullet(3, { id: 'ab', ownerId: null, dy: 1 })]
+    state.players['player-1'].x = state.players['player-2'].x
+    state.players['player-1'].invulnerableUntilTick = 30
     const commands = buildDrawCommands(state, 'player-1', null, 1, 1)
 
     const seenKinds = new Set<string>()
@@ -354,6 +354,8 @@ describe('Contract D — every entity-owned kind is classified', () => {
       'player-trail',
       'player-afterburner-core',
       'player-impact-shield',
+      'player-overlap-badge',
+      'player-respawn-label',
     ])
 
     const unclassified = [...seenKinds].filter((k) => !classified.has(k))

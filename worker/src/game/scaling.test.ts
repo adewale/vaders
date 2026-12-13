@@ -14,19 +14,17 @@ describe('getScaledConfig', () => {
   describe('DEFAULT_DIFFICULTY reproduces shipped values (golden)', () => {
     const golden = {
       1: { alienMoveIntervalTicks: 18, shootMult: 1.0, alienCols: 11, alienRows: 5, lives: 3, barriers: 3 },
-      2: { alienMoveIntervalTicks: 14, shootMult: 1.5, alienCols: 11, alienRows: 5, lives: 5, barriers: 4 },
-      3: { alienMoveIntervalTicks: 12, shootMult: 2.0, alienCols: 11, alienRows: 5, lives: 5, barriers: 4 },
-      4: { alienMoveIntervalTicks: 10, shootMult: 2.5, alienCols: 11, alienRows: 6, lives: 5, barriers: 4 },
+      2: { alienMoveIntervalTicks: 14, shootMult: 1.25, alienCols: 11, alienRows: 5, lives: 5, barriers: 4 },
+      3: { alienMoveIntervalTicks: 12, shootMult: 1.5, alienCols: 11, alienRows: 5, lives: 5, barriers: 4 },
+      4: { alienMoveIntervalTicks: 10, shootMult: 1.75, alienCols: 11, alienRows: 6, lives: 5, barriers: 4 },
     } as const
 
     for (const playerCount of [1, 2, 3, 4] as const) {
-      it(`${playerCount} player(s): exact ship-v2 values`, () => {
+      it(`${playerCount} player(s): exact ship-v3 values`, () => {
         const expected = golden[playerCount]
         const scaled = getScaledConfig(playerCount, 1, DEFAULT_DIFFICULTY)
 
         expect(scaled.alienMoveIntervalTicks).toBe(expected.alienMoveIntervalTicks)
-        // Exact equality: same floats, same multiplication as the old code
-        // (0.016 * shootMult), so this must be bit-identical — not toBeCloseTo.
         expect(scaled.alienShootProbability).toBe(DEFAULT_CONFIG.baseAlienShootRate * expected.shootMult)
         expect(scaled.alienCols).toBe(expected.alienCols)
         expect(scaled.alienRows).toBe(expected.alienRows)
@@ -35,11 +33,11 @@ describe('getScaledConfig', () => {
       })
     }
 
-    it('shoot probabilities are the documented 0.016 / 0.024 / 0.032 / 0.040 per tick', () => {
+    it('shoot probabilities are the documented 0.016 / 0.020 / 0.024 / 0.028 per tick', () => {
       expect(getScaledConfig(1, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.016, 10)
-      expect(getScaledConfig(2, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.024, 10)
-      expect(getScaledConfig(3, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.032, 10)
-      expect(getScaledConfig(4, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.04, 10)
+      expect(getScaledConfig(2, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.02, 10)
+      expect(getScaledConfig(3, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.024, 10)
+      expect(getScaledConfig(4, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.028, 10)
     })
 
     it('DEFAULT_DIFFICULTY base rates match DEFAULT_CONFIG base rates', () => {
@@ -47,8 +45,8 @@ describe('getScaledConfig', () => {
       expect(DEFAULT_DIFFICULTY.base.alienMoveIntervalTicks).toBe(DEFAULT_CONFIG.baseAlienMoveIntervalTicks)
     })
 
-    it('is named ship-v2 with shared lives and a zero wave ramp', () => {
-      expect(DEFAULT_DIFFICULTY.name).toBe('ship-v2')
+    it('is named ship-v3 with shared lives and a zero wave ramp', () => {
+      expect(DEFAULT_DIFFICULTY.name).toBe('ship-v3')
       expect(DEFAULT_DIFFICULTY.livesMode).toBe('shared')
       expect(DEFAULT_DIFFICULTY.waveRamp).toEqual({ speedPctPerWave: 0, shootPctPerWave: 0, maxWaveForRamp: 8 })
     })
@@ -139,8 +137,8 @@ describe('getScaledConfig', () => {
       const scaled = getScaledConfig(2, 3, config)
       // speedMult(3) = 1.25 * 1.2 = 1.5 → floor(18 / 1.5) = 12
       expect(scaled.alienMoveIntervalTicks).toBe(12)
-      // shootMult(3) = 1.5 * 1.4 = 2.1 → 0.016 * 2.1 = 0.0336
-      expect(scaled.alienShootProbability).toBeCloseTo(0.0336, 10)
+      // shootMult(3) = 1.25 * 1.4 = 1.75 → 0.016 * 1.75 = 0.028
+      expect(scaled.alienShootProbability).toBeCloseTo(0.028, 10)
     })
 
     it('ramp caps at maxWaveForRamp', () => {

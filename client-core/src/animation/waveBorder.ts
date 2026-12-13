@@ -7,6 +7,8 @@
 // 3. Radial ripple expanding from center toward the border
 
 import { clamp } from './easing'
+import { waveColors } from './waveTheme'
+export { WAVE_COLORS } from './waveTheme'
 import { interpolateGradient, getWaveGradient } from './gradient'
 
 // ─── Braille Density Table ──────────────────────────────────────────────────
@@ -84,18 +86,6 @@ const RIPPLE_MIN_INTENSITY = 0.15 // minimum intensity when ripple reaches borde
 /** Terminal cells are ~2:1 aspect ratio (taller than wide). */
 export const ASPECT_RATIO = 0.5
 
-/** Per-wave rainbow color palette. Each entry is [borderColor, rippleColor]. */
-export const WAVE_COLORS: readonly [string, string][] = [
-  ['#ff0000', '#ff6666'], // Wave 1: Red
-  ['#ff8800', '#ffbb44'], // Wave 2: Orange
-  ['#ffff00', '#ffff88'], // Wave 3: Yellow
-  ['#00ff00', '#66ff66'], // Wave 4: Green
-  ['#00ffff', '#88ffff'], // Wave 5: Cyan
-  ['#5555ff', '#8888ff'], // Wave 6: Blue
-  ['#8800ff', '#bb66ff'], // Wave 7: Indigo
-  ['#ff00ff', '#ff88ff'], // Wave 8: Magenta
-]
-
 // ─── WaveBorderAnimation ────────────────────────────────────────────────────
 
 export class WaveBorderAnimation {
@@ -135,9 +125,7 @@ export class WaveBorderAnimation {
     this.config = config
 
     // Select wave colors from rainbow palette
-    const colorIndex = (((config.waveNumber - 1) % WAVE_COLORS.length) + WAVE_COLORS.length) % WAVE_COLORS.length
-    const [waveBorder] = WAVE_COLORS[colorIndex]
-    this.borderColor = waveBorder
+    this.borderColor = waveColors(config.waveNumber)[0]
 
     // Ripple gradient: same colors as the digit art, interpolated across box width
     const gradientStops = getWaveGradient(config.waveNumber)

@@ -21,18 +21,19 @@ export interface HintsBarProps {
  */
 export function HintsBar({ hints, screen }: HintsBarProps): React.ReactElement | null {
   if (useDevice().touch || hints.length === 0) return null
+  const results = screen === 'game-over'
 
   return (
     <footer
       data-testid="hints-bar"
       data-role={screen}
       style={{
-        position: 'absolute',
+        position: results ? 'static' : 'absolute',
         left: 0,
         right: 0,
         bottom: 0,
-        padding: '8px 16px',
-        color: COLORS.ui.dim,
+        padding: results ? '8px 0' : '8px 16px',
+        color: results ? COLORS.ui.label : COLORS.ui.dim,
         fontSize: 14,
         fontFamily: 'var(--font-body)',
         textAlign: 'center',

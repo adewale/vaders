@@ -152,7 +152,22 @@ function renderAtlas(type: AtlasSpriteType, frame: Frame, brightColor: string, d
     /* ignore */
   }
 
+  // Neighbouring pixels cast glow into the eyes and saucer windows.
+  // Clear only enclosed gaps on the face row, preserving the outer halo.
+  if (type !== 'player') {
+    const y = type === 'octopus' || type === 'ufo' ? 2 : 3
+    const line = pixels[y]
+    const end = line.lastIndexOf(1)
+    for (let x = line.indexOf(1) + 1; x < end; x++) {
+      if (!line[x] && pixels[y - 1][x] && pixels[y + 1][x]) {
+        ctx.clearRect(x * cellW, y * cellH, cellW, cellH)
+      }
+    }
+  }
+
   // Per-cell highlight (top-left) and shadow (bottom-right)
+  // Soften the single-pixel bevels without changing the two base colours.
+  ctx.globalAlpha = 0.45
   const highlight = scaleHex(brightColor, 1.3)
   const shadow = scaleHex(darkColor, 0.7)
   for (let row = 0; row < rows; row++) {
@@ -172,6 +187,7 @@ function renderAtlas(type: AtlasSpriteType, frame: Frame, brightColor: string, d
     }
   }
 
+  ctx.globalAlpha = 1
   return canvas
 }
 

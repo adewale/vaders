@@ -39,16 +39,16 @@ function PlayerRow({ player, isReady, isCurrentPlayer }: PlayerRowProps) {
 
   // Ready indicator: braille density when supported, filled box fallback
   const braille = supportsBraille(getTerminalCapabilities())
-  const readyIndicator = braille ? (isReady ? '[\u28FF]' : '[\u2800]') : isReady ? '[■]' : '[ ]'
+  const readyIndicator = braille ? (isReady ? '[\u28FF]' : '[\u2800]') : isReady ? '[X]' : '[ ]'
   const readyText = isReady ? 'READY' : 'waiting'
 
   return (
-    <box>
+    <box flexDirection="row" height={1}>
       {/* Ship sprite in player color */}
       <text fg={playerColor}>{shipSprite}</text>
       <box width={2} />
       {/* Player name in player color */}
-      <text fg={playerColor} width={24}>
+      <text fg={playerColor} width={34} wrapMode="none">
         {displayName}
       </text>
       <box flexGrow={1} />
@@ -68,10 +68,10 @@ function EmptySlot({ slot }: EmptySlotProps) {
   const colors = getColors()
 
   // Use dashes to indicate empty ship slot
-  const emptyShip = '─────'
+  const emptyShip = supportsBraille() ? '───────' : '-------'
 
   return (
-    <box>
+    <box flexDirection="row" height={1}>
       <text fg={colors.ui.dim}>{emptyShip}</text>
       <box width={2} />
       <text fg={colors.ui.dim} width={24}>

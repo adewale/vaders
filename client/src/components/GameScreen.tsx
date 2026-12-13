@@ -2,28 +2,39 @@
 // Main game screen rendering with 2-line sprites and color cycling effects
 
 import { useEffect, useRef } from 'react'
+import { TextAttributes } from '@opentui/core'
 import type { GameState, Player, BarrierEntity, ClassicAlienType, UFOEntity, AlienEntity } from '../../../shared/types'
 import { LAYOUT, getAliens, getBullets, getBarriers, getUFOs } from '../../../shared/types'
 import type { ServerEvent } from '../../../shared/protocol'
-import { SPRITES, SPRITE_SIZE, COLORS, GRADIENT_COLORS, getPlayerColor, getAnimationFrame } from '../sprites'
+import { waveAward } from '../../../shared/team'
+import { getSprites, SPRITE_SIZE, COLORS, GRADIENT_COLORS, getPlayerColor, getAnimationFrame } from '../sprites'
+import { isTeamGame, localStatus, shipMarkers, shipStatus, type ShipMarker } from '../gameReadability'
 import { MusicManager } from '../audio/MusicManager'
-import { SYMBOLS as SYM } from '../capabilities'
+import { ASCII_BORDER, ASCII_SYMBOLS, UNICODE_SYMBOLS } from '../capabilities'
+import { TeamControls } from './TeamControls'
 import { useTerminalSize } from '../hooks/useTerminalSize'
 import { useEntranceAnimation } from '../hooks/useEntranceAnimation'
 import { useInterpolation } from '../hooks/useInterpolation'
 import { useDissolveEffects } from '../hooks/useDissolveEffects'
-import { useDamageFeedback } from '../hooks/useDamageFeedback'
+import { isReduceMotionEnabled, useDamageFeedback } from '../hooks/useDamageFeedback'
+import { waveClearFrame } from '../../../client-core/src/animation/waveTheme'
 import { useStarfield } from '../hooks/useStarfield'
-import { convertColorForTerminal, getTerminalCapabilities } from '../terminal'
+import { starX } from '../animation/starfield'
+import { formationPose } from '../../../client-core/src/animation/formation'
+import { convertColorForTerminal, getTerminalCapabilities, supportsBraille } from '../terminal'
 
 // Terminal-compatible color cycling effects
 import { getUFOColor } from '../effects'
+
+const MARKER_Y = LAYOUT.PLAYER_Y + SPRITE_SIZE.player.height
+const BACKGROUND = '#080d19'
 
 interface GameScreenProps {
   state: GameState
   currentPlayerId: string
   isMuted?: boolean
   isMusicMuted?: boolean
+  confirmForfeit?: boolean
   lastEvent?: ServerEvent | null
   prevState?: GameState | null
 }
@@ -33,18 +44,23 @@ export function GameScreen({
   currentPlayerId,
   isMuted = false,
   isMusicMuted = false,
+  confirmForfeit = false,
   lastEvent = null,
   prevState = null,
 }: GameScreenProps) {
-  const { terminalWidth, terminalHeight, gameWidth, gameHeight, offsetX, offsetY, isTooSmall } = useTerminalSize()
+  const { terminalWidth, terminalHeight, gameWidth, gameHeight, offsetX, isTooSmall } = useTerminalSize()
   const caps = getTerminalCapabilities()
+  const unicode = supportsBraille(caps)
+  const symbols = unicode ? UNICODE_SYMBOLS : ASCII_SYMBOLS
+  const shots = getSprites().bullet
 
   const { entities, players, score, wave, mode, status } = state
   const aliens = getAliens(entities)
+  const pose = formationPose(aliens)
   const bullets = getBullets(entities)
   const barriers = getBarriers(entities)
   const ufos = getUFOs(entities)
-  const playerCount = Object.keys(players).length
+  const roster = Object.values(players).sort((a, b) => a.slot - b.slot)
   const currentPlayer = players[currentPlayerId]
   const myLives = currentPlayer?.lives ?? 0
   const maxLives = state.maxLives
@@ -101,21 +117,19 @@ export function GameScreen({
   // Update interpolation system when entities change
   useEffect(() => {
     // Only interpolate during active gameplay
-    if (status !== 'playing') return
+    if (status !== 'playing' || lastTickRef.current === state.tick) return
 
     const tick = state.tick
 
     // Mark new tick start for interpolation timing
-    if (lastTickRef.current !== tick) {
-      lastTickRef.current = tick
-      markTick(tick)
-    }
+    lastTickRef.current = tick
+    markTick(tick)
 
     // Update all moving entities for interpolation
     const movingEntities = [
       // Players
       ...Object.values(players)
-        .filter((p) => p.alive)
+        .filter((p) => p.alive && p.id !== currentPlayerId)
         .map((p) => ({
           id: `player-${p.id}`,
           x: p.x,
@@ -127,22 +141,14 @@ export function GameScreen({
         x: b.x,
         y: b.y,
       })),
-      // UFOs
-      ...ufos
-        .filter((u) => u.alive)
-        .map((u) => ({
-          id: `ufo-${u.id}`,
-          x: u.x,
-          y: u.y,
-        })),
     ]
 
     updateEntities(movingEntities, tick)
-  }, [state.tick, status, players, bullets, ufos, updateEntities, markTick])
+  }, [state.tick, status, players, bullets, currentPlayerId, updateEntities, markTick])
 
   // Get interpolated position for a player
   const getPlayerVisualX = (player: Player): number => {
-    if (status !== 'playing') return player.x
+    if (status !== 'playing' || player.id === currentPlayerId) return player.x
     const pos = getInterpolatedPosition(`player-${player.id}`)
     return pos?.x ?? player.x
   }
@@ -156,7 +162,11 @@ export function GameScreen({
 
   // ─── Starfield Background ─────────────────────────────────────────────────
   const getStarCells = useStarfield({ unicode: caps.supportsUnicode })
-  const starCells = getStarCells(state.tick)
+  const reducedMotion = isReduceMotionEnabled()
+  const starTick = reducedMotion ? 0 : state.tick
+  const starCells = getStarCells(starTick, wave)
+  const clear = status === 'wipe_exit' ? waveClearFrame(wave, state.wipeTicksRemaining, reducedMotion) : null
+  const award = clear && waveAward(state)
 
   // ─── Dissolve Effects ──────────────────────────────────────────────────────
   const { cells: dissolveCells } = useDissolveEffects(state, prevState, lastEvent)
@@ -190,25 +200,40 @@ export function GameScreen({
     )
   }
 
+  const markers = shipMarkers(roster, currentPlayerId, getPlayerVisualX)
+  const statusText = currentPlayer && localStatus(currentPlayer, state.tick, state.config.tickIntervalMs)
+  // With no margin a shake can clip the ship or its ID at the wall. Keep the damage flash.
+  const shakeDx = offsetX > 0 ? damage.shakeDx : 0
+
   return (
     // Outer box fills terminal, inner box is centered game
     <box width={terminalWidth} height={terminalHeight} justifyContent="center" alignItems="center">
-      <box flexDirection="column" width={gameWidth} height={gameHeight}>
+      <box flexDirection="column" width={gameWidth} height={gameHeight} backgroundColor={BACKGROUND}>
         {/* Header */}
-        <box height={1} paddingLeft={1} paddingRight={1}>
+        <box flexDirection="row" height={1} paddingLeft={1} paddingRight={1} gap={2}>
           <text fg={COLORS.ui.title}>
             <b>VADERS</b>
           </text>
+          <text fg={COLORS.ui.label}>{mode === 'solo' ? 'SOLO' : `${roster.length}P CO-OP`}</text>
+          {currentPlayer && (
+            <text fg={getPlayerColor(currentPlayer.slot)}>
+              <b>YOU ^P{currentPlayer.slot}</b>
+            </text>
+          )}
+          {statusText && (
+            <text fg={COLORS.ui.warning}>
+              <b>{statusText}</b>
+            </text>
+          )}
+          {isMuted && <text fg={COLORS.ui.label}>SFX OFF</text>}
+          {isMusicMuted && <text fg={COLORS.ui.label}>MUSIC OFF</text>}
+          {MusicManager.getInstance().hasError() && <text fg={COLORS.ui.lives}>MUSIC ERR</text>}
           <box flexGrow={1} />
-          <text fg={COLORS.ui.unselected}>{mode === 'solo' ? 'SOLO' : `${playerCount}P CO-OP`}</text>
-          <box width={2} />
           <text fg={COLORS.ui.score}>SCORE:{score.toString().padStart(6, '0')}</text>
-          <box width={2} />
           <text fg={COLORS.ui.wave}>WAVE:{wave}</text>
-          <box width={2} />
           <text fg={COLORS.ui.lives}>
-            {SYM.heart.repeat(myLives)}
-            <span fg={COLORS.ui.livesEmpty}>{SYM.heartEmpty.repeat(Math.max(0, maxLives - myLives))}</span>
+            LIVES {symbols.heart.repeat(myLives)}
+            <span fg={COLORS.ui.label}>{symbols.heartEmpty.repeat(Math.max(0, maxLives - myLives))}</span>
           </text>
         </box>
 
@@ -228,25 +253,30 @@ export function GameScreen({
         )}
 
         {/* Game Area */}
-        <box
-          flexGrow={1}
-          position="relative"
-          left={damage.shakeDx}
-          borderStyle="single"
-          borderColor={damage.flash ? COLORS.ui.error : COLORS.ui.border}
-        >
+        <box height={gameHeight - 2} position="relative" left={shakeDx} overflow="hidden">
           {/* Starfield background — rendered first so everything draws on top */}
-          {starCells.map((star, i) => (
+          {starCells.map((star) => (
             <text
-              key={`s-${i}`}
+              key={`s-${star.x}-${star.y}`}
               position="absolute"
               top={star.y}
-              left={star.x}
+              left={Math.floor(starX(star, starTick, gameWidth))}
               fg={convertColorForTerminal(star.color, caps)}
             >
               {star.char}
             </text>
           ))}
+
+          {/* A layout border would inset every coordinate, losing the last ship column and marker row. */}
+          <box
+            position="absolute"
+            width={gameWidth}
+            height={gameHeight - 2}
+            border
+            shouldFill={false}
+            customBorderChars={unicode ? undefined : ASCII_BORDER}
+            borderColor={damage.flash ? COLORS.ui.error : COLORS.ui.border}
+          />
 
           {/* UFOs - top of screen */}
           {ufos
@@ -260,24 +290,8 @@ export function GameScreen({
             .filter((a) => a.alive)
             .map((alien) => {
               const pos = getAlienVisualPosition(alien)
-              return <AlienSprite key={`alien-${alien.id}`} x={pos.x} y={pos.y} type={alien.type} tick={state.tick} />
+              return <AlienSprite key={`alien-${alien.id}`} x={pos.x} y={pos.y} type={alien.type} pose={pose} />
             })}
-
-          {/* Bullets */}
-          {bullets.map((bullet) => {
-            const pos = getBulletVisualPosition(bullet)
-            return (
-              <text
-                key={`bullet-${bullet.id}`}
-                position="absolute"
-                top={Math.round(pos.y)}
-                left={Math.round(pos.x)}
-                fg={bullet.dy < 0 ? COLORS.bullet.player : COLORS.bullet.alien}
-              >
-                {bullet.dy < 0 ? SPRITES.bullet.player : SPRITES.bullet.alien}
-              </text>
-            )
-          })}
 
           {/* Barriers - 2 line sprites */}
           {barriers.map((barrier) => (
@@ -286,39 +300,87 @@ export function GameScreen({
 
           {/* Dissolve/shimmer effects — index keys are correct here because the
              entire array is replaced each frame (no stable identity needed) */}
-          {dissolveCells.map((cell, i) => (
+          {dissolveCells.map(
+            (cell, i) =>
+              cell.y < MARKER_Y && (
+                <text
+                  key={`d-${i}`}
+                  position="absolute"
+                  top={cell.y}
+                  left={cell.x}
+                  fg={convertColorForTerminal(cell.color, caps)}
+                >
+                  {cell.char}
+                </text>
+              ),
+          )}
+
+          {clear?.sparks.map((spark) => (
             <text
-              key={`d-${i}`}
+              key={`wave-${spark.id}`}
               position="absolute"
-              top={cell.y}
-              left={cell.x}
-              fg={convertColorForTerminal(cell.color, caps)}
+              top={Math.round(spark.y * (gameHeight - 2))}
+              left={Math.round(spark.x * gameWidth)}
+              fg={convertColorForTerminal(spark.color, caps)}
             >
-              {cell.char}
+              {spark.alpha < 0.5 ? '.' : spark.id % 2 === 0 ? '*' : '+'}
             </text>
           ))}
+          {clear && clear.alpha > 0 && (
+            <box
+              position="absolute"
+              top={Math.floor((gameHeight - 2) / 2)}
+              width={gameWidth}
+              alignItems="center"
+              zIndex={7}
+            >
+              <text bg={BACKGROUND} fg={caps.supportsTrueColor ? clear.color : '#ffffff'}>
+                <b>WAVE CLEARED!</b>
+              </text>
+              {award && (
+                <text bg={BACKGROUND} fg={COLORS.ui.score}>
+                  <b>{award}</b>
+                </text>
+              )}
+            </box>
+          )}
 
-          {/* Players - 2 line sprites */}
-          {Object.values(players).map((player) => (
-            <PlayerShip
-              key={player.id}
-              player={player}
-              visualX={getPlayerVisualX(player)}
-              isCurrentPlayer={player.id === currentPlayerId}
-              tick={state.tick}
-            />
+          {markers.map((marker) => (
+            <PlayerShip key={marker.player.id} marker={marker} tick={state.tick} />
           ))}
+
+          {/* A single solid cell for danger, above debris, ships and crossing friendly shots. */}
+          {bullets.map((bullet) => {
+            const pos = getBulletVisualPosition(bullet)
+            const y = Math.round(pos.y)
+            if (y <= 0 || y >= MARKER_Y) return null
+            const enemy = bullet.dy > 0
+            return (
+              <text
+                key={`bullet-${bullet.id}`}
+                position="absolute"
+                top={y}
+                left={Math.round(pos.x)}
+                zIndex={enemy ? 5 : 4}
+                fg={enemy ? (caps.supportsTrueColor ? '#ff8147' : '#ffff00') : COLORS.bullet.player}
+                bg={BACKGROUND}
+                attributes={enemy ? TextAttributes.INVERSE | TextAttributes.BOLD : TextAttributes.NONE}
+              >
+                {enemy ? shots.alien : shots.player}
+              </text>
+            )
+          })}
         </box>
 
         {/* Status Bar */}
-        <box height={1} paddingLeft={1} paddingRight={1}>
-          <text fg={COLORS.ui.unselected}>Arrows Move SPACE Shoot M Mute N Music Q Quit</text>
+        <box flexDirection="row" height={1} paddingLeft={1} paddingRight={1}>
+          <text fg={COLORS.ui.label}>
+            Arrows Move SPACE Shoot M/N Mute X {isTeamGame(state) ? 'Menu' : 'End'} Q Quit
+          </text>
           <box flexGrow={1} />
-          {isMuted && <text fg={COLORS.ui.dim}>[SFX OFF] </text>}
-          {isMusicMuted && <text fg={COLORS.ui.dim}>[MUSIC OFF] </text>}
-          {MusicManager.getInstance().hasError() && <text fg={COLORS.ui.error}>[MUSIC ERR] </text>}
-          <PlayerScores players={players} currentPlayerId={currentPlayerId} />
+          <PlayerScores roster={roster} currentPlayerId={currentPlayerId} tick={state.tick} heart={symbols.heart} />
         </box>
+        <TeamControls state={state} playerId={currentPlayerId} confirmForfeit={confirmForfeit} />
       </box>
     </box>
   )
@@ -327,74 +389,97 @@ export function GameScreen({
 // ─── Game Sprites ──────────────────────────────────────────────────────────────
 
 // 2-line alien sprite with animation frames and gradient colors
-function AlienSprite({ x, y, type, tick }: { x: number; y: number; type: ClassicAlienType; tick: number }) {
-  const frames = SPRITES.alien[type]
-  const frame = getAnimationFrame(frames, tick)
+function AlienSprite({ x, y, type, pose }: { x: number; y: number; type: ClassicAlienType; pose: 'a' | 'b' }) {
+  const frame = getSprites().alien[type][pose]
   const gradient = GRADIENT_COLORS.alien[type]
   return (
     <box position="absolute" top={y} left={x} flexDirection="column">
       <text fg={gradient.bright}>{frame[0]}</text>
-      <text fg={gradient.dark}>{frame[1]}</text>
+      <text fg={getTerminalCapabilities().supportsTrueColor ? gradient.dark : gradient.bright}>{frame[1]}</text>
     </box>
   )
 }
 
-// 2-line player sprite
-function PlayerShip({
-  player,
-  visualX,
-  isCurrentPlayer,
-  tick,
-}: {
-  player: Player
-  visualX: number
-  isCurrentPlayer: boolean
-  tick: number
-}) {
-  // Don't render dead players unless respawning
-  if (!player.alive) {
-    if (!player.respawnAtTick) return null
-    // Blink effect while waiting to respawn
-    if (Math.floor(tick / 10) % 2 === 0) return null
-  }
-
-  // Blink effect during invulnerability (faster blink than death)
-  const isInvulnerable = player.alive && player.invulnerableUntilTick !== null && tick < player.invulnerableUntilTick
-  if (isInvulnerable && Math.floor(tick / 5) % 2 === 0) return null
-
-  const playerColor = getPlayerColor(player.slot)
-  const gradient = GRADIENT_COLORS.player[player.slot]
-
-  // Center the 7-wide sprite on the visual X position (interpolated or server)
-  const spriteX = Math.round(visualX) - Math.floor(SPRITE_SIZE.player.width / 2)
+function PlayerShip({ marker, tick }: { marker: ShipMarker; tick: number }) {
+  const { player, local, x, left, label } = marker
+  const shield = shipStatus(player, tick) === 'SHIELD'
+  const color = getPlayerColor(player.slot)
+  const sprite = getSprites().player.a
+  const top = shield ? `[${sprite[0].slice(1, -1)}]` : sprite[0]
 
   return (
-    <box position="absolute" top={LAYOUT.PLAYER_Y} left={spriteX} flexDirection="column">
-      <text fg={player.alive ? gradient.bright : COLORS.ui.dim}>{SPRITES.player.a[0]}</text>
-      <text fg={player.alive ? gradient.dark : COLORS.ui.dim}>{SPRITES.player.a[1]}</text>
-      {/* Player indicator below ship */}
-      <text fg={playerColor}>
-        {'   '}
-        {isCurrentPlayer ? 'v' : `P${player.slot}`}
-      </text>
-    </box>
-  )
-}
-
-function PlayerScores({ players, currentPlayerId }: { players: Record<string, Player>; currentPlayerId: string }) {
-  const sorted = Object.values(players).sort((a, b) => a.slot - b.slot)
-  return (
-    <box>
-      {sorted.map((p, i) => {
-        const playerColor = getPlayerColor(p.slot)
-        return (
-          <text key={p.id} fg={playerColor}>
-            {i > 0 ? ' ' : ''}
-            {p.id === currentPlayerId ? SYM.pointer : ' '}
-            {p.name}:{p.kills}
-            <span fg={COLORS.ui.lives}>{SYM.heart.repeat(p.lives)}</span>
-            {!p.alive && p.respawnAtTick ? SYM.skull : ''}
+    <>
+      <box
+        position="absolute"
+        top={LAYOUT.PLAYER_Y}
+        left={x - Math.floor(SPRITE_SIZE.player.width / 2)}
+        width={SPRITE_SIZE.player.width}
+        height={SPRITE_SIZE.player.height}
+        flexDirection="column"
+        zIndex={!player.alive ? 1 : local ? 3 : 2}
+      >
+        {player.alive ? (
+          <>
+            <text fg={shield ? COLORS.ui.selectedText : GRADIENT_COLORS.player[player.slot].bright} bg={BACKGROUND}>
+              {top}
+            </text>
+            <text fg={color}>{sprite[1]}</text>
+          </>
+        ) : (
+          <text fg={COLORS.ui.label} top={1}>
+            {' - + - '}
           </text>
+        )}
+      </box>
+      <text
+        position="absolute"
+        top={MARKER_Y}
+        left={left}
+        zIndex={6}
+        fg={color}
+        bg={BACKGROUND}
+        attributes={local ? TextAttributes.BOLD | TextAttributes.INVERSE : TextAttributes.BOLD}
+      >
+        {label}
+      </text>
+    </>
+  )
+}
+
+function PlayerScores({
+  roster,
+  currentPlayerId,
+  tick,
+  heart,
+}: {
+  roster: Player[]
+  currentPlayerId: string
+  tick: number
+  heart: string
+}) {
+  // Allow 72 cells beside the controls, even with four long or wide names.
+  if (!roster.length) return null
+  const width = Math.floor(72 / roster.length)
+  return (
+    <box flexDirection="row">
+      {roster.map((p) => {
+        const local = p.id === currentPlayerId
+        const status = local ? '' : shipStatus(p, tick)
+        const tag = `${local ? '^' : ''}P${p.slot} `
+        const stats = `:${p.kills} ${heart}${p.lives}`
+        const name = status || p.name.replace(/\s/g, ' ')
+        return (
+          <box key={p.id} flexDirection="row" width={width} height={1} paddingLeft={1} justifyContent="flex-end">
+            <text fg={getPlayerColor(p.slot)}>{tag}</text>
+            <text
+              fg={status ? COLORS.ui.warning : getPlayerColor(p.slot)}
+              maxWidth={Math.max(0, width - 1 - tag.length - stats.length)}
+              wrapMode="none"
+            >
+              {name}
+            </text>
+            <text fg={COLORS.ui.label}>{stats}</text>
+          </box>
         )
       })}
     </box>
@@ -407,12 +492,12 @@ function Barrier({ barrier }: { barrier: BarrierEntity }) {
     <>
       {barrier.segments
         .filter((s) => s.health > 0)
-        .map((seg, i) => {
-          const sprite = SPRITES.barrier[seg.health as 1 | 2 | 3 | 4]
+        .map((seg) => {
+          const sprite = getSprites().barrier[seg.health as 1 | 2 | 3 | 4]
           const color = COLORS.barrier[seg.health as 1 | 2 | 3 | 4] || COLORS.ui.dim
           return (
             <box
-              key={i}
+              key={`${seg.offsetX}-${seg.offsetY}`}
               position="absolute"
               top={LAYOUT.BARRIER_Y + seg.offsetY * SPRITE_SIZE.barrier.height}
               left={barrier.x + seg.offsetX * SPRITE_SIZE.barrier.width}
@@ -430,10 +515,10 @@ function Barrier({ barrier }: { barrier: BarrierEntity }) {
 // UFO sprite - mystery ship at top of screen with color cycling
 function UFOSprite({ ufo, tick }: { ufo: UFOEntity; tick: number }) {
   const color = getUFOColor(tick)
-  const frame = getAnimationFrame(SPRITES.ufo, tick)
+  const frame = getAnimationFrame<readonly [string, string]>(getSprites().ufo, tick)
 
   return (
-    <box position="absolute" top={ufo.y} left={ufo.x} flexDirection="column">
+    <box position="absolute" top={ufo.y} left={ufo.x} width={SPRITE_SIZE.ufo.width} flexDirection="column">
       <text fg={color}>{frame[0]}</text>
       <text fg={color}>{frame[1]}</text>
     </box>

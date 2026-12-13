@@ -74,3 +74,17 @@ export const TERMINAL_CAPS = detectCapabilities()
 
 /** Cached symbols based on terminal capabilities */
 export const SYMBOLS = getSymbols(TERMINAL_CAPS)
+
+export const ASCII_BORDER = {
+  topLeft: '+',
+  topRight: '+',
+  bottomLeft: '+',
+  bottomRight: '+',
+  horizontal: '-',
+  vertical: '|',
+  topT: '+',
+  bottomT: '+',
+  leftT: '+',
+  rightT: '+',
+  cross: '+',
+}

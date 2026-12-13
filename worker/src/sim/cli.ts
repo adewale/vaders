@@ -1,7 +1,7 @@
 // worker/src/sim/cli.ts
 // CLI entry point for the bot simulation harness. Runs under bun only:
 //
-//   bun worker/src/sim/cli.ts --configs ship-v1,easier-multi --games 500 \
+//   bun worker/src/sim/cli.ts --configs ship-v2,ship-v3 --games 500 \
 //     --policies novice,competent --players 1,2,3,4 --cap 54000 --out sim-out
 //
 // Built-in config names resolve from worker/src/sim/configs/; anything else
@@ -14,7 +14,7 @@
 // experiment.ts) uses no Math.random or Date.now. Date.now appears below
 // for throughput display only.
 
-import { validateDifficultyConfig, type DifficultyConfig } from '../../../shared/types'
+import { DEFAULT_DIFFICULTY, validateDifficultyConfig, type DifficultyConfig } from '../../../shared/types'
 import { runExperiment } from './experiment'
 import { formatMarkdownReport, formatJsonReport } from './report'
 import { DEFAULT_TICK_CAP } from './runner'
@@ -23,6 +23,7 @@ import shipV1 from './configs/ship-v1.json'
 import shipV2 from './configs/ship-v2.json'
 import shipV21 from './configs/ship-v2.1.json'
 import shipV22 from './configs/ship-v2.2.json'
+import shipV3 from './configs/ship-v3.json'
 import easierMulti from './configs/easier-multi.json'
 import flat from './configs/flat.json'
 import classicRamp from './configs/classic-ramp.json'
@@ -42,6 +43,7 @@ export const BUILTIN_CONFIGS: Record<string, unknown> = {
   'ship-v2': shipV2,
   'ship-v2.1': shipV21,
   'ship-v2.2': shipV22,
+  'ship-v3': shipV3,
   'easier-multi': easierMulti,
   flat,
   'classic-ramp': classicRamp,
@@ -77,7 +79,7 @@ interface CliOptions {
 
 export function parseArgs(argv: string[]): CliOptions {
   const opts: CliOptions = {
-    configs: ['ship-v2'],
+    configs: [DEFAULT_DIFFICULTY.name],
     games: 100,
     policies: ['novice', 'competent'],
     players: [1, 2, 3, 4],

@@ -11,12 +11,14 @@
 // the red palette; bullets whose owner is missing fall back to slot 1 (cyan)
 // so existing single-player tests that use an orphan ownerId keep passing.
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fc from 'fast-check'
 import { buildDrawCommands, resetEffects, CELL_W, CELL_H, type DrawCommand } from './canvasRenderer'
 import { createDefaultGameState } from '../../../shared/state-defaults'
 import type { BulletEntity, GameState, Player, PlayerSlot } from '../../../shared/types'
 import { COLORS } from '../../../client-core/src/sprites/colors'
+import { getCurrentScheme, setCurrentScheme } from './colorSchemes'
+import { bulletGlow } from './bulletGlow'
 
 beforeEach(() => {
   resetEffects()
@@ -73,6 +75,12 @@ function filterKind(cmds: DrawCommand[], kind: string): RectCmd[] {
   return cmds.filter((c): c is RectCmd => isRect(c) && (c as { kind?: string }).kind === kind)
 }
 
+function glowColor(cmds: DrawCommand[]): string {
+  const glow = cmds.find((c) => 'kind' in c && c.kind === 'bullet-glow')
+  if (glow?.type !== 'radial') throw new Error('Missing projectile glow')
+  return glow.stops[0].color
+}
+
 /** Hex → [r, g, b] triple; handles #rrggbb. Returns null on malformed input. */
 function hexToRgb(hex: string): [number, number, number] | null {
   const h = hex.replace('#', '')
@@ -97,31 +105,59 @@ function renderBulletForSlot(slot: PlayerSlot, tick: number = 50): DrawCommand[]
 describe('bullet #1: slot-coloured bullets', () => {
   // Layers that MUST be slot-tinted. Each appears in draw commands with this kind.
   const SLOT_TINTED_LAYERS = [
-    'bullet-glow',
     'bullet-core',
     'bullet-chromatic',
     'bullet-fizzle',
     'bullet-trail',
-    'bullet-taper-outer',
-    'bullet-taper-mid',
-    'bullet-taper-core',
     'bullet-arc',
     'muzzle-flash',
     'bullet-impact-burst',
   ] as const
 
-  it('two players with different slots produce bullets with DIFFERENT glow halo colours', () => {
-    const s1Cmds = renderBulletForSlot(1)
-    const s2Cmds = renderBulletForSlot(2)
+  it.each([
+    'default',
+    'neon',
+    'retro',
+    'phosphor',
+  ] as const)('keeps all four slot hues distinct in the glow and trail under %s', (scheme) => {
+    const previous = getCurrentScheme()
+    setCurrentScheme(scheme)
+    try {
+      for (const slot of [1, 2, 3, 4] as const) {
+        const cmds = renderBulletForSlot(slot)
+        expect(glowColor(cmds)).toBe(COLORS.player[slot])
+        const trail = filterKind(cmds, 'bullet-trail')
+        expect(new Set(trail.map((part) => part.fill))).toEqual(new Set([COLORS.player[slot]]))
+      }
+    } finally {
+      setCurrentScheme(previous)
+    }
+  })
 
-    const glow1 = filterKind(s1Cmds, 'bullet-glow')[0]
-    const glow2 = filterKind(s2Cmds, 'bullet-glow')[0]
-    expect(glow1).toBeDefined()
-    expect(glow2).toBeDefined()
-    expect(glow1.fill.toLowerCase()).not.toBe(glow2.fill.toLowerCase())
-    // Slot 2 is orange family — blue channel should be lower than slot 1 (cyan has high blue).
-    const rgb2 = hexToRgb(glow2.fill)!
-    expect(rgb2[0]).toBeGreaterThanOrEqual(rgb2[2]) // red >= blue for orange
+  it('shares one feathered image per hue while each shot keeps its own position and brightness', ({
+    onTestFinished,
+  }) => {
+    const addColorStop = vi.fn()
+    const ctx = { createRadialGradient: vi.fn(() => ({ addColorStop })), fillRect: vi.fn() }
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext = () => ctx
+      },
+    )
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    const first = bulletGlow(20, 40, COLORS.player[1], 0.55)
+    const next = bulletGlow(31, 28, COLORS.player[1], 0.45)
+    const enemy = bulletGlow(20, 40, null, 0.55)
+    if (first.type !== 'image' || next.type !== 'image' || enemy.type !== 'image') throw new Error('Missing glow')
+    expect(ctx.createRadialGradient).toHaveBeenCalledTimes(2)
+    expect(addColorStop).toHaveBeenCalledWith(0, COLORS.player[1])
+    expect(addColorStop).toHaveBeenCalledWith(1, `${COLORS.player[1]}00`)
+    expect(first.image).toBe(next.image)
+    expect(enemy.image).not.toBe(first.image)
+    expect(next).toMatchObject({ x: first.x + 11, y: first.y - 12, alpha: 0.45 })
   })
 
   it('two players with different slots produce bullets with DIFFERENT trail colours', () => {
@@ -170,16 +206,13 @@ describe('bullet #1: slot-coloured bullets', () => {
     const state = stateWith([alienBullet], {}, { tick: 50 })
     const cmds = buildDrawCommands(state, null, state, 1, 1)
 
-    const alienGlow = filterKind(cmds, 'bullet-glow')[0]
-    expect(alienGlow).toBeDefined()
-    // Alien bullet glow is red-ish (#ff6666 by current impl) — R > G, R > B.
-    const rgb = hexToRgb(alienGlow.fill)!
+    const rgb = hexToRgb(glowColor(cmds))!
     expect(rgb[0]).toBeGreaterThan(rgb[1])
     expect(rgb[0]).toBeGreaterThan(rgb[2])
 
     // Alien ember trail stays in the red/orange/yellow palette
-    const embers = filterKind(cmds, 'bullet-ember')
-    expect(embers.length).toBeGreaterThanOrEqual(4)
+    const embers = filterKind(cmds, 'bullet-trail')
+    expect(embers.length).toBeGreaterThanOrEqual(3)
     for (const e of embers) {
       const [r, , b] = hexToRgb(e.fill)!
       expect(r).toBeGreaterThan(b) // more red than blue
@@ -189,22 +222,13 @@ describe('bullet #1: slot-coloured bullets', () => {
   it('player bullet with known slot uses that slot colour; unknown/dead owner falls back sensibly', () => {
     // Known slot 4 (lime)
     const cmdsKnown = renderBulletForSlot(4)
-    const glowKnown = filterKind(cmdsKnown, 'bullet-glow')[0]
-    expect(glowKnown).toBeDefined()
-    // Lime has R+G dominant, B low
-    const [, gK, bK] = hexToRgb(glowKnown.fill)!
-    expect(gK).toBeGreaterThan(bK)
+    expect(glowColor(cmdsKnown)).toBe(COLORS.player[4])
 
     // Unknown owner (bullet references a player id not in state.players)
     const orphan = makeBullet({ id: 'orphan', x: 50, y: 20, ownerId: 'missing-player', dy: -1 })
     const stateOrphan = stateWith([orphan], {}, { tick: 50 })
     const cmdsOrphan = buildDrawCommands(stateOrphan, null, stateOrphan, 1, 1)
-    const glowOrphan = filterKind(cmdsOrphan, 'bullet-glow')[0]
-    expect(glowOrphan).toBeDefined()
-    // Should still produce SOME slot-tinted glow (not crash or produce red/alien colour).
-    // Fallback is slot 1 (cyan) — blue dominates.
-    const [rO, , bO] = hexToRgb(glowOrphan.fill)!
-    expect(bO).toBeGreaterThanOrEqual(rO) // cyan has blue >= red
+    expect(glowColor(cmdsOrphan)).toBe(COLORS.player[1])
   })
 
   it('main bullet rect fill stays COLORS.bullet.player (near-white) for player bullets', () => {

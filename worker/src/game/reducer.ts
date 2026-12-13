@@ -34,6 +34,7 @@ import {
   checkUfoHit,
   checkBarrierSegmentHit,
 } from '../../../shared/types'
+import { createTeamStats } from '../../../shared/team'
 import { getScaledConfig } from './scaling'
 
 // ─── Game Actions ─────────────────────────────────────────────────────────────
@@ -175,6 +176,9 @@ function playerJoinReducer(state: GameState, player: Player): ReducerResult {
 
 function playerLeaveReducer(state: GameState, playerId: string): ReducerResult {
   const next = structuredClone(state)
+  if (next.teamStats && next.status === 'playing' && next.players[playerId]) {
+    next.teamStats.departureThisWave = true
+  }
   delete next.players[playerId]
   next.readyPlayerIds = next.readyPlayerIds.filter((id) => id !== playerId)
 
@@ -271,6 +275,7 @@ function spawnPlayerBullet(next: GameState, playerId: string): void {
   }
 
   next.entities.push(bullet)
+  if (next.teamStats) next.teamStats.shotsFired++
 }
 
 function shootReducer(state: GameState, playerId: string): ReducerResult {
@@ -334,6 +339,7 @@ function startSoloReducer(state: GameState): ReducerResult {
   const next = structuredClone(state)
   next.status = 'wipe_hold' // Skip exit, go straight to hold for game start
   next.mode = 'solo'
+  next.teamStats = undefined
   // Lives come from the difficulty snapshot (3 with DEFAULT_DIFFICULTY)
   const scaled = getScaledConfig(1, 1, next.difficulty)
   next.maxLives = scaled.lives
@@ -380,6 +386,7 @@ function countdownTickReducer(state: GameState): ReducerResult {
     // Transition to wipe_hold (skip exit for game start)
     next.status = 'wipe_hold'
     next.countdownRemaining = null
+    next.teamStats = next.mode === 'coop' ? createTeamStats() : undefined
     next.wipeTicksRemaining = WIPE_TIMING.HOLD_TICKS
     next.wipeWaveNumber = 1
     return {
@@ -428,6 +435,7 @@ function wipeTickReducer(state: GameState): ReducerResult {
         case 'wipe_exit':
           // Exit complete → hold with wave title
           next.status = 'wipe_hold'
+          if (next.teamStats) next.teamStats.lastAward = null
           next.wipeTicksRemaining = WIPE_TIMING.HOLD_TICKS
           break
 
@@ -482,6 +490,29 @@ function wipeTickReducer(state: GameState): ReducerResult {
 }
 
 // ─── Tick Reducer (Main Game Loop) ────────────────────────────────────────────
+
+function recordWaveClear(next: GameState, finalShooter: string | null): void {
+  const stats = next.teamStats
+  if (!stats) return
+  const players = Object.values(next.players)
+  stats.lastAward = null
+  // A removed seat or a disconnected ship must never stand in for a downed teammate.
+  if (players.length >= 2 && !stats.departureThisWave && players.every((p) => p.rejoinUntil == null)) {
+    const living = players.filter((p) => p.alive)
+    // Eliminated teammates can carry over from an earlier wave. Count both
+    // achievements on a deathless save, showing the save on the clear screen.
+    if (stats.deathsThisWave === 0) {
+      stats.perfectWaves++
+      stats.lastAward = { wave: next.wave, kind: 'perfect' }
+    }
+    if (living.length === 1 && living[0].id === finalShooter) {
+      stats.lastPlayerSaves++
+      stats.lastAward = { wave: next.wave, kind: 'save' }
+    }
+  }
+  stats.deathsThisWave = 0
+  stats.departureThisWave = false
+}
 
 function tickReducer(state: GameState): ReducerResult {
   if (state.status !== 'playing') {
@@ -602,6 +633,7 @@ function tickReducer(state: GameState): ReducerResult {
   const consumedBullets = new Set<string>()
 
   // Bullet-alien collisions
+  let lastAlienHitBy: string | null = null
   for (const bullet of bullets) {
     if (bullet.dy !== -1) continue // Only player bullets hit aliens
 
@@ -610,6 +642,7 @@ function tickReducer(state: GameState): ReducerResult {
 
       if (checkAlienHit(bullet.x, bullet.y, alien.x, alien.y)) {
         alien.alive = false
+        lastAlienHitBy = bullet.ownerId
         bullet.y = -100 // Mark for removal
         consumedBullets.add(bullet.id)
 
@@ -617,6 +650,7 @@ function tickReducer(state: GameState): ReducerResult {
         next.score += alien.points
         if (bullet.ownerId && next.players[bullet.ownerId]) {
           next.players[bullet.ownerId].kills++
+          if (next.teamStats) next.teamStats.hits++
         }
 
         events.push({
@@ -652,6 +686,7 @@ function tickReducer(state: GameState): ReducerResult {
         next.score += ufo.points
         if (bullet.ownerId && next.players[bullet.ownerId]) {
           next.players[bullet.ownerId].kills++
+          if (next.teamStats) next.teamStats.hits++
         }
 
         events.push({
@@ -678,6 +713,7 @@ function tickReducer(state: GameState): ReducerResult {
         consumedBullets.add(bullet.id)
         player.alive = false
         player.lives--
+        if (next.teamStats) next.teamStats.deathsThisWave++
 
         // Stop movement immediately on death
         player.inputState = { left: false, right: false }
@@ -830,6 +866,7 @@ function tickReducer(state: GameState): ReducerResult {
   let waveCompleted = false
   // A final hit still scores, but a team with no respawns cannot advance.
   if (allAliensKilled && !allPlayersOutOfLives) {
+    recordWaveClear(next, lastAlienHitBy)
     events.push({ type: 'event', name: 'wave_complete', data: { wave: next.wave } })
     // Advance to the next wave in the same tick. Keep only barriers (drop
     // bullets and dead aliens) and start the wave transition wipe

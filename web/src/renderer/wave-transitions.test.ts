@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import fc from 'fast-check'
-import { buildDrawCommands, resetEffects, type DrawCommand } from './canvasRenderer'
+import { buildDrawCommands, resetEffects, setReduceMotion, type DrawCommand } from './canvasRenderer'
 import { createDefaultGameState } from '../../../shared/state-defaults'
 import type { AlienEntity, GameState, Player, PlayerSlot } from '../../../shared/types'
 import { COLORS } from '../../../client-core/src/sprites/colors'
@@ -560,3 +560,32 @@ describe('#12 Wave-transition flash text', () => {
 // Silence unused-var lint
 void textCmds
 void findAllKind
+
+describe('wave celebration', () => {
+  it('renders the server phase after a late join, even without a previous frame', () => {
+    const state = stateWith([], {}, { status: 'wipe_exit', wave: 2, wipeTicksRemaining: 29, tick: 320 })
+    const sparks = (s: GameState) => findAllKind(buildDrawCommands(s, null), 'wave-spark')
+    const first = sparks(state)
+    expect(first.length).toBeGreaterThan(0)
+    expect(sparks(state)).toEqual(first)
+    expect(sparks({ ...state, status: 'playing' })).toHaveLength(0)
+    expect(findKind(buildDrawCommands({ ...state, status: 'playing' }, null), 'wave-flash-cleared')).toBeUndefined()
+  })
+
+  it('keeps a static title, quiet sky and clear message with reduced motion', () => {
+    setReduceMotion(true)
+    try {
+      const hold = stateWith([], {}, { status: 'wipe_hold', wave: 3, wipeWaveNumber: 3, tick: 10 })
+      for (const kind of ['star', 'wave-rail', 'wave-announce']) {
+        const first = findAllKind(buildDrawCommands(hold, null), kind)
+        expect(first.length).toBeGreaterThan(0)
+        expect(first).toEqual(findAllKind(buildDrawCommands({ ...hold, tick: 48 }, null), kind))
+      }
+      const exit = buildDrawCommands({ ...hold, status: 'wipe_exit', wipeTicksRemaining: 25 }, null)
+      expect(findKind(exit, 'wave-flash-cleared')).toBeDefined()
+      expect(findKind(exit, 'wave-spark')).toBeUndefined()
+    } finally {
+      setReduceMotion(false)
+    }
+  })
+})

@@ -1,3 +1,4 @@
+import type { GameWindow } from './gameWindow'
 import { test, expect } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
 
@@ -492,18 +493,10 @@ async function runMatchmakeTest(browser: import('@playwright/test').Browser, n: 
     }
 
     // ── Bonus: leaderboard rows at game-over ─────────────────────────
-    // Forfeit all players → server transitions to game_over → scoreboard
-    // shows N rows, one per player, with distinct slot badges.
-    //
-    // Forfeit is `playableStatuses`-gated; sending it during countdown
-    // is a no-op (see multiplayer-leaderboard.spec.ts comment). Wait for
-    // the status to leave countdown before forfeiting. We poll on the
-    // canvas having been mounted >3s to cover the worst case.
-    await pages[0].waitForTimeout(3500)
-
-    for (const p of pages) {
-      await p.keyboard.press('x')
-    }
+    // One explicit team confirmation should produce results on all clients.
+    await pages[0].waitForFunction(() => (window as GameWindow).__VADERS_STATE__?.status === 'playing')
+    await pages[0].keyboard.press('x')
+    await pages[0].getByTestId('confirm-forfeit').click()
 
     for (const p of pages) {
       await expect(p.locator('[data-testid="leaderboard-row"]')).toHaveCount(n, {

@@ -4,6 +4,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { gameReducer, canTransition, SHOT_BUFFER_TICKS } from './reducer'
 import fc from 'fast-check'
+import { compactSync, decodeCompactSync, packSync } from '../../../shared/sync'
+import { createTeamStats, teamSummary, waveAward } from '../../../shared/team'
 import type { GameState, Player, BarrierEntity } from '../../../shared/types'
 import {
   LAYOUT,
@@ -748,6 +750,154 @@ describe('PLAYER_SHOOT input buffering', () => {
   })
 })
 
+describe('co-op team achievements', () => {
+  const tick = (state: GameState) => gameReducer(state, { type: 'TICK' }).state
+  const fire = (state: GameState, playerId: string) => gameReducer(state, { type: 'PLAYER_SHOOT', playerId }).state
+  const incoming = (p: Player) => createTestBullet(`down-${p.id}`, p.x, LAYOUT.PLAYER_Y - 1, null, 1)
+
+  function team(count = 2) {
+    const { state } = createTestPlayingState(count)
+    state.teamStats = createTeamStats()
+    state.tick = state.config.playerCooldownTicks
+    state.alienShootingDisabled = true
+    return state
+  }
+
+  // A real player shot will clear the last alien on the following tick.
+  function finalShot(state = team()) {
+    const shooter = state.players['player-1']
+    const y = LAYOUT.PLAYER_Y - LAYOUT.BULLET_SPAWN_OFFSET - 1
+    state.entities = [createTestAlien('last', shooter.x, y)]
+    return fire(state, shooter.id)
+  }
+
+  it('counts actual spawns, including buffered fire, excluding repeat presses and a queue lost on death', () => {
+    const initial = team()
+    let state = fire(initial, 'player-1')
+    state = fire(state, 'player-2')
+    state = fire(state, 'player-1') // too early to buffer
+    expect(initial.teamStats?.shotsFired).toBe(0)
+    expect(state.teamStats?.shotsFired).toBe(2)
+    state.tick += state.config.playerCooldownTicks - 1
+    state = fire(state, 'player-1')
+    state = fire(state, 'player-1') // already queued
+    state = fire(state, 'player-2')
+    expect(state.teamStats?.shotsFired).toBe(2)
+    state.entities.push(incoming(state.players['player-2']))
+    const next = tick(state)
+    expect(getBullets(next.entities)).toHaveLength(3)
+    expect(next.teamStats).toMatchObject({ shotsFired: 3, hits: 0, deathsThisWave: 1 })
+  })
+
+  it('counts alien and UFO hits once each, ignoring shields and misses without changing gameplay', () => {
+    const state = team()
+    state.teamStats!.shotsFired = 3
+    state.entities = [
+      createTestAlien('target', 10, 1),
+      createTestAlien('other', 50, 5),
+      createTestUFO('overlap', 10),
+      createTestBullet('hit', 11, 2, 'player-1', -1),
+      createTestBarrier('shield', 20),
+      createTestBullet('blocked', 20, LAYOUT.BARRIER_Y + 1, 'player-1', -1),
+      createTestBullet('miss', 80, 1, 'player-2', -1),
+    ]
+    const tracked = gameReducer(state, { type: 'TICK' })
+    const { teamStats, ...legacy } = state
+    const untracked = gameReducer(legacy, { type: 'TICK' })
+    expect(tracked).toEqual({ ...untracked, state: { ...untracked.state, teamStats: { ...teamStats, hits: 1 } } })
+    const next = tracked.state
+    expect(getUFOs(next.entities)).toHaveLength(1)
+    next.teamStats!.shotsFired++
+    next.entities.push(createTestBullet('second', 11, 2, 'player-2', -1))
+    const result = tick(next)
+    expect(result.teamStats?.hits).toBe(2)
+    expect(result.score).toBe(110)
+    expect(getUFOs(result.entities)).toHaveLength(0)
+  })
+
+  it('awards one perfect wave, round-trips packed stats and limits praise to that clear', () => {
+    const state = finalShot()
+    const clear = tick(state)
+    expect(clear.teamStats).toMatchObject({ shotsFired: 1, hits: 1, perfectWaves: 1, lastPlayerSaves: 0 })
+    const frame = JSON.parse(JSON.stringify(packSync(compactSync(clear))))
+    const decoded = decodeCompactSync(frame, state)
+    expect(decoded).toStrictEqual(clear)
+    expect(waveAward(decoded)).toBe('PERFECT WAVE!')
+    expect(teamSummary(decoded)).toBe('')
+    expect(waveAward({ ...decoded, wave: 3 })).toBe('')
+    const hold = tick({ ...decoded, wipeTicksRemaining: 1 })
+    expect(waveAward(hold)).toBe('')
+    expect(hold.teamStats?.lastAward).toBeNull()
+    expect(hold.teamStats?.perfectWaves).toBe(1)
+  })
+
+  it('remembers deaths across respawns but resets the death count for the next wave', () => {
+    const state = team()
+    state.entities.push(incoming(state.players['player-2']))
+    const hurt = tick(state)
+    hurt.tick = hurt.players['player-2'].respawnAtTick! - 1
+    const clear = tick(finalShot(hurt))
+    expect(clear.players['player-2'].alive).toBe(true)
+    expect(clear.teamStats).toMatchObject({ deathsThisWave: 0, perfectWaves: 0, lastPlayerSaves: 0 })
+    expect(waveAward(clear)).toBe('')
+    const next = tick(finalShot({ ...clear, status: 'playing', tick: clear.tick + 100 }))
+    expect(next.teamStats?.perfectWaves).toBe(1)
+  })
+
+  it('credits only the surviving final shooter, after same-tick deaths are resolved', () => {
+    const state = finalShot()
+    state.entities.push(incoming(state.players['player-2']))
+    const save = tick(state)
+    expect(save.teamStats).toMatchObject({ perfectWaves: 0, lastPlayerSaves: 1 })
+    expect(waveAward(save)).toBe('LAST PLAYER SAVE!')
+    state.entities.pop()
+    state.entities.push(incoming(state.players['player-1']))
+    expect(waveAward(tick(state))).toBe('')
+    for (const player of Object.values(state.players)) player.lives = 1
+    state.entities.push(incoming(state.players['player-2']))
+    const defeat = tick(state)
+    expect(defeat.status).toBe('game_over')
+    expect(defeat.teamStats).toMatchObject({ hits: 1, perfectWaves: 0, lastPlayerSaves: 0 })
+  })
+
+  it('counts a deathless save when teammates ran out of lives in an earlier wave', () => {
+    const state = finalShot(team(3))
+    state.wave = 4
+    for (const id of ['player-2', 'player-3']) {
+      Object.assign(state.players[id], { alive: false, lives: 0 })
+    }
+    const clear = tick(state)
+    expect(clear.teamStats).toMatchObject({ perfectWaves: 1, lastPlayerSaves: 1 })
+    expect(waveAward(clear)).toBe('LAST PLAYER SAVE!')
+  })
+
+  it('never turns a departure or a reserved seat into a last-player save', () => {
+    const state = finalShot(team(3))
+    state.players['player-2'].alive = false
+    const reduced = gameReducer(state, { type: 'PLAYER_LEAVE', playerId: 'player-3' }).state
+    expect(tick(reduced).teamStats).toMatchObject({ lastPlayerSaves: 0, perfectWaves: 0, departureThisWave: false })
+    const alone = gameReducer(reduced, { type: 'PLAYER_LEAVE', playerId: 'player-2' }).state
+    expect(waveAward(tick(alone))).toBe('')
+    for (const id of ['player-1', 'player-2']) {
+      const reserved = finalShot()
+      reserved.players['player-2'].alive = false
+      reserved.players[id].rejoinUntil = 123456
+      expect(tick(reserved).teamStats?.lastPlayerSaves).toBe(0)
+    }
+  })
+
+  it('shows accuracy and earned awards on results even after a teammate leaves', () => {
+    const state = team()
+    state.status = 'game_over'
+    expect(teamSummary(state)).toBe('TEAM ACCURACY 0%')
+    state.teamStats = { ...createTeamStats(), shotsFired: 3, hits: 2, perfectWaves: 2, lastPlayerSaves: 1 }
+    const drained = gameReducer(state, { type: 'PLAYER_LEAVE', playerId: 'player-2' }).state
+    expect(teamSummary(drained)).toBe('TEAM ACCURACY 67% | PERFECT 2 | SAVES 1')
+    expect(teamSummary({ ...state, teamStats: undefined })).toBe('')
+    expect(teamSummary(createTestGameState({ status: 'game_over' }))).toBe('')
+  })
+})
+
 // ============================================================================
 // Bullet Centering Integration Tests
 // ============================================================================
@@ -891,6 +1041,7 @@ describe('START_SOLO action', () => {
 
     expect(result.state.status).toBe('wipe_hold') // Wipe phase before playing
     expect(result.state.mode).toBe('solo')
+    expect(result.state.teamStats).toBeUndefined()
     expect(result.state.lives).toBe(3)
     expect(result.state.wipeTicksRemaining).toBe(WIPE_TIMING.HOLD_TICKS)
     expect(result.state.wipeWaveNumber).toBe(1)
@@ -1014,6 +1165,7 @@ describe('COUNTDOWN_TICK action', () => {
 
     expect(result.state.status).toBe('wipe_hold') // Wipe phase before playing
     expect(result.state.countdownRemaining).toBeNull()
+    expect(result.state.teamStats).toEqual(createTeamStats())
     expect(result.state.wipeTicksRemaining).toBe(WIPE_TIMING.HOLD_TICKS)
     expect(result.state.wipeWaveNumber).toBe(1)
     expect(hasEvent(result.events, 'game_start')).toBe(true)

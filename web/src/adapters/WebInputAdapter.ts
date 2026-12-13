@@ -51,7 +51,9 @@ export class WebInputAdapter implements InputAdapter {
   onKey(callback: (key: VadersKey, type: 'down' | 'up') => void): () => void {
     const handleKeyDown = (e: Event) => {
       const ke = e as KeyboardEvent
-      if (ke.repeat) return
+      if (ke.repeat || ke.defaultPrevented) return
+      // A focused button owns Enter and Space. Let the browser click it once.
+      if ((ke.key === 'Enter' || ke.key === ' ') && ke.target instanceof HTMLButtonElement) return
 
       if (PREVENT_DEFAULT_KEYS.has(ke.key)) {
         ke.preventDefault()

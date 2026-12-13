@@ -1,8 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
-import type { GameWindow } from './gameWindow'
+import { trackGameSocket, type WithSocket } from './gameWindow'
 import { RECONNECT_CLOSE_CODE } from '../../shared/types'
-
-type WithSocket = GameWindow & { gameSocket: WebSocket }
 
 test('a dropped connection resumes the same active seat and clock', async ({ page }) => {
   await checkRejoin(page)
@@ -20,20 +18,7 @@ test.describe('phone reconnection', () => {
 })
 
 async function checkRejoin(page: Page) {
-  // Capture only the game socket. Closing it with the watchdog's retry code
-  // exercises the normal close, reconnect, token and rejoin path.
-  await page.addInitScript(() => {
-    const NativeSocket = window.WebSocket
-    window.WebSocket = class extends NativeSocket {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        super(url, protocols)
-        if (this.url.includes('/room/')) {
-          const w = window as WithSocket
-          w.gameSocket = this
-        }
-      }
-    }
-  })
+  await trackGameSocket(page)
   await page.goto('/solo')
   await page.waitForFunction(() => (window as WithSocket).__VADERS_STATE__?.status === 'playing')
   const seat = await page.evaluate((code) => {
