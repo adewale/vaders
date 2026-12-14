@@ -28,7 +28,7 @@ function median(values: number[]): number {
 // ─── Built-in configs ─────────────────────────────────────────────────────────
 
 describe('sim built-in configs', () => {
-  const names = ['ship-v2', 'ship-v2.1', 'ship-v2.2', 'ship-v3', 'easier-multi', 'flat', 'classic-ramp']
+  const names = ['ship-v2', 'ship-v2.1', 'ship-v2.2', 'ship-v3', 'ship-v4', 'easier-multi', 'flat', 'classic-ramp']
 
   it('uses the live default and retains replay settings even for a run capped before play', () => {
     expect(parseArgs([]).configs).toEqual([DEFAULT_DIFFICULTY.name])
@@ -49,8 +49,14 @@ describe('sim built-in configs', () => {
     expect(validateDifficultyConfig(BUILTIN_CONFIGS[name])).toEqual([])
   })
 
-  it('ship-v3.json is DEFAULT_DIFFICULTY exactly', () => {
-    expect(BUILTIN_CONFIGS['ship-v3']).toEqual(DEFAULT_DIFFICULTY)
+  it('ship-v4 matches the default and changes only the solo opening from ship-v3', () => {
+    const previous = BUILTIN_CONFIGS['ship-v3'] as DifficultyConfig
+    expect(BUILTIN_CONFIGS['ship-v4']).toEqual(DEFAULT_DIFFICULTY)
+    expect(DEFAULT_DIFFICULTY).toEqual({
+      ...previous,
+      name: 'ship-v4',
+      waveRamp: { ...previous.waveRamp, soloStartCols: 7 },
+    })
   })
 
   it('ship-v3 changes only the name and halves the extra alien fire per teammate from ship-v2', () => {
@@ -61,7 +67,7 @@ describe('sim built-in configs', () => {
       expect(entry.shootMult).toBe(1 + (count - 1) * 0.5)
       entry.shootMult = 1 + (entry.shootMult - 1) / 2
     }
-    expect(DEFAULT_DIFFICULTY).toEqual({ ...previous, name: 'ship-v3' })
+    expect(BUILTIN_CONFIGS['ship-v3']).toEqual({ ...previous, name: 'ship-v3' })
   })
 })
 
@@ -158,7 +164,7 @@ describe('bot skill ordering on the solo default', () => {
       expect(cell.defeatBeforeWave2Rate).toBeLessThanOrEqual(1)
     }
     const markdown = formatMarkdownReport(aggregates)
-    expect(markdown).toContain('## Config: ship-v3')
+    expect(markdown).toContain('## Config: ship-v4')
     expect(markdown).toContain('| 1 | competent | 20 |')
     expect(markdown).not.toContain('NaN')
   })

@@ -15,19 +15,28 @@ import {
  * Resolve the effective game parameters for a player count and wave from a
  * DifficultyConfig document (see specs/difficulty-tuning-spec.md §2.3).
  *
- * Wave ramp (no-op with DEFAULT_DIFFICULTY's all-zero waveRamp):
+ * Speed and fire rate ramps (both zero by default):
  *   speedMult(wave) = speedMult * (1 + speedPctPerWave * (min(wave, maxWaveForRamp) - 1))
  *   shootMult(wave) = shootMult * (1 + shootPctPerWave * (min(wave, maxWaveForRamp) - 1))
  */
-export function getScaledConfig(playerCount: number, wave: number, difficulty: DifficultyConfig): ScaledConfig {
+export function getScaledConfig(
+  playerCount: number,
+  wave: number,
+  difficulty: DifficultyConfig,
+  solo = playerCount === 1,
+): ScaledConfig {
   // Out-of-range player counts (0, 5, …) fall back to the 1-player entry,
   // matching the old hardcoded table's `?? scaleTable[1]` behavior.
   const entry = difficulty.perPlayerCount[playerCount as 1 | 2 | 3 | 4] ?? difficulty.perPlayerCount[1]
 
-  const { speedPctPerWave, shootPctPerWave, maxWaveForRamp } = difficulty.waveRamp
+  const { speedPctPerWave, shootPctPerWave, maxWaveForRamp, soloStartCols } = difficulty.waveRamp
   const rampWaves = Math.min(wave, maxWaveForRamp) - 1
   const speedMult = entry.speedMult * (1 + speedPctPerWave * rampWaves)
   const shootMult = entry.shootMult * (1 + shootPctPerWave * rampWaves)
+
+  // Older snapshots and custom configs without a solo ramp keep their original width.
+  const alienCols =
+    solo && soloStartCols !== undefined ? Math.min(entry.cols, soloStartCols + 2 * rampWaves) : entry.cols
 
   // GameRoom and the simulator give each player this many lives.
   // The 'per-player' config mode scales that grant by group size.
@@ -36,7 +45,7 @@ export function getScaledConfig(playerCount: number, wave: number, difficulty: D
   return {
     alienMoveIntervalTicks: Math.max(1, Math.floor(difficulty.base.alienMoveIntervalTicks / speedMult)),
     alienShootProbability: difficulty.base.alienShootRate * shootMult, // Per occupied column per tick
-    alienCols: entry.cols,
+    alienCols,
     alienRows: entry.rows,
     lives,
     barriers: entry.barriers,

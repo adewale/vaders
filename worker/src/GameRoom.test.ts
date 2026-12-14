@@ -730,7 +730,7 @@ describe('WebSocket Message Handling', () => {
         expect(invalid).toBeDefined()
         expect(invalid?.reason).toBe('json_parse_failed')
         // The game still started normally on defaults
-        expect(findLoggedEvent(consoleLogSpy, 'game_start')?.difficultyConfigName).toBe('ship-v3')
+        expect(findLoggedEvent(consoleLogSpy, 'game_start')?.difficultyConfigName).toBe(DEFAULT_DIFFICULTY.name)
       } finally {
         consoleLogSpy.mockRestore()
       }
@@ -2963,6 +2963,48 @@ describe('room lifecycle and recovery', () => {
     expect(frames(0).filter((m) => m.name === 'game_over')).toHaveLength(1)
     expect(frames(0).some((m) => m.name === 'wave_complete')).toBe(false)
     expect(JSON.parse(ctx._sqlData.game_state.data).result).toBe('defeat')
+  })
+
+  it.each([
+    {},
+    { compactSync: true },
+    { compactSync: true, packedSync: 1 },
+  ] as SyncOptions[])('sends centred solo waves to clients using %j', async (options) => {
+    const { start, gameRoom, state, peers, frames } = await lobby(1, [options])
+    await start()
+    const baseline = frames(0).find((m) => m.type === 'sync' && m.state.status === 'wipe_hold').state
+    for (const [wave, cols, left, right] of [
+      [1, 7, 29, 83],
+      [2, 9, 20, 92],
+      [3, 11, 11, 101],
+      [4, 11, 11, 101],
+    ]) {
+      if (wave > 1) {
+        for (const alien of getAliens(state().entities)) alien.alive = false
+        await gameRoom.alarm()
+        await completeWaveTransitionPhases(gameRoom)
+      }
+      const frame = JSON.parse(peers[0].send.mock.calls.at(-1)![0])
+      const snapshot = frame.compact ? decodeCompactSync(frame, baseline) : frame.state
+      expect(snapshot).toMatchObject({ wave, status: 'playing' })
+      const aliens = getAliens(snapshot.entities)
+      expect(aliens).toHaveLength(cols * 5)
+      const xs = new Set(aliens.map((a) => a.x))
+      expect(xs.size).toBe(cols)
+      expect([Math.min(...xs), Math.max(...xs)]).toEqual([left, right])
+    }
+  })
+
+  it('keeps a co-op formation at full width after a teammate leaves', async () => {
+    const { start, leave, gameRoom, state } = await lobby(2)
+    await start()
+    await leave(1)
+    expect(Object.keys(state().players)).toHaveLength(1)
+    for (const alien of getAliens(state().entities)) alien.alive = false
+    await gameRoom.alarm()
+    await completeWaveTransitionPhases(gameRoom)
+    expect(state().wave).toBe(2)
+    expect(getAliens(state().entities)).toHaveLength(55)
   })
 
   it('sends lossless mixed-format ticks and bounds four-player traffic and checkpoint writes', async () => {

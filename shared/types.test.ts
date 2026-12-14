@@ -795,10 +795,22 @@ describe('playable difficulty overrides', () => {
     }
   })
 
+  test('allows a fixed solo width and rejects invalid starting widths', () => {
+    const config = structuredClone(DEFAULT_DIFFICULTY)
+    delete config.waveRamp.soloStartCols
+    expect(validateDifficultyConfig(config)).toEqual([])
+    for (const width of [0, -1, 7.5, 12, Number.NaN]) {
+      config.waveRamp.soloStartCols = width
+      expect(validateDifficultyConfig(config)).toContain(
+        'waveRamp.soloStartCols must be an integer between 1 and the solo grid width',
+      )
+    }
+  })
+
   test('checks base probabilities, the highest ramped rate and integral tick limits', () => {
     const config = structuredClone(DEFAULT_DIFFICULTY)
     config.waveRamp.shootPctPerWave = 4
-    expect(validateDifficultyConfig(config)).toEqual([]) // ship-v3 peaks at 0.028 × 29 = 0.812
+    expect(validateDifficultyConfig(config)).toEqual([]) // The default peaks at 0.028 × 29 = 0.812
     config.perPlayerCount[4].shootMult = 2.5 // A higher override reaches 0.040 × 29 = 1.16
     expect(validateDifficultyConfig(config)).toContain('perPlayerCount.4 shot probability exceeds 1')
     config.waveRamp.shootPctPerWave = 0

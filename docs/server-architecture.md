@@ -584,13 +584,15 @@ goes directly to `wipe_hold`.
 
 ## Scaling by Player Count
 
-The default `ship-v3` adds 25% of the solo alien fire rate per extra player.
+The default `ship-v4` starts solo matches with seven centred columns and adds
+one column on each side in waves 2 and 3. Co-op matches retain full width,
+even if a teammate leaves. Each extra player adds 25% of the solo fire rate.
 Each tick, the lowest surviving alien in each occupied column has the following
-chance to fire. These defaults stay constant across waves.
+chance to fire. The chance per column stays constant across waves.
 
 | Players | Lives | Alien speed | Grid size | Fire multiplier | Fire chance per tick |
 |---------|-------|-------------|-----------|-----------------|----------------------|
-| 1 (solo) | 3 | 1.0x | 11x5 | 1.0x | 1.6% |
+| 1 (solo) | 3 | 1.0x | 7x5 → 9x5 → 11x5 | 1.0x | 1.6% |
 | 2 | 5 each | 1.25x | 11x5 | 1.25x | 2.0% |
 | 3 | 5 each | 1.5x | 11x5 | 1.5x | 2.4% |
 | 4 | 5 each | 1.75x | 11x6 | 1.75x | 2.8% |

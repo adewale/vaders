@@ -1,7 +1,7 @@
 // worker/src/sim/cli.ts
 // CLI entry point for the bot simulation harness. Runs under bun only:
 //
-//   bun worker/src/sim/cli.ts --configs ship-v2,ship-v3 --games 500 \
+//   bun worker/src/sim/cli.ts --configs ship-v3,ship-v4 --games 500 \
 //     --policies novice,competent --players 1,2,3,4 --cap 54000 --out sim-out
 //
 // Built-in config names resolve from worker/src/sim/configs/; anything else
@@ -24,6 +24,7 @@ import shipV2 from './configs/ship-v2.json'
 import shipV21 from './configs/ship-v2.1.json'
 import shipV22 from './configs/ship-v2.2.json'
 import shipV3 from './configs/ship-v3.json'
+import shipV4 from './configs/ship-v4.json'
 import easierMulti from './configs/easier-multi.json'
 import flat from './configs/flat.json'
 import classicRamp from './configs/classic-ramp.json'
@@ -44,6 +45,7 @@ export const BUILTIN_CONFIGS: Record<string, unknown> = {
   'ship-v2.1': shipV21,
   'ship-v2.2': shipV22,
   'ship-v3': shipV3,
+  'ship-v4': shipV4,
   'easier-multi': easierMulti,
   flat,
   'classic-ramp': classicRamp,

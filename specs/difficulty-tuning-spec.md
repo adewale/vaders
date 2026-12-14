@@ -5,16 +5,14 @@
 
 ## Overview
 
-Players report that Vaders is fun in solo mode but not in multiplayer: difficulty
-ramps too steeply with player count, and games with 3–4 players feel unfair from
-the first wave. Separately, waves never get harder — `nextWave()` respawns the
-same grid at the same speed and shoot rate, so the only across-wave pressure is
-barrier decay (barriers persist between waves with accumulated damage).
+The default `ship-v4` builds up a centred solo formation over three waves.
+The fleet grows from 35 to 45 to 55 aliens. Each occupied column keeps
+the same chance to fire. Barriers retain their damage between waves.
 
-The original 13-column formation hit both horizontal limits in three- and
-four-player games. The shipped `ship-v2` formation uses 11 columns for every
-group size. The simulator keeps the original `ship-v1` by name for historical
-comparisons. Live overrides and custom files must allow horizontal movement.
+Co-op retains the 11-column formation and firing rates from `ship-v3`.
+The simulator keeps earlier configurations by name for comparisons,
+including the original `ship-v1` with its oversized 13-column fleets.
+Live overrides and custom files must allow horizontal movement.
 
 Each player has an independent life counter. The legacy `shared` setting gives
 each player the listed starting count. The `per-player` setting multiplies
@@ -59,7 +57,7 @@ validates the winner. Section 6 defines how we judge results at each stage.
 | Base rates | `shared/types.ts` `DEFAULT_CONFIG` | `baseAlienShootRate: 0.016`, `baseAlienMoveIntervalTicks: 18` |
 | Barrier count | `worker/src/GameRoom.ts` `createBarriers()` | `min(4, playerCount + 2)` |
 | Barrier persistence across waves | `worker/src/game/reducer.ts` | Keeps barriers, discards everything else |
-| Wave progression | `worker/src/game/reducer.ts` | Increments counter only — **no difficulty change** |
+| Wave progression | `worker/src/game/reducer.ts` | Centred solo widths of 7, 9, then 11 columns |
 | Lives | `getScaledConfig()` | 3 solo / 5 per player in co-op by default |
 
 ### Properties that make simulation cheap
@@ -114,6 +112,7 @@ export interface DifficultyConfig {
   }>
   livesMode: 'shared' | 'per-player'    // per-player multiplies lives by count
   waveRamp: {
+    soloStartCols?: number             // omitted for fixed-width solo games
     speedPctPerWave: number             // 0 = current behavior
     shootPctPerWave: number             // 0 = current behavior
     maxWaveForRamp: number              // ramp caps here (classic SI capped at wave 8)
@@ -121,7 +120,9 @@ export interface DifficultyConfig {
 }
 ```
 
-`DEFAULT_DIFFICULTY` matches `ship-v2`, with a zero wave ramp and fixed grants.
+The default `ship-v4` sets `soloStartCols` to 7. Both percentage ramps stay at
+zero. The starting width must be an integer from 1 to the solo grid width.
+Saved configurations without this field retain their fixed width.
 
 ### 2.3 Code changes
 
@@ -129,6 +130,7 @@ export interface DifficultyConfig {
    — reads from the `DifficultyConfig` instead of the inline table and applies
    the wave ramp:
    ```
+   soloCols(wave)   = min(cols, soloStartCols + 2 * (min(wave, maxWaveForRamp) - 1))
    speedMult(wave)  = speedMult  * (1 + speedPctPerWave * (min(wave, maxWaveForRamp) - 1))
    shootMult(wave)  = shootMult  * (1 + shootPctPerWave * (min(wave, maxWaveForRamp) - 1))
    ```
