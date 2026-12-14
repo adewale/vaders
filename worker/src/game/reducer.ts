@@ -445,7 +445,9 @@ function wipeTickReducer(state: GameState): ReducerResult {
           next.wipeTicksRemaining = WIPE_TIMING.REVEAL_TICKS
           // Spawn the wave's alien formation when entering wipe_reveal
           const playerCount = Object.keys(next.players).length
-          const scaled = getScaledConfig(playerCount, next.wave, next.difficulty)
+          // A co-op match retains team stats even if a departure leaves one ship.
+          const solo = next.mode === 'solo' && !next.teamStats
+          const scaled = getScaledConfig(playerCount, next.wave, next.difficulty, solo)
           const aliens = createAlienFormation(
             scaled.alienCols,
             scaled.alienRows,

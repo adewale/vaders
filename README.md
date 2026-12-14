@@ -104,13 +104,19 @@ For browser tests, run `cd web`, `npx playwright install chromium`, then
 `CI=1 npx playwright test --project=chromium` with ports 5173 and 8787 free.
 CI mode skips the platform-specific visual snapshots.
 
-### Multiplayer behavior
+### Solo waves and multiplayer
 
-The default `ship-v3` keeps the solo fire rate and 11-column formations. Each
-additional player adds 25% of the solo alien fire rate, down from 50% in
-`ship-v2`. The simulator accepts both `ship-v1` and `ship-v2` by name for
-comparison. Live overrides must leave space for a move in both directions.
-Room and simulator use the final roster to distribute ships.
+Solo games start with seven centred columns of five aliens. Wave 2 adds a
+column on each side for nine columns. Wave 3 and later waves have the full
+eleven. Each occupied column keeps its 1.6% chance to fire per tick.
+
+Co-op games start at full width. Each additional player adds 25% of the
+solo alien fire rate. The room and simulator use the final roster to
+distribute ships.
+
+The simulator defaults to `ship-v4`. Use `--configs ship-v3,ship-v4` to
+compare the previous and current openings with the same bots. Live
+overrides must leave space for a move in both directions.
 
 Choose **Leave** to exit individually. To end a team game, press **X** and
 confirm (**Y** in the terminal). The team keeps playing during the prompt.

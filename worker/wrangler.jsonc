@@ -17,7 +17,7 @@
   },
   // Difficulty override: DIFFICULTY_CONFIG is a JSON-serialized
   // DifficultyConfig document (see shared/types.ts). When unset, games use
-  // DEFAULT_DIFFICULTY ("ship-v3") — no var needed for shipped behavior.
+  // DEFAULT_DIFFICULTY ("ship-v4") — no var needed for shipped behavior.
   // Invalid values log `difficulty_config_invalid` and fall back to defaults.
   // For the local playtest loop, prefer `.dev.vars`:
   //   DIFFICULTY_CONFIG={"name":"flatter-multi-A","base":{...},"perPlayerCount":{...},"livesMode":"shared","waveRamp":{...}}

@@ -1,7 +1,7 @@
 // worker/src/sim/cli.ts
 // CLI entry point for the bot simulation harness. Runs under bun only:
 //
-//   bun worker/src/sim/cli.ts --configs ship-v2,ship-v3 --games 500 \
+//   bun worker/src/sim/cli.ts --configs ship-v3,ship-v4 --games 500 \
 //     --policies novice,competent --players 1,2,3,4 --cap 54000 --out sim-out
 //
 // Built-in config names resolve from worker/src/sim/configs/; anything else
@@ -18,12 +18,13 @@ import { DEFAULT_DIFFICULTY, validateDifficultyConfig, type DifficultyConfig } f
 import { runExperiment } from './experiment'
 import { formatMarkdownReport, formatJsonReport } from './report'
 import { DEFAULT_TICK_CAP } from './runner'
-import { isBotPolicyName, type BotPolicyName } from './bot'
+import { BOT_POLICY_VERSION, isBotPolicyName, type BotPolicyName } from './bot'
 import shipV1 from './configs/ship-v1.json'
 import shipV2 from './configs/ship-v2.json'
 import shipV21 from './configs/ship-v2.1.json'
 import shipV22 from './configs/ship-v2.2.json'
 import shipV3 from './configs/ship-v3.json'
+import shipV4 from './configs/ship-v4.json'
 import easierMulti from './configs/easier-multi.json'
 import flat from './configs/flat.json'
 import classicRamp from './configs/classic-ramp.json'
@@ -44,6 +45,7 @@ export const BUILTIN_CONFIGS: Record<string, unknown> = {
   'ship-v2.1': shipV21,
   'ship-v2.2': shipV22,
   'ship-v3': shipV3,
+  'ship-v4': shipV4,
   'easier-multi': easierMulti,
   flat,
   'classic-ramp': classicRamp,
@@ -170,7 +172,10 @@ async function main(): Promise<void> {
   if (opts.out) {
     let revision = 'unknown'
     try {
-      const git = (...args: string[]) => Bun.spawnSync(['git', ...args]).stdout.toString().trim()
+      const git = (...args: string[]) =>
+        Bun.spawnSync(['git', ...args])
+          .stdout.toString()
+          .trim()
       const hash = git('rev-parse', 'HEAD')
       if (hash) revision = hash + (git('status', '--porcelain') ? '-dirty' : '')
     } catch {
@@ -183,7 +188,7 @@ async function main(): Promise<void> {
         configs,
         revision,
         tickCap: opts.cap,
-        policyVersion: 1,
+        policyVersion: BOT_POLICY_VERSION,
       }),
     )
     console.error(`Wrote ${opts.out}/report.md and ${opts.out}/results.json`)

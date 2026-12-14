@@ -13,14 +13,14 @@ describe('getScaledConfig', () => {
   // Pin the shipped geometry and timing, including the 3p/4p formation fix.
   describe('DEFAULT_DIFFICULTY reproduces shipped values (golden)', () => {
     const golden = {
-      1: { alienMoveIntervalTicks: 18, shootMult: 1.0, alienCols: 11, alienRows: 5, lives: 3, barriers: 3 },
+      1: { alienMoveIntervalTicks: 18, shootMult: 1.0, alienCols: 7, alienRows: 5, lives: 3, barriers: 3 },
       2: { alienMoveIntervalTicks: 14, shootMult: 1.25, alienCols: 11, alienRows: 5, lives: 5, barriers: 4 },
       3: { alienMoveIntervalTicks: 12, shootMult: 1.5, alienCols: 11, alienRows: 5, lives: 5, barriers: 4 },
       4: { alienMoveIntervalTicks: 10, shootMult: 1.75, alienCols: 11, alienRows: 6, lives: 5, barriers: 4 },
     } as const
 
     for (const playerCount of [1, 2, 3, 4] as const) {
-      it(`${playerCount} player(s): exact ship-v3 values`, () => {
+      it(`${playerCount} player(s): exact ship-v4 values`, () => {
         const expected = golden[playerCount]
         const scaled = getScaledConfig(playerCount, 1, DEFAULT_DIFFICULTY)
 
@@ -45,10 +45,15 @@ describe('getScaledConfig', () => {
       expect(DEFAULT_DIFFICULTY.base.alienMoveIntervalTicks).toBe(DEFAULT_CONFIG.baseAlienMoveIntervalTicks)
     })
 
-    it('is named ship-v3 with shared lives and a zero wave ramp', () => {
-      expect(DEFAULT_DIFFICULTY.name).toBe('ship-v3')
+    it('is named ship-v4 with shared lives and only a solo formation ramp', () => {
+      expect(DEFAULT_DIFFICULTY.name).toBe('ship-v4')
       expect(DEFAULT_DIFFICULTY.livesMode).toBe('shared')
-      expect(DEFAULT_DIFFICULTY.waveRamp).toEqual({ speedPctPerWave: 0, shootPctPerWave: 0, maxWaveForRamp: 8 })
+      expect(DEFAULT_DIFFICULTY.waveRamp).toEqual({
+        soloStartCols: 7,
+        speedPctPerWave: 0,
+        shootPctPerWave: 0,
+        maxWaveForRamp: 8,
+      })
     })
   })
 
@@ -108,8 +113,29 @@ describe('getScaledConfig', () => {
       return config
     }
 
-    it('zero ramp (DEFAULT_DIFFICULTY): wave 5 is identical to wave 1', () => {
-      for (const playerCount of [1, 2, 3, 4]) {
+    it('only the solo width changes, reaching full strength in wave 3', () => {
+      const opening = getScaledConfig(1, 1, DEFAULT_DIFFICULTY)
+      for (const [wave, alienCols] of [
+        [1, 7],
+        [2, 9],
+        [3, 11],
+        [4, 11],
+        [50, 11],
+      ]) {
+        expect(getScaledConfig(1, wave, DEFAULT_DIFFICULTY)).toEqual({ ...opening, alienCols })
+      }
+    })
+
+    it('keeps the configured width when the solo ramp is absent', () => {
+      const config = structuredClone(DEFAULT_DIFFICULTY)
+      delete config.waveRamp.soloStartCols
+      config.perPlayerCount[1].cols = 9
+      expect(getScaledConfig(1, 1, config).alienCols).toBe(9)
+      expect(getScaledConfig(1, 2, config).alienCols).toBe(9)
+    })
+
+    it('keeps co-op difficulty constant across waves', () => {
+      for (const playerCount of [2, 3, 4]) {
         expect(getScaledConfig(playerCount, 5, DEFAULT_DIFFICULTY)).toEqual(
           getScaledConfig(playerCount, 1, DEFAULT_DIFFICULTY),
         )

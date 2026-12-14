@@ -11,7 +11,15 @@
 // (which the reducer mutates). Same seed → identical game.
 
 import type { GameState, Player, AlienEntity, BulletEntity, BarrierEntity, InputState } from '../../../shared/types'
-import { LAYOUT, HITBOX, getAliens, getBullets, getBarriers } from '../../../shared/types'
+import {
+  LAYOUT,
+  HITBOX,
+  applyPlayerInput,
+  checkPlayerHit,
+  getAliens,
+  getBullets,
+  getBarriers,
+} from '../../../shared/types'
 
 // ─── Intent ───────────────────────────────────────────────────────────────────
 
@@ -19,6 +27,8 @@ export interface BotIntent {
   input: InputState // held movement keys (PLAYER_INPUT)
   shoot: boolean // discrete shoot intent (PLAYER_SHOOT)
 }
+
+export const BOT_POLICY_VERSION = 2
 
 export type BotPolicyName = 'random' | 'novice' | 'competent'
 
@@ -33,7 +43,8 @@ const IDLE: BotIntent = { input: { left: false, right: false }, shoot: false }
  * (gameSeed, slot, tick, salt). No internal state, no Math.random.
  */
 export function botRand(gameSeed: number, slot: number, tick: number, salt: number): number {
-  let h = (gameSeed | 0) ^ Math.imul(slot + 1, 0x85ebca6b) ^ Math.imul(tick + 1, 0xc2b2ae35) ^ Math.imul(salt + 1, 0x27d4eb2f)
+  let h =
+    (gameSeed | 0) ^ Math.imul(slot + 1, 0x85ebca6b) ^ Math.imul(tick + 1, 0xc2b2ae35) ^ Math.imul(salt + 1, 0x27d4eb2f)
   h = Math.imul(h ^ (h >>> 15), h | 1)
   h ^= h + Math.imul(h ^ (h >>> 7), h | 61)
   return ((h ^ (h >>> 14)) >>> 0) / 4294967296
@@ -157,7 +168,8 @@ const novicePolicy: BotPolicy = (state, slot, gameSeed) => {
   // Dodge the nearest alien bullet within 3 cells horizontally — but only
   // once it is visibly approaching (lower half of the screen), like a casual
   // player reacting rather than tracking every spawn.
-  const threat = nearestThreat(alienBullets(state), me.x, 3, 10)
+  const bullets = alienBullets(state)
+  const threat = nearestThreat(bullets, me.x, HITBOX.PLAYER_HALF_WIDTH, 10)
   if (threat) {
     input = dodgeAway(me.x, threat.x)
   } else if (aliens.length > 0) {
@@ -173,6 +185,11 @@ const novicePolicy: BotPolicy = (state, slot, gameSeed) => {
       }
     }
     input = moveToward(me.x, alienCenterX(nearest), 4)
+
+    // A dodge ends as soon as the shot clears the wing. Don't drift straight
+    // back into that shot while it is still alongside the ship.
+    const nextX = applyPlayerInput(me.x, input, state.config.playerMoveSpeed)
+    if (bullets.some((b) => checkPlayerHit(b.x, b.y, nextX, LAYOUT.PLAYER_Y))) input = IDLE.input
   }
 
   // Shoot when any alien is within ±2 cells of the hit band — but only take

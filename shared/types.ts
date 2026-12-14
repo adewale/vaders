@@ -342,7 +342,7 @@ export const DEFAULT_CONFIG: GameConfig = {
 export interface ScaledConfig {
   alienMoveIntervalTicks: number // Ticks between alien moves (scaled from base)
   alienShootProbability: number // Per occupied column per tick (0.016 to 0.028 by default)
-  alienCols: number // Grid columns (11 by default)
+  alienCols: number // Effective columns for this wave
   alienRows: number // Grid rows (5-6 based on player count)
   lives: number // Starting lives per player (3 solo, 5 coop with DEFAULT_DIFFICULTY)
   barriers: number // Number of barriers placed at game start
@@ -370,15 +370,16 @@ export interface DifficultyConfig {
   >
   livesMode: 'shared' | 'per-player' // per-player multiplies lives by count
   waveRamp: {
+    soloStartCols?: number // Add a column on each side per wave up to the solo grid width
     speedPctPerWave: number // 0 = current behavior
     shootPctPerWave: number // 0 = current behavior
     maxWaveForRamp: number // ramp caps here (classic SI capped at wave 8)
   }
 }
 
-/** ship-v3 keeps ship-v2's formations and adds 25% of the solo fire rate per extra player. */
+/** ship-v4 introduces centred solo waves of 7, 9, then 11 columns. */
 export const DEFAULT_DIFFICULTY: DifficultyConfig = {
-  name: 'ship-v3',
+  name: 'ship-v4',
   base: {
     alienShootRate: 0.016, // matches DEFAULT_CONFIG.baseAlienShootRate
     alienMoveIntervalTicks: 18, // matches DEFAULT_CONFIG.baseAlienMoveIntervalTicks
@@ -391,6 +392,7 @@ export const DEFAULT_DIFFICULTY: DifficultyConfig = {
   },
   livesMode: 'shared',
   waveRamp: {
+    soloStartCols: 7,
     speedPctPerWave: 0,
     shootPctPerWave: 0,
     maxWaveForRamp: 8,
@@ -467,7 +469,13 @@ export function validateDifficultyConfig(value: unknown): string[] {
 
   const config = value as DifficultyConfig
   const { alienShootRate, alienMoveIntervalTicks } = config.base
-  const { maxWaveForRamp, shootPctPerWave, speedPctPerWave } = config.waveRamp
+  const { maxWaveForRamp, shootPctPerWave, speedPctPerWave, soloStartCols } = config.waveRamp
+  if (
+    soloStartCols !== undefined &&
+    (!Number.isSafeInteger(soloStartCols) || soloStartCols < 1 || soloStartCols > config.perPlayerCount[1].cols)
+  ) {
+    issues.push('waveRamp.soloStartCols must be an integer between 1 and the solo grid width')
+  }
   if (alienShootRate > 1) issues.push('base.alienShootRate must be at most 1')
   if (!Number.isSafeInteger(alienMoveIntervalTicks)) issues.push('base.alienMoveIntervalTicks must be an integer')
   if (!Number.isSafeInteger(maxWaveForRamp)) issues.push('waveRamp.maxWaveForRamp must be an integer')
