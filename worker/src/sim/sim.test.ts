@@ -6,13 +6,20 @@
 // 54000-tick cap is for real experiments via the CLI, not for CI.
 
 import { describe, it, expect } from 'vitest'
-import { DEFAULT_DIFFICULTY, validateDifficultyConfig, getBarriers, type DifficultyConfig } from '../../../shared/types'
+import {
+  LAYOUT,
+  DEFAULT_DIFFICULTY,
+  validateDifficultyConfig,
+  getBarriers,
+  type DifficultyConfig,
+} from '../../../shared/types'
 import { validateGameState } from '../../../shared/state-defaults'
 import { runSimGame, buildInitialSimState, type GameResult } from './runner'
 import { BUILTIN_CONFIGS, parseArgs } from './cli'
 import { aggregateCell, quantiles } from './experiment'
 import { formatJsonReport, formatMarkdownReport } from './report'
-import type { BotPolicyName } from './bot'
+import { BOT_POLICIES, BOT_POLICY_VERSION, type BotPolicyName } from './bot'
+import { createTestAlien, createTestBullet } from '../test-utils'
 
 function median(values: number[]): number {
   return quantiles(values).median
@@ -29,7 +36,7 @@ describe('sim built-in configs', () => {
     const cell = aggregateCell([result])
     expect(cell.defeatBeforeWave2Rate).toBeNull()
     expect(formatMarkdownReport([cell])).toContain('unknown')
-    const metadata = { configs: [DEFAULT_DIFFICULTY], tickCap: 1, policyVersion: 1, revision: 'test' }
+    const metadata = { configs: [DEFAULT_DIFFICULTY], tickCap: 1, policyVersion: BOT_POLICY_VERSION, revision: 'test' }
     const output = formatJsonReport({ results: [result], aggregates: [cell] }, metadata)
     expect(JSON.parse(output).metadata).toEqual(metadata)
   })
@@ -96,6 +103,17 @@ describe('sim determinism', () => {
 })
 
 // ─── Skill ordering + wave progression (spec §3.7) ────────────────────────────
+
+it('waits for a dodged shot to pass before drifting back towards an alien', () => {
+  const state = buildInitialSimState(DEFAULT_DIFFICULTY, 1, 42)
+  state.status = 'playing'
+  const x = state.players['bot-1'].x
+  const bullet = createTestBullet('shot', x + 4, LAYOUT.PLAYER_Y, null, 1)
+  state.entities = [createTestAlien('target', x + 6, 10), bullet]
+  expect(BOT_POLICIES.novice(state, 1, 42).input).toEqual({ left: false, right: false })
+  bullet.y += LAYOUT.COLLISION_V
+  expect(BOT_POLICIES.novice(state, 1, 42).input.right).toBe(true)
+})
 
 describe('bot skill ordering on the solo default', () => {
   const SEEDS = 20

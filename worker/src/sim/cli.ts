@@ -18,7 +18,7 @@ import { DEFAULT_DIFFICULTY, validateDifficultyConfig, type DifficultyConfig } f
 import { runExperiment } from './experiment'
 import { formatMarkdownReport, formatJsonReport } from './report'
 import { DEFAULT_TICK_CAP } from './runner'
-import { isBotPolicyName, type BotPolicyName } from './bot'
+import { BOT_POLICY_VERSION, isBotPolicyName, type BotPolicyName } from './bot'
 import shipV1 from './configs/ship-v1.json'
 import shipV2 from './configs/ship-v2.json'
 import shipV21 from './configs/ship-v2.1.json'
@@ -170,7 +170,10 @@ async function main(): Promise<void> {
   if (opts.out) {
     let revision = 'unknown'
     try {
-      const git = (...args: string[]) => Bun.spawnSync(['git', ...args]).stdout.toString().trim()
+      const git = (...args: string[]) =>
+        Bun.spawnSync(['git', ...args])
+          .stdout.toString()
+          .trim()
       const hash = git('rev-parse', 'HEAD')
       if (hash) revision = hash + (git('status', '--porcelain') ? '-dirty' : '')
     } catch {
@@ -183,7 +186,7 @@ async function main(): Promise<void> {
         configs,
         revision,
         tickCap: opts.cap,
-        policyVersion: 1,
+        policyVersion: BOT_POLICY_VERSION,
       }),
     )
     console.error(`Wrote ${opts.out}/report.md and ${opts.out}/results.json`)

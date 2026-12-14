@@ -195,6 +195,10 @@ Three fixed policies, in increasing skill:
 | `novice` | dodge nearest bullet if within 3 cells, else drift toward nearest alien column | shoot when any alien is within ±2 columns, 50% of cooldown opportunities | Approximates a casual player |
 | `competent` | dodge bullets, position under alien formation edge, retreat behind barriers under fire | shoot every cooldown when aligned | Approximates a player who has played a few games |
 
+Policy version 2 stops the novice bot from steering back into a shot that
+is still alongside its ship. Compare configurations with the same policy
+version recorded in the JSON report.
+
 Bot skill is a **fixed instrument, not a tuning variable**: we compare configs
 against the same bots, so absolute survival times don't need to match human
 times — only the *relative* ordering across player counts matters (see §6.2).
