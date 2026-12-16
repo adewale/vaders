@@ -20,7 +20,7 @@ describe('wave colours and clear', () => {
     expect(waveColors(9)).toBe(waveColors(1))
     expect(stars.getCells(42, 9)).not.toEqual(first)
   })
-  test('salutes use both colours, stay above the barriers and finish inside the exit', () => {
+  test('chapter salutes use all eight colours, stay above the barriers and finish inside the exit', () => {
     const colors = new Set<string>()
     for (let ticks = WIPE_TIMING.EXIT_TICKS; ticks >= 0; ticks--) {
       const frame = waveClearFrame(9, ticks, false)
@@ -31,7 +31,9 @@ describe('wave colours and clear', () => {
         colors.add(s.color)
       }
     }
-    expect(colors).toEqual(new Set([...waveColors(8), ...waveColors(1)]))
+    expect(colors).toEqual(new Set(WAVE_COLORS.flat()))
+    const regular = waveClearFrame(8, WIPE_TIMING.EXIT_TICKS - 15, false)
+    expect(new Set(regular.sparks.map((s) => s.color))).toEqual(new Set([...waveColors(7), ...waveColors(8)]))
     expect(waveClearFrame(9, 1, false).sparks).toHaveLength(0)
     expect(waveClearFrame(9, 30, true)).toEqual({ sparks: [], alpha: 1, color: waveColors(8)[1] })
   })

@@ -2,7 +2,7 @@
 // Canvas renderer: converts GameState to draw commands, then paints to canvas 2D context.
 
 import type { AlienEntity, BulletEntity, GameState, Player } from '../../../shared/types'
-import { lastStand, waveBrief, waveTitle } from '../../../shared/chapter'
+import { clearTitle, lastStand, waveBrief, waveTitle } from '../../../shared/chapter'
 import {
   getAliens,
   getBullets,
@@ -13,11 +13,12 @@ import {
   STANDARD_HEIGHT,
 } from '../../../shared/types'
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
-import { chapterBitmap } from '../../../client-core/src/sprites/chapter'
+import { chapterBitmap, ROLE_COLORS } from '../../../client-core/src/sprites/chapter'
 import { COLORS, GRADIENT_COLORS } from '../../../client-core/src/sprites/colors'
 import { getUFOColor } from '../../../client-core/src/effects/colorCycling'
 import { waveClearFrame, waveColors } from '../../../client-core/src/animation/waveTheme'
 import { StarfieldSystem, starX } from '../../../client-core/src/animation/starfield'
+import { armourGlint, chargingSalvo } from '../../../client-core/src/animation/encounters'
 import { formationPose } from '../../../client-core/src/animation/formation'
 import { ENABLE_STARFIELD } from '../../../client-core/src/config/featureFlags'
 import { ConfettiSystem } from '../../../client-core/src/animation/confetti'
@@ -27,7 +28,7 @@ import { detectLocalDamage, motionScale } from '../../../client-core/src/effects
 // uses smooth radial gradients instead of blocky CELL-sized rects.
 import { ExplosionSystem } from './explosions'
 import { emitShipIndicators } from './shipIndicators'
-import { emitAlienSignals, emitRescue, emitTractorBeam, emitLastStand } from './chapterEffects'
+import { emitDiveLock, emitAlienSignals, emitRescue, emitTractorBeam, emitLastStand } from './chapterEffects'
 import { bulletGlow } from './bulletGlow'
 import { emitBarrierSurface } from './barrierSurface'
 import { applyCRTEffect } from './crtEffect'
@@ -550,14 +551,18 @@ export function buildDrawCommands(
   const aliens = getAliens(state.entities)
   const tick = state.tick
   const isEntering = state.status === 'wipe_reveal'
-  const alienPose = formationPose(aliens)
-  const previousAlienPose = prevState ? formationPose(prevState.entities) : alienPose
   const effectTick = reduceMotion ? 0 : tick
+  const alienPose = formationPose(aliens, effectTick)
+  const previousAlienPose = prevState ? formationPose(prevState.entities, reduceMotion ? 0 : prevState.tick) : alienPose
+  const salvo = chargingSalvo(state)
   const raiders: DrawCommand[] = []
   // The beam passes behind the formation, cover and both teams' shots.
   for (const alien of aliens) {
-    if (alien.alive && alien.beamUntil != null && tick < alien.beamUntil && state.status === 'playing') {
-      emitTractorBeam(commands, alien, effectTick, CELL_W, CELL_H)
+    if (!alien.alive || state.status !== 'playing') continue
+    if (alien.beamUntil != null && tick < alien.beamUntil) {
+      emitTractorBeam(commands, alien, tick, effectTick, CELL_W, CELL_H)
+    } else if (alien.flight) {
+      emitDiveLock(commands, alien, tick, CELL_W, CELL_H)
     }
   }
   for (const alien of aliens) {
@@ -574,7 +579,7 @@ export function buildDrawCommands(
     // In-flight ships cross the barrier rows. Don't hide them behind cover.
     const layer = alien.flight && alien.flight.phase !== 'warning' ? raiders : commands
     layer.push(sprite)
-    emitAlienSignals(layer, alien, sprite, effectTick)
+    emitAlienSignals(layer, alien, sprite, effectTick, salvo)
   }
 
   // 3. UFOs (alive only)
@@ -1670,7 +1675,7 @@ export function buildDrawCommands(
         x: canvasW / 2,
         centered: true,
         y: height / 2,
-        text: 'WAVE CLEARED!',
+        text: clearTitle(state.wave),
         maxWidth: canvasW * 0.88,
         color: rgbaFromHex(clear.color, clear.alpha),
         font: canvasFontBold(flashFontSize, FONT_DISPLAY),
@@ -1964,29 +1969,16 @@ export function executeDrawCommands(
   applyCRTEffect(ctx, canvasW || 960, canvasH || 576, reduceMotion ? undefined : tick, displayScale)
 }
 
-// Keep specialists distinct from the classic rows and from one another.
-// Explicit colour schemes still own the palette when one is selected.
-const roleColors = {
-  diver: { bright: '#ff947b', dark: '#dd273d' },
-  hunter: { bright: '#ff86ba', dark: '#dd2758' },
-  escort: { bright: '#96ceff', dark: '#457de8' },
-  weaver: { bright: '#80ffef', dark: '#268fcf' },
-  splitter: { bright: '#e8a4ff', dark: '#994bee' },
-  shard: { bright: '#ffccff', dark: '#b87aff' },
-  commander: { bright: '#fff5a5', dark: '#ff9a20' },
-  captor: { bright: '#f7a4ff', dark: '#ad51eb' },
-  wing: { bright: '#d7e7ff', dark: '#6985dc' },
-  core: { bright: '#ffef8c', dark: '#ff523a' },
-}
-
 function alienArt(alien: AlienEntity, pose: 'a' | 'b', tick: number) {
   const scheme = getCurrentScheme()
-  const special = alien.role && scheme === 'default' ? roleColors[alien.role] : undefined
+  const special = alien.role && scheme === 'default' ? ROLE_COLORS[alien.role] : undefined
   const gradient = special ?? getSchemeOverride(scheme).aliens[alien.type]
   return {
     pixels: chapterBitmap(alien, pose) ?? PIXEL_ART[alien.type][pose],
     color: special?.bright ?? COLORS.alien[alien.type],
-    gradientColors: cycleGradient(gradient, tick, alien.row ?? 0),
+    gradientColors: armourGlint(alien, tick, reduceMotion)
+      ? { bright: '#ffffff', dark: '#fff6c4' }
+      : cycleGradient(gradient, tick, alien.row ?? 0),
   }
 }
 

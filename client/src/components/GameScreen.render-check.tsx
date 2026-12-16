@@ -199,6 +199,11 @@ test('a raid warns at the attacker and keeps the callout and reserved seats on t
     expect(dive[1]).toContain('Seats reserved: P4')
     expect(dive[y + 2]).not.toContain('! P2 !')
     expect(dive[y + 2]).toContain('[1]')
+    const attacking = { ...hunter, y: 20, flight: { ...hunter.flight, phase: 'dive' as const } }
+    const locked = await render({ ...state, tick: 32, entities: [attacking] })
+    expect(locked[30].slice(57, 64)).toBe('[  v  ]')
+    const final = await render({ ...state, tick: 46, entities: [attacking] })
+    expect(final[30].slice(57, 64)).toBe('[==v==]')
   })
 })
 
@@ -217,6 +222,7 @@ test('a seven-cell beam leaves shots visible, then gives way to the captive and 
       expect(lines[y][46]).toBe(rail)
     }
     expect(lines[28][43]).toBe(getSprites().bullet.alien)
+    expect(lines[30].slice(41, 46)).toBe('#----')
     expect(lines[33][40]).not.toBe(rail)
     const expired = await render({ ...state, tick: 11, entities: [beam] })
     expect(expired[24][40]).not.toBe(rail)
@@ -277,6 +283,31 @@ test('last stand pulses under the survivor, stays steady with reduced motion and
     expect(exit[18]).toContain('WAVE CLEARED!')
     expect(exit[19]).toContain(save)
     expect(exit.join('')).not.toContain('LAST PLAYER SAVE!')
+  })
+})
+
+test('flagship muzzle warnings line up with their ports, then give way to the chapter clear', async () => {
+  await withScreen(async (render) => {
+    const state = game(60)
+    const ship = createAlienFormation(5, 1)
+    for (const a of ship) {
+      a.role = a.col === 2 ? 'core' : 'wing'
+      a.hp = 2
+      a.x = 30 + a.col * 7
+      for (const row of alienFrame(a, 'a', false)) expect(row).toHaveLength(7)
+    }
+    state.entities = ship
+    state.wave = 8
+    state.alienShootingDisabled = false
+    state.chapter = { started: 0, salvo: { at: 25, fan: true, outer: true } }
+    const lines = await render(state)
+    const row = ship[0].y + 4
+    // Unarmed sections can have stars beneath them.
+    expect([...lines[row].matchAll(/v/g)].map((m) => m.index)).toEqual([33, 44, 47, 50, 61])
+    const fired = await render({ ...state, tick: 25 })
+    expect(fired[row].slice(30, 65)).not.toContain('v')
+    const exit = await render({ ...state, wave: 9, entities: [], status: 'wipe_exit', wipeTicksRemaining: 25 })
+    expect(exit[18]).toContain('CHAPTER 1 CLEAR!')
   })
 })
 

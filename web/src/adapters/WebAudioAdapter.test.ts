@@ -183,7 +183,7 @@ describe('WebAudioAdapter', () => {
   it('plays distinct cached chapter cues through the effects bus without fetching samples', () => {
     const { ctx, bufferSources, gainNodes } = createMockAudioContext()
     const adapter = new WebAudioAdapter(ctx)
-    const cues = ['dive_warning', 'beam_warning', 'rescue', 'intercept', 'capture']
+    const cues = ['dive_warning', 'beam_warning', 'rescue', 'intercept', 'capture', 'armour_hit']
     adapter.setMusicMuted(true)
     for (const sound of cues) adapter.play(sound)
     expect(bufferSources).toHaveLength(cues.length)

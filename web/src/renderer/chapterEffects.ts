@@ -1,6 +1,8 @@
 import { PIXEL_ART } from '../../../client-core/src/sprites/bitmaps'
 import { COLORS } from '../../../client-core/src/sprites/colors'
-import { LAYOUT, type AlienEntity, type Player } from '../../../shared/types'
+import { beamRemaining, LOCK_Y } from '../../../client-core/src/animation/encounters'
+import { batteryPorts, diveLock } from '../../../shared/chapter'
+import { LAYOUT, type AlienEntity, type FlagshipSalvo, type Player } from '../../../shared/types'
 import type { DrawCommand } from './canvasRenderer'
 
 // These cues depend only on the current snapshot. The renderer holds the
@@ -8,10 +10,30 @@ import type { DrawCommand } from './canvasRenderer'
 const BEAM = '#e692ff'
 const GOLD = '#ffdf67'
 
+// Brackets show exactly where the hull will cross the player row. They
+// close into a solid bar once the alien is on its final straight approach.
+export function emitDiveLock(commands: DrawCommand[], alien: AlienEntity, tick: number, cellW: number, cellH: number) {
+  const lock = diveLock(alien, tick)
+  if (!lock) return
+  const x = lock.x * cellW
+  const y = LOCK_Y * cellH
+  const width = LAYOUT.ALIEN_WIDTH * cellW
+  const fill = alien.role === 'captor' ? BEAM : lock.committed ? '#ff573e' : GOLD
+  for (const edge of [x, x + width - 5]) {
+    commands.push({ type: 'rect', kind: 'dive-bracket', x: edge, y, width: 5, height: cellH, fill })
+  }
+  const length = lock.committed ? width / 2 : 14
+  for (const edge of [x, x + width - length]) {
+    commands.push({ type: 'rect', kind: 'dive-lock', x: edge, y: y + cellH - 5, width: length, height: 5, fill })
+  }
+  commands.push({ type: 'rect', kind: 'dive-aim', x: x + width / 2 - 4, y, width: 8, height: 8, fill })
+}
+
 export function emitTractorBeam(
   commands: DrawCommand[],
   alien: AlienEntity,
   tick: number,
+  motionTick: number,
   cellW: number,
   cellH: number,
 ) {
@@ -20,7 +42,7 @@ export function emitTractorBeam(
   const y = (alien.y + LAYOUT.ALIEN_HEIGHT) * cellH
   const width = LAYOUT.ALIEN_WIDTH * cellW
   const height = LAYOUT.PLAYER_Y * cellH - y
-  if (height <= 0) return
+  if (height <= 0 || alien.beamUntil == null) return
   commands.push({ type: 'rect', kind: 'tractor-beam', x, y, width, height, fill: BEAM, alpha: 0.22 })
   for (const edge of [x, x + width - 4]) {
     commands.push({
@@ -35,7 +57,7 @@ export function emitTractorBeam(
     })
   }
   // Rising scan bars terminate exactly at the emitter and the player row.
-  for (let d = (tick * 3) % 32; d + 4 <= height; d += 32) {
+  for (let d = (motionTick * 3) % 32; d + 4 <= height; d += 32) {
     commands.push({
       type: 'rect',
       kind: 'tractor-scan',
@@ -47,6 +69,28 @@ export function emitTractorBeam(
       alpha: 0.72,
     })
   }
+  const left = beamRemaining(alien.beamUntil, tick)
+  const row = LOCK_Y * cellH
+  commands.push({
+    type: 'rect',
+    kind: 'tractor-meter',
+    x: x + 5,
+    y: row,
+    width: width - 10,
+    height: cellH,
+    fill: '#37194d',
+  })
+  for (let i = 0; i < left; i++) {
+    commands.push({
+      type: 'rect',
+      kind: 'tractor-time',
+      x: x + (i + 1) * cellW,
+      y: row + 3,
+      width: cellW - 2,
+      height: cellH - 6,
+      fill: left > 2 ? '#fff0ff' : GOLD,
+    })
+  }
 }
 
 export function emitAlienSignals(
@@ -54,6 +98,7 @@ export function emitAlienSignals(
   alien: AlienEntity,
   sprite: Extract<DrawCommand, { type: 'sprite' }>,
   tick: number,
+  salvo?: FlagshipSalvo,
 ) {
   const cx = sprite.x + sprite.width / 2
   const bottom = sprite.y + sprite.height
@@ -86,8 +131,27 @@ export function emitAlienSignals(
         y: bottom + 4,
         width: 6,
         height: 6,
-        fill: alien.role === 'core' ? GOLD : '#b1d7ff',
+        fill: alien.hp === 1 ? '#ff7559' : alien.role === 'core' ? GOLD : '#b1d7ff',
       })
+    }
+    // The flagship has an extra gap above the escorts. Put one hot
+    // muzzle under each live gun, aligned to the upcoming bullet centre.
+    if (salvo) {
+      const cell = sprite.width / LAYOUT.ALIEN_WIDTH
+      for (const port of batteryPorts(alien, salvo)) {
+        const x = sprite.x + (port + 0.5) * cell
+        for (const [i, width] of [20, 12, 6].entries()) {
+          commands.push({
+            type: 'rect',
+            kind: 'flagship-charge',
+            x: x - width / 2,
+            y: bottom + 16 + i * 5,
+            width,
+            height: 5,
+            fill: i ? '#ff663b' : GOLD,
+          })
+        }
+      }
     }
   }
 

@@ -30,6 +30,9 @@ export const SOUND_FILES: Record<SoundName, string> = {
   get beam_warning() {
     return chapterAudioPath('beam_warning')
   },
+  get armour_hit() {
+    return chapterAudioPath('armour_hit')
+  },
   get capture() {
     return chapterAudioPath('capture')
   },
@@ -55,6 +58,7 @@ export const BELL_PATTERNS: Record<SoundName, number> = {
   ufo: 1,
   dive_warning: 2,
   beam_warning: 3,
+  armour_hit: 1,
   capture: 2,
   rescue: 4,
   intercept: 1,

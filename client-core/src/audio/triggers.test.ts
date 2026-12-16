@@ -143,3 +143,20 @@ test('only a real last stand changes tracks, returning to normal on the clear an
     startMusic: false,
   })
 })
+
+test('armour knocks once per fresh hit update, including a missed tick but never on join', () => {
+  const before = { ...state, wave: 8, chapter: { started: 1 } }
+  const hit: GameState = {
+    ...before,
+    tick: 103,
+    entities: [
+      { ...leader, role: 'core', hp: 4, hitTick: 101 },
+      { ...escort, role: 'wing', hp: 2, hitTick: 102 },
+    ],
+  }
+  expect(detectAudioTriggers(before, hit, null).sounds).toEqual(['armour_hit'])
+  expect(detectAudioTriggers(null, hit, null).sounds).toEqual([])
+  expect(detectAudioTriggers(hit, hit, null).sounds).toEqual([])
+  expect(detectAudioTriggers(hit, { ...hit, tick: 104 }, null).sounds).toEqual([])
+  expect(detectAudioTriggers(before, { ...hit, tick: 106 }, null).sounds).toEqual([])
+})

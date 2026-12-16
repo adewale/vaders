@@ -1,6 +1,6 @@
 // Encounter simulation. Only mutate the reducer's private next-state copy.
 // All clocks and flight paths are part of the snapshot, including on rejoin.
-import { chapterWave } from '../../../shared/chapter'
+import { batteryPorts, BEAM_TICKS, chapterWave, COMMIT_TICKS, DIVE_TICKS, TRACK_TICKS } from '../../../shared/chapter'
 import {
   type AlienEntity,
   type AlienRole,
@@ -16,12 +16,14 @@ import {
 
 const CENTRE = Math.floor(LAYOUT.ALIEN_WIDTH / 2)
 const WARNING = 22
-const ATTACK = 54
-const COMMITTED = Math.ceil(ATTACK * 0.75)
 const RETURN = 42
-const LOCK = 36
+const CHARGE_TICKS = 15
 const CAPTIVITY = 300
 const INTERCEPT_BONUS = 50
+// At least one whole ship must fit between two hulls. Three safe
+// positions give a little room to stop when using held movement.
+const PASSAGE = LAYOUT.ALIEN_WIDTH + LAYOUT.PLAYER_WIDTH
+const FLANK = PASSAGE + 2
 
 function specialise(a: AlienEntity, role: AlienRole, points: number) {
   a.role = role
@@ -133,9 +135,11 @@ function sendRaid(state: GameState, aliens: AlienEntity[], age: number, stage: n
   // A hunter fixes its aim after tracking. Its escorts flank the old position.
   for (const side of [-1, 1]) {
     const escort = free.find((a) => a.role === 'escort' && a.col === leader.col + side)
-    if (escort) {
+    const centreAim = target.x - CENTRE
+    const aim = offset(centreAim + side * FLANK)
+    if (escort && Math.abs(aim - centreAim) >= PASSAGE) {
       launch(escort, target, state.tick, side * 16)
-      if (escort.flight) escort.flight.aim = offset(escort.flight.aim + side * 12)
+      if (escort.flight) escort.flight.aim = aim
     }
   }
 }
@@ -167,17 +171,25 @@ function fly(a: AlienEntity, f: Flight, state: GameState) {
     return
   }
   if (a.beamUntil != null) return // Stationary beam, resolved after player shots.
-  if (a.role === 'hunter' && age <= ATTACK / 2) {
+  if (a.role === 'hunter' && age <= TRACK_TICKS) {
     const target = Object.values(state.players).find((p) => p.slot === f.target && p.alive)
     if (target) f.aim = target.x - CENTRE
   }
-  const t = Math.min(1, age / ATTACK)
+  const t = Math.min(1, age / DIVE_TICKS)
   // Ease into the committed lane. Hold it on final approach so dodging is
   // meaningful and an interception predicts a real imminent collision.
-  const u = Math.min(1, age / COMMITTED)
+  const u = Math.min(1, age / COMMIT_TICKS)
   a.x = offset(lerp(f.fromX, f.aim, u * u * (3 - 2 * u)) + f.bend * Math.sin(u * Math.PI))
-  a.y = Math.round(lerp(f.fromY, a.role === 'captor' ? 21 : LAYOUT.PLAYER_Y, t))
-  if (a.role === 'captor' && t === 1) a.beamUntil = state.tick + LOCK
+  if (a.role === 'captor') {
+    a.y = Math.round(lerp(f.fromY, 21, t))
+    if (t === 1) a.beamUntil = state.tick + BEAM_TICKS
+    return
+  }
+  // Low formations used to make contact while still moving sideways. Leave
+  // at least three rows of descent once the diver has reached its marked lane.
+  const approachY = Math.min(lerp(f.fromY, LAYOUT.PLAYER_Y, COMMIT_TICKS / DIVE_TICKS), LAYOUT.PLAYER_Y - 3)
+  const descent = (age - COMMIT_TICKS) / (DIVE_TICKS - COMMIT_TICKS)
+  a.y = Math.round(age < COMMIT_TICKS ? lerp(f.fromY, approachY, u) : lerp(approachY, LAYOUT.PLAYER_Y, descent))
 }
 
 export function moveRaid(state: GameState, aliens: AlienEntity[]) {
@@ -191,7 +203,29 @@ export function moveRaid(state: GameState, aliens: AlienEntity[]) {
     return
   }
   if (state.tick >= (chapter.disruptedUntil ?? 0)) sendRaid(state, aliens, age, stage)
-  for (const a of aliens) if (a.flight) fly(a, a.flight, state)
+  let lockedHunter: Flight | undefined
+  for (const a of aliens) {
+    if (!a.flight) continue
+    fly(a, a.flight, state)
+    if (a.role === 'hunter' && a.flight?.phase === 'dive' && state.tick - a.flight.start === TRACK_TICKS) {
+      lockedHunter = a.flight
+    }
+  }
+  // A hunter can track across an escort's original lane. Peel that escort
+  // away before displaying locks instead of stacking two attacks in one gap.
+  if (lockedHunter) {
+    for (const a of aliens) {
+      const f = a.flight
+      if (
+        a.role === 'escort' &&
+        f?.phase === 'dive' &&
+        f.start === lockedHunter.start &&
+        Math.abs(f.aim - lockedHunter.aim) < PASSAGE
+      ) {
+        returnHome(a, f, state.tick)
+      }
+    }
+  }
 }
 
 export function loseLife(state: GameState, p: Player, events: ServerEvent[]) {
@@ -304,7 +338,7 @@ export function onDestroyed(state: GameState, alien: AlienEntity, shooter: Playe
     }
   }
   const f = alien.flight
-  if (shooter && f?.phase === 'dive' && alien.role !== 'captor' && state.tick - f.start >= COMMITTED) {
+  if (shooter && f?.phase === 'dive' && alien.role !== 'captor' && state.tick - f.start >= COMMIT_TICKS) {
     // Use the same target as contact would, even when several ships overlap.
     const saved = diveVictim(Object.values(state.players), alien, state.tick)
     if (saved && saved !== shooter && saved.rejoinUntil == null) {
@@ -318,23 +352,32 @@ export function onDestroyed(state: GameState, alien: AlienEntity, shooter: Playe
 
 // Alternating batteries leave lanes open. As the wings fall, the core
 // quickens and fires a three-lane fan. Every shot still travels vertically.
-export function fireFlagship(state: GameState, aliens: AlienEntity[]) {
-  if (!state.chapter) return
-  const age = state.tick - state.chapter.started
-  const wings = aliens.filter((a) => a.role === 'wing')
-  const interval = wings.length > 2 ? 54 : 36
-  if (age % interval !== 0) return
-  const volley = age / interval
+export function fireFlagship(state: GameState, aliens: AlienEntity[], canFire: boolean) {
+  const chapter = state.chapter
+  if (!chapter) return
+  if (!chapter.salvo) {
+    if (!canFire) return
+    const ageAtFire = state.tick - chapter.started + CHARGE_TICKS
+    const fan = aliens.filter((a) => a.role === 'wing').length <= 2
+    const interval = fan ? 36 : 54
+    if (ageAtFire % interval === 0 && aliens.some((a) => a.hp)) {
+      chapter.salvo = { at: state.tick + CHARGE_TICKS, outer: (ageAtFire / interval) % 2 === 0, fan }
+    }
+    return
+  }
+  // Consume the charge even if every player is respawning. Never replay a
+  // missed volley when a player returns or a room resumes.
+  if (chapter.salvo.at > state.tick) return
+  const { salvo, ...rest } = chapter
+  state.chapter = rest
+  if (!canFire || salvo.at !== state.tick) return
   for (const a of aliens) {
-    if (a.role === 'wing' && (a.col + volley) % 2 !== 0) continue
-    if (a.role !== 'wing' && a.role !== 'core') continue
-    const fan = a.role === 'core' && wings.length <= 2
-    for (const dx of fan ? [-CENTRE, 0, CENTRE] : [0]) {
+    for (const port of batteryPorts(a, salvo)) {
       state.entities.push({
         kind: 'bullet',
-        id: `ab_${state.tick}_${a.id}_${dx}`,
+        id: `ab_${state.tick}_${a.id}_${port - CENTRE}`,
         ownerId: null,
-        x: a.x + CENTRE + dx,
+        x: a.x + port,
         y: a.y + LAYOUT.ALIEN_HEIGHT,
         dy: 1,
       })

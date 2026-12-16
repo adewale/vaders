@@ -12,7 +12,15 @@ afterAll(clearChapterAudio)
 const ALL_SOUNDS = Object.keys(BELL_PATTERNS) as SoundName[]
 
 test('chapter cues and the last stand loop render once as playable mono PCM', () => {
-  for (const sound of ['dive_warning', 'beam_warning', 'capture', 'intercept', 'rescue', 'last_stand'] as const) {
+  for (const sound of [
+    'dive_warning',
+    'beam_warning',
+    'capture',
+    'intercept',
+    'rescue',
+    'armour_hit',
+    'last_stand',
+  ] as const) {
     const path = sound === 'last_stand' ? chapterAudioPath(sound) : SOUND_FILES[sound]
     expect(chapterAudioPath(sound)).toBe(path)
     const wav = readFileSync(path)

@@ -1,5 +1,5 @@
 // Platform-agnostic audio trigger detection from consecutive server snapshots.
-import { lastStand } from '../../../shared/chapter'
+import { ARMOUR_HIT_TICKS, chapterWave, lastStand } from '../../../shared/chapter'
 import type { AlienEntity, GameState } from '../../../shared/types'
 import type { ChapterEffect, MusicTrack } from './chapter'
 
@@ -37,6 +37,24 @@ function newWarning(prev: GameState, curr: GameState, active: (alien: AlienEntit
 
 function chapterSounds(prev: GameState, curr: GameState, sounds: SoundEvent[]): void {
   if (curr.status === 'playing') {
+    // A burst of co-op hits in one update should produce one knock.
+    // Replayed frames, late joins and stale hits must stay quiet.
+    if (
+      curr.chapter &&
+      chapterWave(curr.wave) === 8 &&
+      prev.roomCode === curr.roomCode &&
+      prev.wave === curr.wave &&
+      curr.entities.some(
+        (e) =>
+          e.kind === 'alien' &&
+          e.hitTick != null &&
+          prev.tick < e.hitTick &&
+          e.hitTick <= curr.tick &&
+          curr.tick - e.hitTick < ARMOUR_HIT_TICKS,
+      )
+    ) {
+      sounds.push('armour_hit')
+    }
     if (newWarning(prev, curr, (alien) => alien.flight?.phase === 'warning')) sounds.push('dive_warning')
     if (newWarning(prev, curr, (alien, tick) => (alien.beamUntil ?? 0) > tick)) sounds.push('beam_warning')
   }

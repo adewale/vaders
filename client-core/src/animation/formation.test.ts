@@ -53,3 +53,13 @@ test('raiding aliens and continuous gallery sweeps do not sound a marching step'
     ),
   ).toBe(false)
 })
+
+test('weavers beat in time even if the leading alien moves or is destroyed', () => {
+  const gallery = createAlienFormation(3, 1).map((a) => ({ ...a, role: 'weaver' as const }))
+  for (let i = 0; i < 20; i++) {
+    gallery[0].x++
+    if (i === 5) gallery[0].alive = false
+    expect(formationPose(gallery, i)).toBe(i < 10 ? 'a' : 'b')
+    expect(formationPose(gallery, 0)).toBe('a')
+  }
+})

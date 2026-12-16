@@ -45,6 +45,14 @@ const effects = {
     for (let i = 0; i < 3; i++) note(i * 0.18, 0.18, 440 + i * 440, 0.29, 880 + i * 440, 'sine')
     return samples
   },
+  armour_hit() {
+    // A muted knock and brief metallic ring, shorter than a kill cue.
+    const { samples, note } = synth(0.095)
+    note(0, 0.045, 360, 0.33, 105)
+    note(0, 0.095, 1130, 0.22, 1080, 'sine')
+    note(0, 0.041, 1730, 0.12, 1690, 'sine')
+    return samples
+  },
   capture() {
     const { samples, note } = synth(0.46)
     note(0, 0.15, 392, 0.38)

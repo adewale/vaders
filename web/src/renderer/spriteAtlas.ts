@@ -4,10 +4,10 @@
 // fillRects, which is much cheaper per frame.
 
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
-import { CHAPTER_ART } from '../../../client-core/src/sprites/chapter'
+import { CHAPTER_ART, WING_ART } from '../../../client-core/src/sprites/chapter'
 import { CELL_W, CELL_H } from './canvasRenderer'
 
-const artwork = { ...PIXEL_ART, ...CHAPTER_ART }
+const artwork = { ...PIXEL_ART, ...CHAPTER_ART, ...WING_ART }
 type AtlasSpriteType = keyof typeof artwork
 type Frame = 'a' | 'b'
 
@@ -58,7 +58,10 @@ export function getSpriteImage(
   brightColor: string,
   darkColor: string,
 ): AtlasCanvas | null {
-  const key = cacheKey(type, frame, brightColor, darkColor)
+  // Static wing sections share a mask in both poses, so either lookup
+  // (by bitmap identity or by name) must reach the same atlas entry.
+  const fixed = type !== 'player' && artwork[type].a === artwork[type].b
+  const key = cacheKey(type, fixed ? 'a' : frame, brightColor, darkColor)
   const hit = cache.get(key)
   if (hit) {
     // LRU touch — reinsert to mark most recent
@@ -173,7 +176,7 @@ function renderAtlas(type: AtlasSpriteType, frame: Frame, brightColor: string, d
 
   // Neighbouring pixels cast glow into the eyes and saucer windows.
   // Clear only enclosed gaps on the face row, preserving the outer halo.
-  if (type in CHAPTER_ART) {
+  if (type in CHAPTER_ART || type in WING_ART) {
     // Chapter masks have openings on different rows, sometimes two deep.
     // Keep all gaps between the wing tips crisp against the background.
     for (const [y, line] of pixels.entries()) {

@@ -7,14 +7,14 @@ import type { GameState, Player, BarrierEntity, UFOEntity, AlienEntity } from '.
 import { LAYOUT, getAliens, getBullets, getBarriers, getUFOs } from '../../../shared/types'
 import type { ServerEvent } from '../../../shared/protocol'
 import { waveAward } from '../../../shared/team'
-import { chapterBanner, lastStand } from '../../../shared/chapter'
+import { chapterBanner, clearTitle, lastStand } from '../../../shared/chapter'
 import { getSprites, SPRITE_SIZE, COLORS, GRADIENT_COLORS, getPlayerColor, getAnimationFrame } from '../sprites'
 import { interpolateGradient } from '../gradient'
 import { isTeamGame, localStatus, shipMarkers, shipStatus, type ShipMarker } from '../gameReadability'
 import { MusicManager } from '../audio/MusicManager'
 import { ASCII_BORDER, ASCII_SYMBOLS, UNICODE_SYMBOLS } from '../capabilities'
 import { TeamControls } from './TeamControls'
-import { AlienSprite, TractorBeam } from './AlienSprite'
+import { AlienSprite, DiveLock, TractorBeam } from './AlienSprite'
 import { useTerminalSize } from '../hooks/useTerminalSize'
 import { useEntranceAnimation } from '../hooks/useEntranceAnimation'
 import { useInterpolation } from '../hooks/useInterpolation'
@@ -23,6 +23,7 @@ import { isReduceMotionEnabled, useDamageFeedback } from '../hooks/useDamageFeed
 import { waveClearFrame } from '../../../client-core/src/animation/waveTheme'
 import { useStarfield } from '../hooks/useStarfield'
 import { starX } from '../animation/starfield'
+import { armourGlint, chargingSalvo } from '../../../client-core/src/animation/encounters'
 import { formationPose } from '../../../client-core/src/animation/formation'
 import { convertColorForTerminal, getTerminalCapabilities, supportsBraille } from '../terminal'
 
@@ -60,7 +61,6 @@ export function GameScreen({
 
   const { entities, players, score, wave, mode, status } = state
   const aliens = getAliens(entities).filter((a) => a.alive)
-  const pose = formationPose(aliens)
   const bullets = getBullets(entities)
   const barriers = getBarriers(entities)
   const ufos = getUFOs(entities)
@@ -166,6 +166,8 @@ export function GameScreen({
   const getStarCells = useStarfield({ unicode: caps.supportsUnicode })
   const reducedMotion = isReduceMotionEnabled()
   const motionTick = reducedMotion ? 0 : state.tick
+  const pose = formationPose(aliens, motionTick)
+  const salvo = chargingSalvo(state)
   const starCells = getStarCells(motionTick, wave)
   const clear = status === 'wipe_exit' ? waveClearFrame(wave, state.wipeTicksRemaining, reducedMotion) : null
   const award = clear && (chapterBanner(state) || waveAward(state))
@@ -291,13 +293,25 @@ export function GameScreen({
           {status === 'playing' &&
             aliens.map((alien) =>
               alien.beamUntil !== undefined && state.tick < alien.beamUntil ? (
-                <TractorBeam key={`beam-${alien.id}`} alien={alien} tick={motionTick} />
+                <TractorBeam key={`beam-${alien.id}`} alien={alien} motionTick={motionTick} tick={state.tick} />
+              ) : alien.flight ? (
+                <DiveLock key={`lock-${alien.id}`} alien={alien} tick={state.tick} />
               ) : null,
             )}
 
           {aliens.map((alien) => {
             const pos = getAlienVisualPosition(alien)
-            return <AlienSprite key={`alien-${alien.id}`} x={pos.x} y={pos.y} alien={alien} pose={pose} />
+            return (
+              <AlienSprite
+                key={`alien-${alien.id}`}
+                x={pos.x}
+                y={pos.y}
+                alien={alien}
+                pose={pose}
+                glint={armourGlint(alien, state.tick, reducedMotion)}
+                salvo={salvo}
+              />
+            )
           })}
 
           {/* Barriers - 2 line sprites */}
@@ -342,7 +356,7 @@ export function GameScreen({
               zIndex={7}
             >
               <text bg={BACKGROUND} fg={caps.supportsTrueColor ? clear.color : '#ffffff'}>
-                <b>WAVE CLEARED!</b>
+                <b>{clearTitle(wave)}</b>
               </text>
               {award && (
                 <text bg={BACKGROUND} fg={COLORS.ui.score}>

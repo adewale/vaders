@@ -113,7 +113,10 @@ it('bounds the active beam to the captor lane, including on packed rejoin and re
   expect(beam.x + beam.width / 2).toBe((enemy.x + 3.5) * CELL_W)
   expect(beam.y).toBe((enemy.y + LAYOUT.ALIEN_HEIGHT) * CELL_H)
   expect(beam.y + beam.height).toBe(LAYOUT.PLAYER_Y * CELL_H)
-  expect(cues(80)).toEqual(first)
+  expect(rects(cues(80), 'tractor-scan')).toEqual(rects(first, 'tractor-scan'))
+  expect(rects(cues(45), 'tractor-time')).toHaveLength(5)
+  expect(rects(first, 'tractor-time')).toHaveLength(2)
+  expect(rects(cues(80), 'tractor-time')).toHaveLength(1)
   expect(cues(81)).toEqual([])
 })
 
@@ -227,5 +230,75 @@ it.each(['wipe_hold', 'wipe_reveal'] as const)('frames every title and hint insi
     }
     expect(title.y).toBeLessThan(288)
     expect(brief.y).toBeGreaterThan(288)
+  }
+})
+
+it('closes the dive brackets inside the board at both edges and clears them on return', () => {
+  setReduceMotion(true)
+  for (const aim of [0, 113]) {
+    const enemy = alien({ role: 'hunter', flight: { ...flight('dive'), aim } })
+    const frame = (tick: number) => buildDrawCommands(coopState(2, { tick, entities: [enemy] }), null, null, 0.38)
+    expect(find(frame(36), 'dive-lock')).toBeUndefined()
+    const open = frame(37)
+    expect(rects(open, 'dive-bracket').map((r) => r.x)).toEqual([aim * CELL_W, (aim + 7) * CELL_W - 5])
+    const width = (commands: DrawCommand[]) => rects(commands, 'dive-lock').reduce((sum, r) => sum + r.width, 0)
+    expect(width(open)).toBeLessThan(7 * CELL_W)
+    expect(width(frame(51))).toBe(7 * CELL_W)
+    enemy.flight = flight('return')
+    expect(find(frame(52), 'dive-bracket')).toBeUndefined()
+  }
+})
+
+it('keeps all five hull sections in the atlas and aligns charged ports to exact cells', () => {
+  const fleet = Array.from({ length: 5 }, (_, col) =>
+    alien({ role: col === 2 ? 'core' : 'wing', hp: 2, id: String(col), col, x: 30 + 7 * col }),
+  )
+  const state = coopState(2, {
+    tick: 40,
+    wave: 8,
+    entities: fleet,
+    alienShootingDisabled: false,
+    chapter: { started: 0, salvo: { at: 54, fan: false, outer: false } },
+  })
+  for (const pose of ['a', 'b'] as const) {
+    const parts = fleet.map((part) => chapterBitmap(part, pose)!)
+    expect(new Set(parts).size).toBe(5)
+    for (const part of parts) expect(getBitmapImage(part, '#ffffff', '#888888')).toBeTruthy()
+    for (const row of [3, 4])
+      expect(parts.flatMap((part) => part[row])).toEqual(parts.flatMap((part) => part[row]).reverse())
+  }
+  const ports = () =>
+    rects(buildDrawCommands(state, null), 'flagship-charge')
+      .filter((r) => r.width === 20)
+      .map((r) => (r.x + r.width / 2) / CELL_W)
+  expect(ports()).toEqual([40.5, 47.5, 54.5])
+  state.chapter!.salvo = { at: 54, fan: true, outer: true }
+  fleet[0].alive = false
+  expect(ports()).toEqual([44.5, 47.5, 50.5, 61.5])
+  state.tick = 54
+  expect(ports()).toEqual([])
+})
+
+it('limits an armour hit to one section, honours reduced motion and marks the chapter finale', () => {
+  const state = coopState(2, {
+    tick: 50,
+    entities: [alien({ role: 'core', hp: 4, hitTick: 50 }), alien({ role: 'wing', id: 'wing', hp: 2 })],
+  })
+  const colors = (tick: number) =>
+    buildDrawCommands({ ...state, tick }, null)
+      .filter((c) => c.type === 'sprite')
+      .map((c) => c.gradientColors?.bright)
+  expect(colors(51)[0]).toBe('#ffffff')
+  expect(colors(51)[1]).not.toBe('#ffffff')
+  expect(colors(54)[0]).not.toBe('#ffffff')
+  setReduceMotion(true)
+  expect(colors(51)[0]).not.toBe('#ffffff')
+  for (const [wave, text] of [
+    [8, 'WAVE CLEARED!'],
+    [9, 'CHAPTER 1 CLEAR!'],
+    [17, 'CHAPTER 2 CLEAR!'],
+  ] as const) {
+    const exit = buildDrawCommands({ ...state, wave, status: 'wipe_exit', wipeTicksRemaining: 25 }, null, null, 0.38)
+    expect(find(exit, 'wave-flash-cleared')).toMatchObject({ text })
   }
 })

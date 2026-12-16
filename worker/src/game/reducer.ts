@@ -531,6 +531,18 @@ function recordWaveClear(next: GameState, finalShooter: string | null): void {
   stats.departureThisWave = false
 }
 
+// Airborne aliens draw over the formation in entity order. A shot should
+// hit the topmost visible attacker. Keep the classic first-hit rule otherwise.
+function shotTarget(bullet: BulletEntity, aliens: AlienEntity[], raid: boolean) {
+  let target: AlienEntity | undefined
+  for (const alien of aliens) {
+    if (!alien.alive || !checkAlienHit(bullet.x, bullet.y, alien.x, alien.y)) continue
+    if (!raid) return alien
+    if (!target || (alien.flight && alien.flight.phase !== 'warning')) target = alien
+  }
+  return target
+}
+
 function tickReducer(state: GameState): ReducerResult {
   if (state.status !== 'playing') {
     return { state, events: [], persist: false }
@@ -662,41 +674,37 @@ function tickReducer(state: GameState): ReducerResult {
   let lastAlienHitBy: string | null = null
   for (const bullet of bullets) {
     if (bullet.dy !== -1) continue // Only player bullets hit aliens
+    const alien = shotTarget(bullet, aliens, !!next.chapter)
+    if (!alien) continue
 
-    for (const alien of aliens) {
-      if (!alien.alive) continue
-
-      if (checkAlienHit(bullet.x, bullet.y, alien.x, alien.y)) {
-        bullet.y = -100
-        consumedBullets.add(bullet.id)
-        const shooter = bullet.ownerId ? next.players[bullet.ownerId] : undefined
-        if (shooter) {
-          shooter.hits = (shooter.hits ?? 0) + 1
-          if (next.teamStats) next.teamStats.hits++
-        }
-        if (alien.hp && alien.hp > 1) {
-          alien.hp--
-          break
-        }
-        alien.alive = false
-        lastAlienHitBy = bullet.ownerId
-        const points = alien.points + onDestroyed(next, alien, shooter, aliens)
-        next.score += points
-        if (shooter) shooter.kills++
-
-        events.push({
-          type: 'event',
-          name: 'alien_killed',
-          data: { alienId: alien.id, playerId: bullet.ownerId },
-        })
-        events.push({
-          type: 'event',
-          name: 'score_awarded',
-          data: { playerId: bullet.ownerId, points, source: 'alien' },
-        })
-        break
-      }
+    bullet.y = -100
+    consumedBullets.add(bullet.id)
+    const shooter = bullet.ownerId ? next.players[bullet.ownerId] : undefined
+    if (shooter) {
+      shooter.hits = (shooter.hits ?? 0) + 1
+      if (next.teamStats) next.teamStats.hits++
     }
+    if (alien.hp && alien.hp > 1) {
+      alien.hp--
+      alien.hitTick = next.tick
+      continue
+    }
+    alien.alive = false
+    lastAlienHitBy = bullet.ownerId
+    const points = alien.points + onDestroyed(next, alien, shooter, aliens)
+    next.score += points
+    if (shooter) shooter.kills++
+
+    events.push({
+      type: 'event',
+      name: 'alien_killed',
+      data: { alienId: alien.id, playerId: bullet.ownerId },
+    })
+    events.push({
+      type: 'event',
+      name: 'score_awarded',
+      data: { playerId: bullet.ownerId, points, source: 'alien' },
+    })
   }
 
   // Bullet-UFO collisions
@@ -786,14 +794,14 @@ function tickReducer(state: GameState): ReducerResult {
   const aliensEntering = liveAliens.some((a) => a.entering)
   const allPlayersDead = Object.values(next.players).every((p) => !p.alive)
 
-  if (
+  const canFire =
     !gallery &&
     !aliensEntering &&
     !next.alienShootingDisabled &&
     !allPlayersDead &&
     next.tick >= (next.chapter?.disruptedUntil ?? 0)
-  ) {
-    if (stage === 8) fireFlagship(next, liveAliens)
+  if (stage === 8) fireFlagship(next, liveAliens, canFire)
+  if (canFire) {
     // Find bottom-row aliens (can shoot)
     const bottomAliens: AlienEntity[] = []
     const colToBottomAlien = new Map<number, AlienEntity>()

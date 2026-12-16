@@ -161,6 +161,7 @@ export interface AlienEntity {
   role?: AlienRole
   flight?: Flight
   hp?: number
+  hitTick?: number // Last non-lethal armour hit
   beamUntil?: number
   captive?: PlayerSlot
   captiveUntil?: number
@@ -591,11 +592,18 @@ export interface ChapterNotice {
   until: number
 }
 
+export interface FlagshipSalvo {
+  at: number
+  outer: boolean
+  fan: boolean
+}
+
 export interface GameState {
   chapter?: {
     started: number // First playing tick of this encounter
     notice?: ChapterNotice
     disruptedUntil?: number
+    salvo?: FlagshipSalvo
   }
   roomCode: string // 6-char base36 (0-9, A-Z) user-visible room code
   mode: 'solo' | 'coop'

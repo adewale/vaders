@@ -96,11 +96,11 @@ distribute ships.
 | 1 | First Contact | Move, shoot and use cover. Your shots can damage your own barriers. |
 | 2 | Reinforcements | Find gaps between volleys as the formation grows. |
 | 3 | The Invasion | Clear an entire column to take one gun out of the fight. |
-| 4 | The Breakaway | Watch for the warning under a diver. Dodge its approach or shoot it before it returns to formation. |
-| 5 | Hunting Season | Hunters track you before committing. Watch their escorts and the two halves of a splitter. Destroy the commander to interrupt the raid and silence the formation for three seconds. |
+| 4 | The Breakaway | A warning marks the diver. Brackets above your ship show where it will land. Move your whole ship clear or shoot the diver. |
+| 5 | Hunting Season | Hunters track you until the brackets appear. Slip between the hunter and its escorts. Watch for splitters that break into two attackers. Destroy the commander to interrupt the raid and silence the formation for three seconds. |
 | 6 | The Gauntlet | Shoot the weaving targets for 50 points each. They never fire or escape. |
-| 7 | Abduction | Move your ship’s centre out of the tractor beam or destroy the captor before it locks. |
-| 8 | The Flagship | Take out the escorts and all five hull sections. The marks below the hull show remaining hits. The core quickens its barrage as the wings fall. |
+| 7 | Abduction | Before the five marks in the beam run out, steer your ship’s centre clear or shoot the captor. |
+| 8 | The Flagship | Take out the escorts and all five hull sections. The marks below each section count hits left. Down arrows show which guns are about to fire. The core fires faster as the wings fall. |
 
 Wave 9 starts the sequence again at full width. Lives, score and barrier damage
 carry over. Browser and terminal players use the same controls throughout.

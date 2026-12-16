@@ -60,7 +60,7 @@ import {
 import type { ClientMessage, ServerMessage, ServerEvent, ErrorCode, InputState } from './protocol'
 
 import { PIXEL_ART, SPRITE_SIZE } from '../client-core/src/sprites/bitmaps'
-import { CHAPTER_ART } from '../client-core/src/sprites/chapter'
+import { CHAPTER_ART, WING_ART } from '../client-core/src/sprites/chapter'
 
 import { COLORS, GRADIENT_COLORS, getPlayerColor } from '../client-core/src/sprites/colors'
 
@@ -81,7 +81,7 @@ function bitmapsForEntry(entry: unknown): number[][][] {
 
 function allSpriteBitmaps(): { name: string; bitmap: number[][] }[] {
   const out: { name: string; bitmap: number[][] }[] = []
-  for (const [name, entry] of Object.entries({ ...PIXEL_ART, ...CHAPTER_ART })) {
+  for (const [name, entry] of Object.entries({ ...PIXEL_ART, ...CHAPTER_ART, ...WING_ART })) {
     const bitmaps = bitmapsForEntry(entry)
     bitmaps.forEach((bm, i) => {
       out.push({ name: bitmaps.length === 1 ? name : `${name}.${i === 0 ? 'a' : 'b'}`, bitmap: bm })

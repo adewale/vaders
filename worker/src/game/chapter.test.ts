@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { chapterBanner, chapterWave, lastStand, matchHighlight, waveTitle } from '../../../shared/chapter'
+import {
+  batteryPorts,
+  chapterBanner,
+  chapterWave,
+  COMMIT_TICKS,
+  diveLock,
+  lastStand,
+  matchHighlight,
+  TRACK_TICKS,
+  waveTitle,
+} from '../../../shared/chapter'
 import { compactSync, decodeCompactSync, packSync } from '../../../shared/sync'
 import {
   DEFAULT_DIFFICULTY,
@@ -89,6 +99,78 @@ describe('first invasion', () => {
     }
   })
 
+  it('shows a fixed hunter lane only after tracking, including on a low approach', () => {
+    const raid = ticks(wave(5), 67)
+    const hunter = getAliens(raid.entities).find((a) => a.flight && a.role === 'hunter')!
+    raid.entities = [hunter]
+    hunter.y = hunter.flight!.fromY = 27
+    const tracking = ticks(raid, TRACK_TICKS - 1)
+    expect(diveLock(getAliens(tracking.entities)[0], tracking.tick)).toBeUndefined()
+    const player = tracking.players['bot-1']
+    player.x = LAYOUT.PLAYER_MAX_X
+    let locked = ticks(tracking)
+    const x = player.x - 3
+    expect(diveLock(getAliens(locked.entities)[0], locked.tick)).toEqual({ x, committed: false })
+    locked.players['bot-1'].x = LAYOUT.PLAYER_MIN_X
+    locked = ticks(snapshot(locked), COMMIT_TICKS - TRACK_TICKS)
+    const attacker = getAliens(locked.entities)[0]
+    expect(diveLock(attacker, locked.tick)).toEqual({ x, committed: true })
+    expect(attacker.x).toBe(x)
+    expect(attacker.y).toBeLessThanOrEqual(LAYOUT.PLAYER_Y - 3)
+    locked.players['bot-1'].x = LAYOUT.PLAYER_MAX_X
+    const beforeImpact = ticks(locked, 6)
+    expect(beforeImpact.players['bot-1'].lives).toBe(3)
+    const impact = ticks(beforeImpact)
+    expect(impact.players['bot-1'].lives).toBe(2)
+    expect(diveLock(getAliens(impact.entities)[0], impact.tick)).toBeUndefined()
+  })
+
+  it('leaves a flyable gap on both sides of a hunter using held movement', () => {
+    const locked = ticks(wave(5), 67 + TRACK_TICKS)
+    const attackers = getAliens(locked.entities).filter((a) => a.flight)
+    const x = locked.players['bot-1'].x
+    expect(attackers.map((a) => a.flight!.aim + 3)).toEqual([x - 16, x, x + 16])
+    for (const side of ['left', 'right'] as const) {
+      const player = locked.players['bot-1']
+      player.inputState = { left: side === 'left', right: side === 'right' }
+      const dodge = ticks(locked, 8)
+      dodge.players['bot-1'].inputState = { left: false, right: false }
+      expect(ticks(dodge, 25).players['bot-1'].lives).toBe(3)
+    }
+    const corner = wave(5)
+    corner.players['bot-1'].x = LAYOUT.PLAYER_MIN_X
+    const edge = ticks(corner, 67 + TRACK_TICKS)
+    expect(
+      getAliens(edge.entities)
+        .filter((a) => a.flight)
+        .map((a) => a.flight!.aim),
+    ).toEqual([0, 16])
+  })
+
+  it('recalls a flanker when a hunter tracks into its lane', () => {
+    const raid = ticks(wave(5), 67)
+    raid.players['bot-1'].inputState.right = true
+    const tracked = ticks(raid, TRACK_TICKS)
+    expect(
+      getAliens(tracked.entities)
+        .filter((a) => a.flight)
+        .map((a) => a.flight?.phase),
+    ).toEqual(['dive', 'dive', 'return'])
+  })
+
+  it('hits the visible diver when it crosses a stationary alien', () => {
+    const raid = ticks(wave(4), 67)
+    const diver = getAliens(raid.entities).find((a) => a.flight)!
+    const behind = { ...diver, id: 'behind', flight: undefined, role: undefined }
+    raid.entities = [behind, diver]
+    const hit = strike(raid, diver)
+    expect(
+      getAliens(hit.entities)
+        .filter((a) => a.alive)
+        .map((a) => a.id),
+    ).toEqual(['behind'])
+  })
+
   it('only awards a teammate for intercepting a committed threat', () => {
     const hit = (age: number, shooter = 'bot-2', dodged = false) => {
       const state = ticks(wave(4, 2), age)
@@ -161,6 +243,49 @@ describe('first invasion', () => {
     expect(Object.values(clear.players).map((p) => p.lives)).toEqual([5, 5])
   })
 
+  it('locks the announced guns through armour loss, packed sync and the faster barrage', () => {
+    const opening = wave(8)
+    opening.alienShootingDisabled = false
+    opening.entities = getAliens(opening.entities).filter((a) => a.hp)
+    const quiet = ticks(opening, 38)
+    expect(quiet.chapter?.salvo).toBeUndefined()
+    const charging = ticks(quiet)
+    const first = charging.chapter!.salvo!
+    expect(first).toEqual({ at: charging.tick + 15, outer: false, fan: false })
+    const fleet = getAliens(charging.entities)
+    expect(fleet.filter((a) => batteryPorts(a, first).length).map((a) => a.col)).toEqual([1, 2, 3])
+    charging.entities = fleet.filter((a) => a.col > 1)
+    const synced = snapshot(charging)
+    const fired = ticks(synced, 15)
+    expect(fired.chapter?.salvo).toBeUndefined()
+    expect(getBullets(fired.entities).map((b) => b.x)).toEqual(
+      getAliens(fired.entities)
+        .filter((a) => a.col !== 4)
+        .map((a) => a.x + 3),
+    )
+    const fan = ticks(fired, 3)
+    expect(fan.chapter?.salvo).toEqual({ at: fan.tick + 15, outer: true, fan: true })
+    const barrage = ticks(fan, 15)
+    const [core, , outer] = getAliens(barrage.entities)
+    expect(
+      getBullets(barrage.entities)
+        .filter((b) => b.id.startsWith(`ab_${barrage.tick}_`))
+        .map((b) => b.x),
+    ).toEqual([core.x, core.x + 3, core.x + 6, outer.x + 3])
+  })
+
+  it('discards a charged volley if everyone is respawning at the deadline', () => {
+    const state = wave(8)
+    state.alienShootingDisabled = false
+    state.entities = getAliens(state.entities).filter((a) => a.hp)
+    const charged = ticks(state, 53)
+    expect(charged.chapter?.salvo?.at).toBe(charged.tick + 1)
+    Object.assign(charged.players['bot-1'], { alive: false, respawnAtTick: charged.tick + 2 })
+    const missed = ticks(charged)
+    expect(missed.chapter?.salvo).toBeUndefined()
+    expect(getBullets(ticks(missed).entities)).toHaveLength(0)
+  })
+
   it('fires alternating flagship batteries, then a faster core barrage after losing wings', () => {
     const opening = wave(8)
     opening.alienShootingDisabled = false
@@ -174,7 +299,8 @@ describe('first invasion', () => {
     let state = opening
     for (let i = 5; i > 0; i--) {
       state = strike(state, getAliens(state.entities)[0])
-      expect(getAliens(state.entities)[0].hp).toBe(i)
+      expect(getAliens(state.entities)[0]).toMatchObject({ hp: i, hitTick: state.tick })
+      expect(snapshot(state)).toStrictEqual(state)
       expect(state.score).toBe(0)
     }
     const clear = strike(state, getAliens(state.entities)[0])

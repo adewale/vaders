@@ -2,9 +2,12 @@ import { ALIEN_DROP_STEP, ALIEN_MOVE_STEP, LAYOUT, type Entity, type GameState }
 
 // Any surviving formation slot gives the same grid origin. Its parity flips with
 // each horizontal step or drop, even after a kill, a missed sync or a rejoin.
-export function formationPose(entities: readonly Entity[]): 'a' | 'b' {
+export function formationPose(entities: readonly Entity[], motionTick = 0): 'a' | 'b' {
   const alien = entities.find((e) => e.kind === 'alien' && e.alive)
   if (alien?.kind !== 'alien') return 'a'
+  // The gallery moves every tick. Give it a steady wingbeat independent
+  // of the leading weaver's position or which target was just destroyed.
+  if (alien.role === 'weaver') return Math.floor(motionTick / 10) % 2 === 0 ? 'a' : 'b'
   // The flagship is tiled edge-to-edge. A gap of two cells would invert
   // the march when a neighbouring armour section is shot away.
   const hull = alien.role === 'wing' || alien.role === 'core'
