@@ -5,6 +5,7 @@ import * as dissolve from '../hooks/useDissolveEffects'
 import { createTestRenderer } from '@opentui/core/testing'
 import { createRoot } from '@opentui/react'
 import { act } from 'react'
+import { formationPose } from '../../../client-core/src/animation/formation'
 import { GAME_STATE_DEFAULTS } from '../../../shared/state-defaults'
 import { chapterBanner } from '../../../shared/chapter'
 import { createTeamStats } from '../../../shared/team'
@@ -105,6 +106,23 @@ async function withScreen(run: (render: (state: GameState) => Promise<string[]>,
     screen.renderer.destroy()
   }
 }
+
+test('joining on the last reveal tick shows every alien in position before the first shot', async () => {
+  await withScreen(async (render) => {
+    const entities = createAlienFormation(11, 5)
+    const state = { ...game(60), wave: 4, entities }
+    await render({ ...state, status: 'wipe_reveal', wipeTicksRemaining: 1 })
+    const frame = await render({ ...state, tick: state.tick + 1 })
+    const pose = formationPose(entities)
+    for (const alien of entities) {
+      for (const [row, line] of alienFrame(alien, pose, supportsBraille()).entries()) {
+        // Stars can show through blank cells of an ASCII sprite.
+        const actual = frame[alien.y + row + 1].slice(alien.x, alien.x + line.length)
+        expect([...line].every((char, i) => char === ' ' || actual[i] === char)).toBe(true)
+      }
+    }
+  })
+})
 
 test('at the minimum size, danger wins over effects and friendly fire, four IDs fit and neither HUD row is clipped', async () => {
   for (const x of [LAYOUT.PLAYER_MIN_X, 60, LAYOUT.PLAYER_MAX_X]) {

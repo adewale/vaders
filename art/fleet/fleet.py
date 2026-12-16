@@ -271,12 +271,13 @@ def engine(x, y, z, radius, glow=ice):
     drum("Emitter", glow, x, y, z - 0.545, radius * 0.59, 0.08, "Z")
 
 
-def foot(s, x, z, end, y, width=0.8):
-    a, b = (x, z), end
-    spar("Link", ink, (s * x, y, z), (s * b[0], y, b[1]), width, 0.92)
-    spar("Greave", shell, (s * x, y - 0.15, z), (s * b[0], y - 0.15, b[1]), width * 0.8, 1.01)
-    box("Toe", shade, s * b[0], y - 0.21, b[1], width * 1.23, 1.24, width * 0.82, 0.11)
-    hinge(s, a[0], y - 0.26, a[1], width * 0.58)
+def foot(s, x, z, end, y, width, enamel):
+    # The shins sit in the shadow of the hull. Carry the lit colour down to the toes.
+    xe, ze = end
+    spar("Link", shade, (s * x, y, z), (s * xe, y, ze), width, 0.92)
+    spar("Greave", enamel, (s * x, y - 0.15, z), (s * xe, y - 0.15, ze), width * 0.9, 1.01)
+    box("Toe", shell, s * xe, y - 0.21, ze, width * 1.22, 1.24, width * 0.81, 0.13)
+    hinge(s, x, y - 0.26, z, width * 0.5)
 
 
 # The ship retains the three raised points at its nose and the two exhaust gaps.
@@ -357,125 +358,141 @@ for s in sides:
 
 begin("Squid", -24, 12.1, 1, 2, 10, 4)
 part("Mantle")
+coral = finish("Squid / Coral", "ff312b", 0.22, 0.33, 0.38)
 shellform(
     "Mantle",
     shell,
-    [(-1.09, 5.73, 2.52, 1.18), (0.5, 6.03, 2.83, 1.37), (2.05, 4.76, 2.55, 1.11), (3.84, 2.04, 1.7, 0.62)],
+    [(-0.61, 5.85, 2.52, 1.18), (0.63, 6.1, 2.83, 1.37), (1.86, 4.28, 2.51, 1.11), (4.09, 1.38, 1.6, 0.62)],
     0.17,
 )
-shellform("Lower band", shade, [(-1.47, 4.52, 2.12, 0.92), (-0.85, 5.66, 2.54, 1.2)])
-shellform("Crest", trim, [(2.56, 1.07, 2.51, 0.33), (4.03, 0.91, 1.8, 0.32)], 0.08)
-optics(8.27, 0.36, -2.78, 2.03, height=1.8, size=1.55)
+shellform("Lower band", coral, [(-0.98, 4.33, 2.12, 0.92), (-0.45, 5.66, 2.54, 1.2)])
+shellform("Crest", trim, [(1.93, 0.82, 2.62, 0.33), (4.28, 0.61, 1.67, 0.32)], 0.08)
+optics(8.22, 0.67, -2.78, 1.96, height=2.07, size=1.56)
+plate("Nose guard", shell, [(-0.88, 1.83), (0.88, 1.83), (0.47, 0.15), (-0.47, 0.15)], -2.85, 0.94)
+for s in sides:
+    box("Temple", coral, s * 5.08, -1.53, 0.32, 1.48, 1.82, 1.45, 0.23)
+    vents(s, 4.86, -2.45, 0.32, 2, -10, 0.4, 0.78, shade)
+# The inner toes meet on the first beat. Each fork fans out on the second.
 for s in sides:
     part("Left tendrils" if s < 0 else "Right tendrils")
-    box("Temple", shade, s * 5.15, -1.57, 0.24, 1.28, 1.82, 1.84, 0.26)
-    vents(s, 4.86, -2.5, 0.21, 2, -10, 0.4, 0.84, trim)
-    foot(s, 3.16, -1.26, (4.72, -3.42), -0.12, 0.96)
-    foot(s, 1.96, -1.41, (0.61, -3.25), -1.2, 0.78)
-    plate(
-        "Rear tendril",
-        shade,
-        [(3.82, -0.85), (4.96, -0.76), (6.23, -2.9), (5.66, -3.11), (4, -2.06)],
-        1.16,
-        1.1,
-        0.12,
-        s,
-    )
+    foot(s, 2.97, -0.56, (4.82, -3.78), -0.12, 1.27, coral)
+    foot(s, 2.27, -0.36, (0.68, -3.02), -1.2, 1.07, coral)
 
 begin("Crab", -8, 12.1, 1, 0, 4, -3)
 part("Thorax")
+amber = finish("Crab / Amber", "ffa205", 0.22, 0.31, 0.36)
 shellform(
     "Thorax",
     shell,
-    [(-1.64, 4.21, 1.88, 0.71), (-0.85, 5.16, 2.53, 0.86), (1.02, 4.9, 2.59, 1.04), (2.16, 3.76, 1.77, 0.71)],
+    [(-1.57, 3.72, 1.88, 0.71), (-0.75, 4.39, 2.53, 0.86), (0.63, 4.02, 2.59, 0.9), (1.46, 3.11, 1.77, 0.71)],
     0.19,
 )
-optics(8.54, 0.06, -2.53, 2.65, ice, 1.52, 1.06, 8)
+optics(7.34, 0.01, -2.53, 2.25, ice, 1.8, 1.31, 12)
 for s in sides:
-    vents(s, 0.38, -2.02, 1.72, 3, -24, 0.42, 0.44, shade)
+    spar("Feeler", amber, (s * 0.97, 0, 1.12), (s * 2.36, 0, 3.67), 0.81, 0.91)
+    box("Feeler cap", trim, s * 2.43, 0, 3.78, 1.23, 1.23, 1.1, 0.17)
+    foot(s, 3.53, -1.03, (4.46, -3.02), 0.54, 1.03, amber)
+    foot(s, 1.22, -1.17, (1.82, -3.76), -0.48, 1.28, amber)
+    hinge(s, 4.13, -1.01, -0.46, 0.75)
 for s in sides:
     part("Left claw" if s < 0 else "Right claw")
-    spar("Feeler", shade, (s * 1.31, 0, 1.7), (s * 2.4, 0, 3.46), 0.48, 0.79)
-    box("Feeler cap", trim, s * 2.46, 0, 3.54, 0.91, 0.98, 0.86, 0.16)
-    foot(s, 3.96, -1.26, (4.42, -2.95), 0.54, 0.83)
-    foot(s, 1.25, -1.28, (1.88, -3.49), -0.48, 0.93)
-    hinge(s, 4.92, -1.01, 0.16, 0.81)
     plate(
         "Pincer",
         shell,
         [
-            (4.42, 0.38),
-            (5.11, 1.79),
-            (6.39, 3.85),
-            (7, 3.85),
-            (6.65, 1.23),
-            (7, -0.32),
-            (6.53, -2.94),
-            (5.78, -1.43),
-            (5.03, -1.1),
+            (3.73, -0.12),
+            (5.08, 0.45),
+            (5.95, 3.77),
+            (6.94, 4.12),
+            (6.94, -0.42),
+            (6.28, -1.83),
+            (3.64, -1.17),
         ],
         0.04,
-        2.62,
+        1.98,
         0.15,
         s,
     )
     plate(
         "Thumb",
         trim,
-        [(4.92, 0.84), (4.89, 2.8), (5.41, 2.39), (5.91, 1.32), (5.5, 0.49)],
-        -0.59,
-        1.73,
+        [(4.83, 0.02), (4.26, 2.39), (4.74, 2.16), (5.94, 0.41), (5.67, -0.51)],
+        -0.51,
+        1.39,
         0.09,
         s,
     )
-    box("Cuff", shade, s * 6.15, -1.34, -0.15, 1.29, 0.29, 0.75, 0.12)
-    box("Claw inlay", trim, s * 6.15, -1.51, -0.15, 0.78, 0.1, 0.22, 0.03)
+    box("Cuff", shade, s * 6.01, -1.04, -0.65, 1.39, 0.29, 0.67, 0.12)
+    box("Claw inlay", amber, s * 6.01, -1.21, -0.65, 0.86, 0.1, 0.29, 0.03)
 
 begin("Octopus", 8, 12.1, 1, 2, -4, 3)
 part("Bell")
+lime = finish("Octopus / Lime", "56ec32", 0.2, 0.34, 0.28)
 shellform(
     "Bell",
     shell,
     [
-        (-0.67, 4.95, 2.34, 1.01),
-        (0.26, 5.95, 2.73, 1.1),
-        (2.31, 5.77, 2.86, 1.55),
-        (3.33, 4.55, 2.44, 1.24),
-        (3.91, 2.7, 1.92, 0.72),
+        (0.02, 4.94, 2.34, 1.01),
+        (0.91, 6.17, 2.73, 1.1),
+        (2.42, 6.01, 2.86, 1.55),
+        (3.78, 4.55, 2.44, 1.24),
+        (4.14, 3.48, 1.92, 0.72),
     ],
-    0.22,
+    0.33,
 )
-shellform("Skirt", shade, [(-1.42, 4.09, 2.14, 1.03), (-0.64, 5.03, 2.37, 0.95), (-0.31, 5.12, 2.31, 1)])
-optics(8.58, 1.25, -2.79, 2.08, mint, 1.82, 1.57, -7)
+shellform("Skirt", shade, [(-0.58, 4.07, 2.14, 1.03), (0.12, 5.13, 2.37, 0.95), (0.52, 5.22, 2.31, 1)])
+optics(8.53, 1.78, -2.79, 2.08, mint, 2.12, 1.72, -9)
 for s in sides:
-    vents(s, 0.44, -2.54, 2.94, 3, -14, 0.42, 0.47, shade)
+    vents(s, 0.44, -2.6, 3.39, 3, -14, 0.42, 0.42, shade)
+    box("Cheek", trim, s * 5.03, -2.15, 1.74, 0.93, 1.08, 1.65, 0.22)
+# Stagger the eight arms in depth. Pair the short curls and the long sweeps
+# in projection, leaving daylight between the four groups at sprite size.
 for s in sides:
     part("Left arms" if s < 0 else "Right arms")
-    drum("Side pod", shade, s * 5.22, -0.51, 1.15, 1.23, 1.47, "X", 10, 0.1)
-    box("Cheek", trim, s * 4.95, -2.15, 1.32, 0.75, 1.08, 1.5, 0.17)
-    for i, (x, xe, y) in enumerate(
-        ((0.92, 1.67, -1.53), (2.74, 3.22, 0.04), (3.57, 5.51, 0.91), (4.17, 6.46, 1.85))
-    ):
-        ze = [-3.0, -3.69, -3.14, -2.23][i]
-        plate(
-            "Arm",
-            shell if i != 3 else shade,
+    for mat, y, xe, ze, contour in (
+        (shade, 1.45, 1.74, -2.49, [(1.09, 0.29), (2.27, 0.29), (2.14, -2.61), (1.27, -2.61)]),
+        (
+            shell,
+            -1.32,
+            0.99,
+            -2.32,
             [
-                (x - 0.43, -0.68),
-                (x + 0.34, -0.53),
-                (xe + 0.53, ze + 0.49),
-                (xe + 0.46, ze - 0.28),
-                (xe - 0.52, ze - 0.28),
-                (xe - 0.52, ze + 0.22),
-                (x - 0.46, -1.72),
+                (1.44, 0.37),
+                (2.51, 0.37),
+                (2.12, -1.78),
+                (1.31, -2.59),
+                (0.53, -2.46),
+                (0.52, -1.72),
+                (1.18, -1.32),
             ],
-            y,
-            0.96,
-            0.11,
-            s,
-        )
-        box("Sucker", trim, s * xe, y - 0.18, ze, 0.99, 1.08, 0.63, 0.14)
-        drum("Contact", shade, s * xe, y - 0.75, ze, 0.22, 0.12, n=8)
+        ),
+        (
+            shade,
+            1.06,
+            4.42,
+            -3.63,
+            [(2.84, 0.51), (4.16, 0.51), (4.12, -1.52), (5.01, -3.79), (3.98, -3.92), (3.01, -2.78)],
+        ),
+        (
+            lime,
+            -0.46,
+            5.49,
+            -3.18,
+            [
+                (3.28, 0.33),
+                (4.92, 0.42),
+                (4.67, -1.08),
+                (5.01, -2.47),
+                (6.09, -2.6),
+                (5.97, -3.86),
+                (4.29, -4.09),
+                (3.39, -2.31),
+            ],
+        ),
+    ):
+        plate("Arm", mat, contour, y, 1.21, 0.16, s)
+        drum("Sucker", trim, s * xe, y - 0.59, ze, 0.57, 0.36, n=10, bevel=0.08)
+        drum("Contact", shade, s * xe, y - 0.79, ze, 0.31, 0.13, n=8)
 
 begin("Saucer", 24, 12.1, 1, 0, -10, -6)
 part("Cabin")
@@ -643,37 +660,35 @@ for s in sides:
 part("Engine")
 engine(0, 0.13, -2.49, 1.09)
 
-# The split line is visible right through the centre of the pair.
+# Keep the link thin so the two tapered halves read as separate shards.
 begin("Splitter", -24, -9.6, 1, -4, 9, 3)
 part("Link")
-box("Lock", ink, 0, 0.05, -0.16, 4.91, 2.33, 2.13, 0.28)
-for z in (-0.65, 0.47):
-    box("Coupler", pink, 0, -1.21, z, 3.55, 0.45, 0.25)
+box("Lock", shade, 0, 0, 0, 4.69, 1.78, 1.12, 0.21)
+box("Coupler", pink, 0, -0.89, 0, 3.88, 0.33, 0.58, 0.1)
 for s in sides:
     part("Left half" if s < 0 else "Right half")
     plate(
         "Carapace",
         shell,
-        [(0.52, 1.45), (2.37, 3.73), (4.59, 3.41), (6.94, 0.27), (5.47, -2.16), (3.14, -3.72), (0.52, -1.69)],
+        [(1.16, 0.87), (3.93, 4.22), (4.77, 4.08), (6.95, 0.44), (6.52, -0.92), (3.77, -4.09), (1.16, -0.82)],
         0,
         3.59,
-        0.24,
+        0.16,
         s,
     )
     plate(
         "Fork",
         shade,
-        [(4.79, 2.78), (6.84, 0.85), (6.88, -0.71), (4.19, -3.39), (2.02, -2.01)],
+        [(4.98, 2.11), (6.94, 0.58), (6.69, -1.46), (3.75, -4.29), (2.71, -2.08)],
         0.27,
         2.88,
         0.15,
         s,
     )
-    plate("Split rim", trim, [(0.49, 1.58), (1.37, 2.55), (1.37, -2.33), (0.49, -1.71)], -1.67, 0.51, 0.11, s)
-    drum("Socket", shade, s * 3.69, -1.66, 0.13, 1.98, 0.88, n=8, bevel=0.17)
-    drum("Iris", visor, s * 3.69, -2.16, 0.13, 1.54, 0.55, n=8, bevel=0.09)
-    box("Pupil", pink, s * 3.78, -2.51, 0.13, 1.91, 0.35, 0.84, 0.14, -s * 30)
-    box("Fin", shell, s * 3.75, 0.65, -2.96, 1.13, 2.14, 1.73, 0.1, s * 26)
+    plate("Split rim", trim, [(1.13, 0.89), (3.97, 4.23), (3.44, 2.41), (1.11, 0.01)], -1.71, 0.51, 0.09, s)
+    drum("Socket", shade, s * 4.04, -1.66, 0, 2.09, 0.88, n=8, bevel=0.17)
+    plate("Iris", visor, [(1.95, -0.15), (4.04, 2.23), (6.13, 0.15), (4.04, -2.23)], -2.12, 0.55, 0.2, s)
+    box("Pupil", pink, s * 4.04, -2.48, 0, 2.14, 0.36, 0.99, 0.12, -s * 34)
 
 begin("Shard", -8, -9.6, 1, 3, 7, -10)
 part("Fragment")
@@ -1039,25 +1054,25 @@ def second_pose(name, collection):
     the centre of an image. Contact points on the flagship stay fixed."""
     from mathutils import Matrix
 
-    def swing(o, x, z, s, degrees):
+    def swing(o, x, z, s, degrees, axis="Y"):
         pivot = Vector((s * x, 0, z))
         o.matrix_local = (
             Matrix.Translation(pivot)
-            @ Matrix.Rotation(rad(degrees * s), 4, "Y")
+            @ Matrix.Rotation(rad(degrees), 4, axis)
             @ Matrix.Translation(-pivot)
             @ o.matrix_local
         )
 
     # Reference points are in the front elevation of the parent assembly.
     joints = {
-        "Squid": (2.5, -1, -18),
-        "Crab": (4.95, 0, -10),
-        "Octopus": (2.9, -0.55, 15),
+        "Squid": (2.7, -0.7, -26),
+        "Crab": (4.13, -0.46, 68),
+        "Octopus": (3.1, -0.1, -16),
         "Diver": (3.6, 0.35, -11),
         "Hunter": (3.41, 0, -9),
         "Escort": (3.3, -0.65, 15),
         "Weaver": (2.95, -0.74, -15),
-        "Splitter": (1.2, 0, 11),
+        "Splitter": (3.55, 0, 18),
         "Captor": (4.91, -1.11, -18),
         "Commander": (3.73, 0, 7),
     }
@@ -1066,7 +1081,11 @@ def second_pose(name, collection):
             side = 1 if "Right" in p.name else -1 if "Left" in p.name else 0
             if side:
                 x, z, angle = joints[name]
-                swing(p, x, z, side, angle)
+                if name == "Crab":
+                    # Both pincers fold towards the viewer, exposing the feelers.
+                    swing(p, x, z, side, angle, "X")
+                else:
+                    swing(p, x, z, side, angle * side)
     elif name == "Saucer":
         roots[name].children[0].rotation_euler.z = math.pi / 8
     elif name == "Shard":
@@ -1126,6 +1145,12 @@ for name, collection in fleet.items():
             for p in roots[name].children:
                 export_glb(out / "models" / f"Flagship-{p['column']}.glb", (p, *p.children_recursive))
     if mode in ("all", "renders", "test"):
+        # Preserve saturated enamel and dark sockets in the crowded ranks.
+        # Keep the studio look on the poster, saved scene and remaining tiles.
+        view = sc.view_settings
+        studio = view.view_transform, view.look, view.exposure
+        if name in ("Squid", "Crab", "Octopus", "Splitter"):
+            view.view_transform, view.look, view.exposure = "Standard", "High Contrast", -0.75
         if name == "Flagship":
             frame(2240, 256, 70, tilt=1)
             sc.render.pixel_aspect_y = 1.16
@@ -1153,5 +1178,6 @@ for name, collection in fleet.items():
                 second_pose(name, collection)
             render(name + "-b", samples)
             sc.frame_set(1)
+        view.view_transform, view.look, view.exposure = studio
         sc.render.pixel_aspect_y = 1
     collection.hide_render = True

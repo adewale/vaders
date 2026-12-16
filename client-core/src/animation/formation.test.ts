@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createDefaultGameState } from '../../../shared/state-defaults'
 import { ALIEN_DROP_STEP, ALIEN_MOVE_STEP, createAlienFormation, type GameState } from '../../../shared/types'
-import { didFormationStep, formationPose } from './formation'
+import { didFormationStep, formationPose, formationY } from './formation'
 
 test('each surviving alien encodes the same march, including on reversals and drops', () => {
   const aliens = createAlienFormation(11, 6)
@@ -62,4 +62,15 @@ test('weavers beat in time even if the leading alien moves or is destroyed', () 
     expect(formationPose(gallery, i)).toBe(i < 10 ? 'a' : 'b')
     expect(formationPose(gallery, 0)).toBe('a')
   }
+})
+
+test('a last-tick reveal rejoin lands on the server rows as soon as play starts', () => {
+  const state = createDefaultGameState('ABCDEF')
+  const aliens = createAlienFormation(11, 6)
+  state.status = 'wipe_reveal'
+  state.wipeTicksRemaining = 1
+  for (const a of aliens) expect(Math.round(formationY(a, state))).toBe(a.y)
+  state.status = 'playing'
+  state.wipeTicksRemaining = null
+  for (const a of aliens) expect(formationY(a, state)).toBe(a.y)
 })

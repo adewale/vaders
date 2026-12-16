@@ -105,6 +105,12 @@ distribute ships.
 Wave 9 starts the sequence again at full width. Lives, score and barrier damage
 carry over. Browser and terminal players use the same controls throughout.
 
+In the browser, the first three waves use the original pixel art. The divers
+in Wave 4 introduce the [Blender models](art/fleet/README.md). More ships
+change each wave until the flagship arrives in Wave 8. They keep this look
+until the match ends. The terminal keeps its Braille and ASCII sprites.
+Both clients share the same hitboxes, formation timing and attack warnings.
+
 - **Rescue** — Shoot the alien carrying your teammate within ten seconds. The
   rescued ship descends with its lives intact and gets a brief shield on landing.
   A timeout or capture with nobody left to help costs one life, including in solo.

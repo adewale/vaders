@@ -1,5 +1,5 @@
 import { PIXEL_ART } from '../../../client-core/src/sprites/bitmaps'
-import { COLORS } from '../../../client-core/src/sprites/colors'
+import { COLORS, GRADIENT_COLORS } from '../../../client-core/src/sprites/colors'
 import { beamRemaining, LOCK_Y } from '../../../client-core/src/animation/encounters'
 import { batteryPorts, diveLock } from '../../../shared/chapter'
 import { LAYOUT, type AlienEntity, type FlagshipSalvo, type Player } from '../../../shared/types'
@@ -173,7 +173,14 @@ export function emitAlienSignals(
   }
 }
 
-export function emitRescue(commands: DrawCommand[], player: Player, y: number, cellW: number, cellH: number) {
+export function emitRescue(
+  commands: DrawCommand[],
+  player: Player,
+  y: number,
+  cellW: number,
+  cellH: number,
+  fleetTile?: number,
+) {
   const cx = (player.x + 0.5) * cellW
   const width = LAYOUT.PLAYER_WIDTH * cellW
   const top = y * cellH
@@ -198,6 +205,8 @@ export function emitRescue(commands: DrawCommand[], player: Player, y: number, c
     width,
     height: LAYOUT.PLAYER_HEIGHT * cellH,
     pixels: PIXEL_ART.player,
+    fleetTile,
+    gradientColors: fleetTile === undefined ? undefined : GRADIENT_COLORS.player[player.slot],
     color,
     alpha: 0.8,
   })

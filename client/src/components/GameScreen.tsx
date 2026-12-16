@@ -3,7 +3,7 @@
 
 import { useEffect, useRef } from 'react'
 import { TextAttributes } from '@opentui/core'
-import type { GameState, Player, BarrierEntity, UFOEntity, AlienEntity } from '../../../shared/types'
+import type { GameState, Player, BarrierEntity, UFOEntity } from '../../../shared/types'
 import { LAYOUT, getAliens, getBullets, getBarriers, getUFOs } from '../../../shared/types'
 import type { ServerEvent } from '../../../shared/protocol'
 import { waveAward } from '../../../shared/team'
@@ -16,7 +16,6 @@ import { ASCII_BORDER, ASCII_SYMBOLS, UNICODE_SYMBOLS } from '../capabilities'
 import { TeamControls } from './TeamControls'
 import { AlienSprite, DiveLock, TractorBeam } from './AlienSprite'
 import { useTerminalSize } from '../hooks/useTerminalSize'
-import { useEntranceAnimation } from '../hooks/useEntranceAnimation'
 import { useInterpolation } from '../hooks/useInterpolation'
 import { useDissolveEffects } from '../hooks/useDissolveEffects'
 import { isReduceMotionEnabled, useDamageFeedback } from '../hooks/useDamageFeedback'
@@ -24,7 +23,7 @@ import { waveClearFrame } from '../../../client-core/src/animation/waveTheme'
 import { useStarfield } from '../hooks/useStarfield'
 import { starX } from '../animation/starfield'
 import { armourGlint, chargingSalvo } from '../../../client-core/src/animation/encounters'
-import { formationPose } from '../../../client-core/src/animation/formation'
+import { formationPose, formationY } from '../../../client-core/src/animation/formation'
 import { convertColorForTerminal, getTerminalCapabilities, supportsBraille } from '../terminal'
 
 // Terminal-compatible color cycling effects
@@ -68,49 +67,6 @@ export function GameScreen({
   const currentPlayer = players[currentPlayerId]
   const myLives = currentPlayer?.lives ?? 0
   const maxLives = state.maxLives
-
-  // ─── Entrance Animation ─────────────────────────────────────────────────────
-  const { start: startEntrance, getPosition: getEntrancePosition, isRunning: entranceRunning } = useEntranceAnimation()
-  const entranceStartedForWaveRef = useRef<number | null>(null)
-
-  // Start entrance animation when in wipe_reveal status
-  // Note: GameScreen may mount directly into wipe_reveal (from App.tsx), so we
-  // track by wave number rather than status transitions
-  useEffect(() => {
-    if (status === 'wipe_reveal' && entranceStartedForWaveRef.current !== wave) {
-      entranceStartedForWaveRef.current = wave
-      const enteringAliens = aliens.map((a) => ({
-        id: a.id,
-        row: a.row,
-        col: a.col,
-        targetX: a.x,
-        targetY: a.y,
-      }))
-      if (enteringAliens.length > 0) {
-        startEntrance(enteringAliens)
-      }
-    }
-  }, [status, wave, aliens, startEntrance])
-
-  // Get visual position for an alien (uses entrance animation if running)
-  const getAlienVisualPosition = (alien: AlienEntity): { x: number; y: number } => {
-    // During entrance animation, use animated position
-    if (entranceRunning) {
-      const pos = getEntrancePosition(alien.id)
-      if (pos) {
-        return { x: pos.x, y: pos.y }
-      }
-    }
-
-    // During wipe_reveal before animation has started, hide aliens off-screen
-    // This prevents a flash of aliens at their final positions on the first render
-    if (status === 'wipe_reveal' && entranceStartedForWaveRef.current !== wave) {
-      return { x: alien.x, y: -5 }
-    }
-
-    // Default to server position
-    return { x: alien.x, y: alien.y }
-  }
 
   // ─── Movement Interpolation ───────────────────────────────────────────────────
   const { updateEntities, getPosition: getInterpolatedPosition, markTick } = useInterpolation()
@@ -299,20 +255,17 @@ export function GameScreen({
               ) : null,
             )}
 
-          {aliens.map((alien) => {
-            const pos = getAlienVisualPosition(alien)
-            return (
-              <AlienSprite
-                key={`alien-${alien.id}`}
-                x={pos.x}
-                y={pos.y}
-                alien={alien}
-                pose={pose}
-                glint={armourGlint(alien, state.tick, reducedMotion)}
-                salvo={salvo}
-              />
-            )
-          })}
+          {aliens.map((alien) => (
+            <AlienSprite
+              key={`alien-${alien.id}`}
+              x={alien.x}
+              y={Math.round(formationY(alien, state))}
+              alien={alien}
+              pose={pose}
+              glint={armourGlint(alien, state.tick, reducedMotion)}
+              salvo={salvo}
+            />
+          ))}
 
           {/* Barriers - 2 line sprites */}
           {barriers.map((barrier) => (

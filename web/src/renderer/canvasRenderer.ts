@@ -19,10 +19,9 @@ import { getUFOColor } from '../../../client-core/src/effects/colorCycling'
 import { waveClearFrame, waveColors } from '../../../client-core/src/animation/waveTheme'
 import { StarfieldSystem, starX } from '../../../client-core/src/animation/starfield'
 import { armourGlint, chargingSalvo } from '../../../client-core/src/animation/encounters'
-import { formationPose } from '../../../client-core/src/animation/formation'
+import { formationPose, formationY } from '../../../client-core/src/animation/formation'
 import { ENABLE_STARFIELD } from '../../../client-core/src/config/featureFlags'
 import { ConfettiSystem } from '../../../client-core/src/animation/confetti'
-import { easeOutQuad } from '../../../client-core/src/animation/easing'
 import { detectLocalDamage, motionScale } from '../../../client-core/src/effects/damageFeedback'
 // DissolveSystem removed from web renderer — replaced by ExplosionSystem which
 // uses smooth radial gradients instead of blocky CELL-sized rects.
@@ -35,7 +34,8 @@ import { applyCRTEffect } from './crtEffect'
 import { NebulaSystem } from './nebula'
 import { ShootingStarSystem } from './shootingStars'
 import { getDistantPlanetImage, getDistantPlanetPosition, DISTANT_PLANET_ALPHA } from './distantPlanet'
-import { getBitmapImage } from './spriteAtlas'
+import { getBitmapImage, getFleetMask } from './spriteAtlas'
+import { alienTile, pilotTile, saucerTile } from './fleet'
 import { getSchemeOverride, getCurrentScheme } from './colorSchemes'
 import { FONT_HUD, FONT_DISPLAY, canvasFont, canvasFontBold } from '../typography'
 
@@ -81,6 +81,8 @@ export type DrawCommand =
       height: number
       pixels: number[][]
       color: string
+      fleetTile?: number
+      fleetFlash?: number
       gradientColors?: { bright: string; dark: string }
       alpha?: number
       kind?: string
@@ -550,7 +552,9 @@ export function buildDrawCommands(
   // During wipe_reveal, aliens rain in from above screen to their formation y.
   const aliens = getAliens(state.entities)
   const tick = state.tick
-  const isEntering = state.status === 'wipe_reveal'
+  // Exit still shows the old ships even though the reducer advanced the wave.
+  // Alternate palettes keep their exact custom colours via the bitmap atlas.
+  const fleetWave = getCurrentScheme() === 'default' ? state.wave - Number(state.status === 'wipe_exit') : 0
   const effectTick = reduceMotion ? 0 : tick
   const alienPose = formationPose(aliens, effectTick)
   const previousAlienPose = prevState ? formationPose(prevState.entities, reduceMotion ? 0 : prevState.tick) : alienPose
@@ -567,14 +571,13 @@ export function buildDrawCommands(
   }
   for (const alien of aliens) {
     if (!alien.alive) continue
-    const renderY = isEntering ? entranceY(alien.y, alien.col ?? 0, state.wipeTicksRemaining, alien.row ?? 0) : alien.y
     const sprite: Extract<DrawCommand, { type: 'sprite' }> = {
       type: 'sprite',
       x: alien.x * CELL_W,
-      y: renderY * CELL_H,
+      y: formationY(alien, state) * CELL_H,
       width: SPRITE_SIZE.alien.width * CELL_W,
       height: SPRITE_SIZE.alien.height * CELL_H,
-      ...alienArt(alien, alienPose, tick),
+      ...alienArt(alien, alienPose, tick, fleetWave),
     }
     // In-flight ships cross the barrier rows. Don't hide them behind cover.
     const layer = alien.flight && alien.flight.phase !== 'warning' ? raiders : commands
@@ -649,6 +652,7 @@ export function buildDrawCommands(
       width: ufoW,
       height: ufoH,
       pixels: frame as unknown as number[][],
+      fleetTile: saucerTile(fleetWave, pose),
       color: ufoColor,
       gradientColors: {
         // Lean bright-row toward the cycled color so it feels alive with the trail
@@ -930,7 +934,7 @@ export function buildDrawCommands(
   const playerEntries = Object.values(state.players)
   for (const player of playerEntries) {
     if (!player.alive && player.rescueY != null) {
-      emitRescue(commands, player, player.rescueY, CELL_W, CELL_H)
+      emitRescue(commands, player, player.rescueY, CELL_W, CELL_H, pilotTile(fleetWave, player.slot))
     }
   }
   const survivor = lastStand(state)
@@ -966,6 +970,8 @@ export function buildDrawCommands(
       width: spriteW,
       height: spriteH,
       pixels: PIXEL_ART.player,
+      fleetTile: pilotTile(fleetWave, player.slot),
+      fleetFlash: isInvuln ? tint : undefined,
       color: isInvuln ? blendHex(baseColor, '#ffffff', tint) : baseColor,
       gradientColors: isInvuln
         ? { bright: blendHex(gradient.bright, '#ffffff', tint), dark: blendHex(gradient.dark, '#ffffff', tint) }
@@ -1251,6 +1257,7 @@ export function buildDrawCommands(
         width: spriteW,
         height: spriteH,
         pixels: PIXEL_ART.player,
+        fleetTile: pilotTile(fleetWave, player.slot),
         color: '#ff2222',
         alpha: 0.3,
         kind: 'player-warning-pulse',
@@ -1360,11 +1367,7 @@ export function buildDrawCommands(
     for (const prevAlien of getAliens(prevState.entities)) {
       if (prevAlien.alive && !currentAliveAlienIds.has(prevAlien.id) && !seenDeadAlienIds.has(prevAlien.id)) {
         seenDeadAlienIds.add(prevAlien.id)
-        const row = prevAlien.row ?? 0
-        const y =
-          prevState.status === 'wipe_reveal'
-            ? entranceY(prevAlien.y, prevAlien.col ?? 0, prevState.wipeTicksRemaining, row)
-            : prevAlien.y
+        const y = formationY(prevAlien, prevState)
         const art = alienArt(prevAlien, previousAlienPose, prevState.tick)
         explosionSystem.spawnAlien(prevAlien.x, y, art.pixels, art.gradientColors, state.tick)
       }
@@ -1754,13 +1757,13 @@ export function executeDrawCommands(
           try {
             const prevAlpha = ctx.globalAlpha
             ctx.globalAlpha = Math.max(0, Math.min(1, cmd.alpha))
-            renderSprite(ctx, cmd.x, cmd.y, cmd.width, cmd.height, cmd.pixels, cmd.color, cmd.gradientColors)
+            renderSprite(ctx, cmd)
             ctx.globalAlpha = prevAlpha
           } catch {
-            renderSprite(ctx, cmd.x, cmd.y, cmd.width, cmd.height, cmd.pixels, cmd.color, cmd.gradientColors)
+            renderSprite(ctx, cmd)
           }
         } else {
-          renderSprite(ctx, cmd.x, cmd.y, cmd.width, cmd.height, cmd.pixels, cmd.color, cmd.gradientColors)
+          renderSprite(ctx, cmd)
         }
         break
 
@@ -1969,14 +1972,17 @@ export function executeDrawCommands(
   applyCRTEffect(ctx, canvasW || 960, canvasH || 576, reduceMotion ? undefined : tick, displayScale)
 }
 
-function alienArt(alien: AlienEntity, pose: 'a' | 'b', tick: number) {
+function alienArt(alien: AlienEntity, pose: 'a' | 'b', tick: number, fleetWave = 0) {
   const scheme = getCurrentScheme()
   const special = alien.role && scheme === 'default' ? ROLE_COLORS[alien.role] : undefined
   const gradient = special ?? getSchemeOverride(scheme).aliens[alien.type]
+  const hit = armourGlint(alien, tick, reduceMotion)
   return {
     pixels: chapterBitmap(alien, pose) ?? PIXEL_ART[alien.type][pose],
+    fleetTile: alienTile(fleetWave, alien, pose),
+    fleetFlash: hit ? 0.85 : undefined,
     color: special?.bright ?? COLORS.alien[alien.type],
-    gradientColors: armourGlint(alien, tick, reduceMotion)
+    gradientColors: hit
       ? { bright: '#ffffff', dark: '#fff6c4' }
       : cycleGradient(gradient, tick, alien.row ?? 0),
   }
@@ -2111,36 +2117,6 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
   )
 }
 
-/**
- * Compute the entrance-animated y position for an alien during wipe_reveal.
- * Aliens start off-screen above (-SPRITE_H) and descend to their formation y.
- * Per-column stagger creates a "rain" effect.
- *
- * @param formationY  The final (logical) y in cells.
- * @param col         Alien column index (used for stagger).
- * @param wipeTicksRemaining  Ticks left in the reveal phase (45 at start, 0 at end).
- * @returns Interpolated y in cells, always in range [-SPRITE_H, formationY].
- */
-function entranceY(formationY: number, col: number, wipeTicksRemaining: number | null, row: number = 0): number {
-  const totalTicks = 45 // WIPE_TIMING.REVEAL_TICKS
-  const remaining = wipeTicksRemaining ?? totalTicks
-  const elapsed = totalTicks - remaining
-  const linearProgress = Math.min(1, Math.max(0, elapsed / totalTicks))
-  // Row stagger: row 0 lands first, row 5 last. Per task spec.
-  // Each row is delayed by ~0.08 of total progress (0..0.4 across 6 rows).
-  const rowStagger = row * 0.08
-  // Small column stagger keeps the scene from feeling like lockstep walls.
-  const colStagger = (col % 3) * 0.03
-  const stagger = rowStagger + colStagger
-  const staggered = Math.max(0, Math.min(1, (linearProgress - stagger) / (1 - stagger || 1)))
-  // Ease-out curve — snappy entrance, gentle landing.
-  const eased = easeOutQuad(staggered)
-  const maxOffsetCells = 30 // well off-screen (>36 rows is overkill; use 30 per spec)
-  // offset is measured in cells and decays from -maxOffsetCells to 0
-  const offset = (1 - eased) * -maxOffsetCells
-  return formationY + offset
-}
-
 /** Multiply each RGB channel of a hex color by a factor, clamping to [0, 255]. */
 function scaleHexBrightness(hex: string, factor: number): string {
   const h = hex.replace('#', '')
@@ -2237,22 +2213,16 @@ export function rgbaFromHex(hex: string, alpha: number): string {
  * Render a pixel-art sprite by painting individual pixel cells.
  * Each 1 in the pixel grid is drawn as a filled rectangle; 0s are transparent.
  */
-function renderSprite(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  pixels: number[][],
-  color: string,
-  gradientColors?: { bright: string; dark: string },
-): void {
+function renderSprite(ctx: CanvasRenderingContext2D, cmd: Extract<DrawCommand, { type: 'sprite' }>): void {
+  const { x, y, width, height, pixels, color, gradientColors, fleetTile, fleetFlash } = cmd
   if (pixels.length === 0) return
 
   // Try atlas fast path for known sprite shapes when we have gradient colors
   // and the environment supports drawImage.
-  if (gradientColors && typeof ctx.drawImage === 'function') {
-    const img = getBitmapImage(pixels, gradientColors.bright, gradientColors.dark)
+  if (typeof ctx.drawImage === 'function') {
+    const img = gradientColors
+      ? getBitmapImage(pixels, gradientColors.bright, gradientColors.dark, fleetTile, fleetFlash)
+      : fleetTile !== undefined && getFleetMask(fleetTile, color)
     if (img) {
       try {
         ctx.drawImage(img as CanvasImageSource, x, y, width, height)

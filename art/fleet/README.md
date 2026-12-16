@@ -13,9 +13,20 @@ The models follow the silhouettes and colours in Vaders’ 14 × 8 masks. The mo
 - **Alignment** keeps the player on the firing axis and the flagship on five adjacent sprite slots. Each of its five groups carries a zero-based column number, with the reactor in column 2.
 - **Proximity** groups each emitter with its own housing. Removing one section takes that section’s lights, vents and fittings with it.
 
-## Testing the art in Vaders
+## How the fleet enters play
 
-The sheets are candidates for the browser. The game does not load them. The most conservative first use for the full models is in the wave introduction or a fleet guide, where there is room to see the joints. To try the sprites in play, draw the PNG tiles with the existing canvas loop and formation clock. Keep projectiles, danger markers, player numbers and shields on their existing layers. Keep the original masks for terminal rendering and the current hitboxes on both clients.
+The browser starts loading the small sheet during Wave 3 or when a player joins a later wave. The existing canvas loop draws the original sprites while the sheet loads and if it fails. Alternate colour palettes keep the original artwork.
+
+| Wave | New pre-rendered ships |
+| --- | --- |
+| 1–3 | None |
+| 4 | Divers |
+| 5 | Commander, hunters, escorts, splitters, shards, octopuses and saucer |
+| 6 | The two lower ranks of weavers. The top rank keeps the pixel art. |
+| 7 | Captors, crabs and all four player ships |
+| 8 onwards | The flagship and every ship in subsequent waves |
+
+The [browser renderer](../../web/src/renderer/fleet.ts) uses the absolute wave number, the original formation slot and the shared march pose. A rematch starts over. A rejoining player needs only the normal game snapshot. The terminal continues to use the original masks. Both clients keep the same attack cues, controls, collisions and game rules.
 
 | File | Contents |
 | --- | --- |

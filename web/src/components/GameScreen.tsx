@@ -1,8 +1,9 @@
-import { useEffectEvent, useLayoutEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
 import type { GameState } from '../../../shared/types'
 import { chapterBanner } from '../../../shared/chapter'
 import { waveAward } from '../../../shared/team'
 import { buildDrawCommands, executeDrawCommands, resetEffects, setReduceMotion } from '../renderer/canvasRenderer'
+import { preloadFleet } from '../renderer/fleet'
 import { useCanvasScale } from '../hooks/useCanvasScale'
 import { waitForFonts } from '../typography'
 import { useDevice } from './DeviceGate'
@@ -81,6 +82,10 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
   }, [])
 
   useLayoutEffect(() => resetEffects, [])
+
+  useEffect(() => {
+    if (state.wave >= 3) void preloadFleet()
+  }, [state.wave])
 
   // Read the latest committed props and sample held input on every frame.
   // Prediction and bullet drawing share the same interpolation clock.

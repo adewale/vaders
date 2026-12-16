@@ -6,6 +6,7 @@
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
 import { CHAPTER_ART, WING_ART } from '../../../client-core/src/sprites/chapter'
 import { CELL_W, CELL_H } from './canvasRenderer'
+import { COLUMNS, fleetSheet, TILE_H, TILE_W } from './fleet'
 
 const artwork = { ...PIXEL_ART, ...CHAPTER_ART, ...WING_ART }
 type AtlasSpriteType = keyof typeof artwork
@@ -29,9 +30,24 @@ for (const type of Object.keys(artwork) as AtlasSpriteType[]) {
   }
 }
 
-export function getBitmapImage(pixels: number[][], bright: string, dark: string): AtlasCanvas | null {
+export function getBitmapImage(
+  pixels: number[][],
+  bright: string,
+  dark: string,
+  tile?: number,
+  flash = 0,
+): AtlasCanvas | null {
   const entry = frames.get(pixels)
-  return entry ? getSpriteImage(entry.type, entry.frame, bright, dark) : null
+  if (!entry) return null
+  if (fleetSheet && tile !== undefined) {
+    const key = `fleet|${tile}|${bright}|${flash}`
+    const hit = cached(key)
+    if (hit) return hit
+    const saucer = entry.type === 'ufo'
+    const image = renderFleetTile(fleetSheet, tile, bright, saucer ? bright : '#ffffff', saucer ? 0.35 : flash)
+    if (image) return remember(key, image)
+  }
+  return getSpriteImage(entry.type, entry.frame, bright, dark)
 }
 
 /** Public test helpers (prefixed with _ to discourage production use). */
@@ -62,6 +78,13 @@ export function getSpriteImage(
   // (by bitmap identity or by name) must reach the same atlas entry.
   const fixed = type !== 'player' && artwork[type].a === artwork[type].b
   const key = cacheKey(type, fixed ? 'a' : frame, brightColor, darkColor)
+  const hit = cached(key)
+  if (hit) return hit
+  const img = renderAtlas(type, frame, brightColor, darkColor)
+  return img ? remember(key, img) : null
+}
+
+function cached(key: string) {
   const hit = cache.get(key)
   if (hit) {
     // LRU touch — reinsert to mark most recent
@@ -69,8 +92,9 @@ export function getSpriteImage(
     cache.set(key, hit)
     return hit
   }
-  const img = renderAtlas(type, frame, brightColor, darkColor)
-  if (!img) return null
+}
+
+function remember(key: string, img: AtlasCanvas) {
   cache.set(key, img)
   // Evict oldest if over capacity
   while (cache.size > MAX_CACHE) {
@@ -79,6 +103,46 @@ export function getSpriteImage(
     cache.delete(oldest)
   }
   return img
+}
+
+// The last-life pulse must follow the current ship rather than painting
+// the corners of the classic delta outside the new silhouette.
+export function getFleetMask(tile: number, color: string) {
+  if (!fleetSheet) return null
+  const key = `mask|${tile}|${color}`
+  const hit = cached(key)
+  if (hit) return hit
+  const mask = renderFleetTile(fleetSheet, tile, null, color, 1)
+  return mask ? remember(key, mask) : null
+}
+
+function renderFleetTile(sheet: HTMLImageElement, tile: number, glow: string | null, tint: string, strength: number) {
+  const canvas = makeCanvas(TILE_W, TILE_H)
+  const ctx = canvas?.getContext('2d')
+  if (!canvas || !ctx) return null
+  const x = (tile % COLUMNS) * TILE_W
+  const y = Math.floor(tile / COLUMNS) * TILE_H
+  if (glow) {
+    ctx.shadowBlur = 6
+    ctx.shadowColor = glow
+  }
+  try {
+    ctx.drawImage(sheet, x, y, TILE_W, TILE_H, 0, 0, TILE_W, TILE_H)
+  } catch {
+    // A failed canvas upload must not stop the browser's animation loop.
+    return null
+  }
+  // Preserve the hull's alpha through armour hits, respawn protection and
+  // the saucer's colour cycle. The glow is baked into this cached tile.
+  if (strength) {
+    ctx.shadowBlur = 0
+    ctx.shadowColor = 'transparent'
+    ctx.globalCompositeOperation = 'source-atop'
+    ctx.globalAlpha = strength
+    ctx.fillStyle = tint
+    ctx.fillRect(0, 0, TILE_W, TILE_H)
+  }
+  return canvas
 }
 
 function spriteDims(type: AtlasSpriteType): { w: number; h: number; pixelsA: number[][]; pixelsB: number[][] } {
