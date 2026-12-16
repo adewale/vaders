@@ -3,6 +3,8 @@ import type React from 'react'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
+import { ArtStyleButton, useArtStyle } from './ArtStyle'
+import { drawCelLogo } from '../renderer/celHudArt'
 import { AlienParade } from './AlienParade'
 import { BUILD_INFO } from '../buildInfo'
 
@@ -110,6 +112,14 @@ export function LaunchScreen({
   error,
 }: LaunchScreenProps) {
   const { touch } = useDevice()
+  const cel = useArtStyle() === 'cel'
+  const titleRef = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const ctx = titleRef.current?.getContext('2d')
+    if (!ctx || typeof Path2D === 'undefined') return
+    ctx.clearRect(0, 0, 1100, 160)
+    drawCelLogo(ctx, 550, 80, 1060)
+  }, [cel])
   const [joinMode, setJoinMode] = useState(false)
   const [roomCode, setRoomCode] = useState('')
   const [playerName, setPlayerName] = useState<string>(() => loadPlayerName())
@@ -171,6 +181,7 @@ export function LaunchScreen({
       // Exception: when the room-code input is focused we still honour
       // Escape / Enter as navigation actions.
       const t = e.target as HTMLElement | null
+      if (t instanceof Element && t.closest('.art-switch') && (e.key === 'Enter' || e.key === ' ')) return
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) {
         if (joinMode && t === roomInputRef.current) {
           if (e.key === 'Escape') {
@@ -312,23 +323,31 @@ export function LaunchScreen({
           position: 'relative',
         }}
       >
-        <h1
-          data-testid="vaders-logo"
-          className="vaders-logo"
-          style={{
-            background: 'linear-gradient(90deg, #00ffff 0%, #ff55ff 50%, #ffff00 100%)',
-            WebkitBackgroundClip: 'text',
-            backgroundClip: 'text',
-            color: 'transparent',
-            textAlign: 'center',
-            fontFamily: 'var(--font-display)',
-            fontSize: touch ? undefined : 56,
-            margin: 0,
-            letterSpacing: '0.2em',
-          }}
-        >
-          V A D E R S
-        </h1>
+        {cel ? (
+          <h1 className="cel-title" data-testid="vaders-logo" aria-label="Vaders">
+            <canvas width={1100} height={160} ref={titleRef}>
+              V A D E R S
+            </canvas>
+          </h1>
+        ) : (
+          <h1
+            data-testid="vaders-logo"
+            className="vaders-logo"
+            style={{
+              background: 'linear-gradient(90deg, #00ffff 0%, #ff55ff 50%, #ffff00 100%)',
+              WebkitBackgroundClip: 'text',
+              backgroundClip: 'text',
+              color: 'transparent',
+              textAlign: 'center',
+              fontFamily: 'var(--font-display)',
+              fontSize: touch ? undefined : 56,
+              margin: 0,
+              letterSpacing: '0.2em',
+            }}
+          >
+            V A D E R S
+          </h1>
+        )}
 
         <div className="parade" style={{ marginTop: touch ? 0 : 16 }}>
           <AlienParade />
@@ -356,6 +375,7 @@ export function LaunchScreen({
               width: 160,
             }}
           />
+          {!touch && <ArtStyleButton />}
         </div>
 
         {audioControls}

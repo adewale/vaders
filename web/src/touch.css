@@ -546,3 +546,48 @@
     transition: none;
   }
 }
+
+.cel-title {
+  margin: 0 auto;
+  width: min(100%, 545px);
+}
+.cel-title canvas {
+  display: block;
+  width: 100%;
+}
+.art-switch {
+  min-width: 120px;
+  padding: 4px 10px;
+  font: 16px var(--font-body);
+  color: #b2dcff;
+  background: #070b1de6;
+  border: 1px solid #526987;
+  cursor: pointer;
+}
+.art-switch strong {
+  color: #ffe168;
+  font-weight: normal;
+  text-transform: uppercase;
+}
+.art-switch:focus-visible,
+.art-switch:hover {
+  border-color: #ffe168;
+}
+.touch-layout .touch-row:has(.art-switch) {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.touch-layout .touch-row:has(.art-switch) button {
+  padding-inline: 6px;
+}
+.chapter-banner[data-art="cel"] > span,
+.game-board[data-art="cel"] .wave-award > span {
+  display: inline-block;
+  background: linear-gradient(99deg, transparent 1%, #261d40 14%, #100e25 83%, transparent 99%);
+  padding-inline: 1em;
+  font:
+    italic 900 0.87em / 1.2 Arial,
+    sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow: 1px 2px #191229;
+}

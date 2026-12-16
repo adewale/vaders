@@ -3,6 +3,7 @@ import { COLORS, GRADIENT_COLORS } from '../../../client-core/src/sprites/colors
 import { beamRemaining, LOCK_Y } from '../../../client-core/src/animation/encounters'
 import { batteryPorts, diveLock } from '../../../shared/chapter'
 import { LAYOUT, type AlienEntity, type FlagshipSalvo, type Player } from '../../../shared/types'
+import type { CelActor } from './celActors'
 import type { DrawCommand } from './canvasRenderer'
 
 // These cues depend only on the current snapshot. The renderer holds the
@@ -36,6 +37,7 @@ export function emitTractorBeam(
   motionTick: number,
   cellW: number,
   cellH: number,
+  cel = false,
 ) {
   // Centre on the captor's middle cell. Its entire seven-cell lane is unsafe.
   const x = alien.x * cellW
@@ -43,31 +45,35 @@ export function emitTractorBeam(
   const width = LAYOUT.ALIEN_WIDTH * cellW
   const height = LAYOUT.PLAYER_Y * cellH - y
   if (height <= 0 || alien.beamUntil == null) return
-  commands.push({ type: 'rect', kind: 'tractor-beam', x, y, width, height, fill: BEAM, alpha: 0.22 })
-  for (const edge of [x, x + width - 4]) {
-    commands.push({
-      type: 'rect',
-      kind: 'tractor-edge',
-      x: edge,
-      y,
-      width: 4,
-      height,
-      fill: BEAM,
-      alpha: 0.9,
-    })
-  }
-  // Rising scan bars terminate exactly at the emitter and the player row.
-  for (let d = (motionTick * 3) % 32; d + 4 <= height; d += 32) {
-    commands.push({
-      type: 'rect',
-      kind: 'tractor-scan',
-      x: x + 6,
-      y: y + height - d - 4,
-      width: width - 12,
-      height: 4,
-      fill: '#ffddff',
-      alpha: 0.72,
-    })
+  if (cel) {
+    commands.push({ type: 'cel', kind: 'beam', x, y, width, height, tick: motionTick })
+  } else {
+    commands.push({ type: 'rect', kind: 'tractor-beam', x, y, width, height, fill: BEAM, alpha: 0.22 })
+    for (const edge of [x, x + width - 4]) {
+      commands.push({
+        type: 'rect',
+        kind: 'tractor-edge',
+        x: edge,
+        y,
+        width: 4,
+        height,
+        fill: BEAM,
+        alpha: 0.9,
+      })
+    }
+    // Rising scan bars terminate exactly at the emitter and the player row.
+    for (let d = (motionTick * 3) % 32; d + 4 <= height; d += 32) {
+      commands.push({
+        type: 'rect',
+        kind: 'tractor-scan',
+        x: x + 6,
+        y: y + height - d - 4,
+        width: width - 12,
+        height: 4,
+        fill: '#ffddff',
+        alpha: 0.72,
+      })
+    }
   }
   const left = beamRemaining(alien.beamUntil, tick)
   const row = LOCK_Y * cellH
@@ -99,10 +105,13 @@ export function emitAlienSignals(
   sprite: Extract<DrawCommand, { type: 'sprite' }>,
   tick: number,
   salvo?: FlagshipSalvo,
+  captiveActor?: CelActor,
 ) {
   const cx = sprite.x + sprite.width / 2
   const bottom = sprite.y + sprite.height
-  if (alien.flight?.phase === 'warning') {
+  if (sprite.celActor && alien.flight?.phase === 'warning') {
+    commands.push({ type: 'cel', kind: 'dive-warning', x: cx, y: bottom, tick })
+  } else if (alien.flight?.phase === 'warning') {
     // A stepped down arrow fits the 16px gap between rows. The silhouette
     // stays legible even at the dimmest point of the warning.
     const alpha = 0.8 + 0.2 * Math.cos((tick * Math.PI) / 8)
@@ -140,6 +149,10 @@ export function emitAlienSignals(
       const cell = sprite.width / LAYOUT.ALIEN_WIDTH
       for (const port of batteryPorts(alien, salvo)) {
         const x = sprite.x + (port + 0.5) * cell
+        if (sprite.celActor) {
+          commands.push({ type: 'cel', kind: 'flagship-charge', x, y: bottom + 19, tick })
+          continue
+        }
         for (const [i, width] of [20, 12, 6].entries()) {
           commands.push({
             type: 'rect',
@@ -156,12 +169,16 @@ export function emitAlienSignals(
   }
 
   if (alien.captive != null) {
+    if (captiveActor) {
+      commands.push({ type: 'cel', kind: 'bubble', x: cx, y: bottom + 13, radius: 18, tint: BEAM })
+    }
     // Half-size silhouette and short tether, separate from live ship hulls.
     commands.push(
       { type: 'rect', kind: 'captive-tether', x: cx - 2, y: bottom, width: 4, height: 5, fill: BEAM },
       {
         type: 'sprite',
         kind: 'player-captive',
+        celActor: captiveActor,
         x: cx - 14,
         y: bottom + 5,
         width: 28,
@@ -180,11 +197,15 @@ export function emitRescue(
   cellW: number,
   cellH: number,
   fleetTile?: number,
+  celActor?: CelActor,
 ) {
   const cx = (player.x + 0.5) * cellW
   const width = LAYOUT.PLAYER_WIDTH * cellW
   const top = y * cellH
   const color = COLORS.player[player.slot]
+  if (celActor) {
+    commands.push({ type: 'cel', kind: 'bubble', x: cx, y: top + cellH, radius: 34, tint: color })
+  }
   for (const offset of [-12, 0, 12]) {
     commands.push({
       type: 'rect',
@@ -200,6 +221,7 @@ export function emitRescue(
   commands.push({
     type: 'sprite',
     kind: 'player-returning',
+    celActor,
     x: cx - width / 2,
     y: top,
     width,

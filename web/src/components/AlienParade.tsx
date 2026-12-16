@@ -4,6 +4,8 @@
 // Used on the LaunchScreen under the logo.
 
 import { useEffect, useRef } from 'react'
+import { useArtStyle } from './ArtStyle'
+import { celActorsReady, celAlien, drawCelActor, preloadCelActors } from '../renderer/celActors'
 import { PIXEL_ART } from '../../../client-core/src/sprites/bitmaps'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 
@@ -33,6 +35,7 @@ function drawPixels(ctx: CanvasRenderingContext2D, grid: number[][], ox: number,
 }
 
 export function AlienParade() {
+  const cel = useArtStyle() === 'cel'
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
   useEffect(() => {
@@ -41,12 +44,14 @@ export function AlienParade() {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    if (cel) void preloadCelActors()
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     let rafId = 0
     let tick = 0
     let lastTime = performance.now()
 
     const frame = (now: number) => {
-      if (now - lastTime >= 33) {
+      if (!motion?.matches && now - lastTime >= 33) {
         lastTime = now
         tick++
       }
@@ -64,7 +69,10 @@ export function AlienParade() {
         const ox = gap + i * (spriteW + gap)
         const sway = Math.round(Math.sin((tick + i * 10) / 10) * 2)
         const oy = Math.floor((HEIGHT - spriteH) / 2) + sway
-        drawPixels(ctx, bitmap, ox, oy, color)
+        if (cel && celActorsReady()) {
+          const actor = celAlien({ type, col: i }, Math.floor(tick / 15) % 2 ? 'b' : 'a', tick)
+          drawCelActor(ctx, actor, ox - 10, oy - 6, 62, 36)
+        } else drawPixels(ctx, bitmap, ox, oy, color)
       }
 
       rafId = requestAnimationFrame(frame)
@@ -72,7 +80,7 @@ export function AlienParade() {
 
     rafId = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(rafId)
-  }, [])
+  }, [cel])
 
   return (
     <canvas

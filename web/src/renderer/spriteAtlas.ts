@@ -118,8 +118,9 @@ export function getFleetMask(tile: number, color: string) {
 
 function renderFleetTile(sheet: HTMLImageElement, tile: number, glow: string | null, tint: string, strength: number) {
   const canvas = makeCanvas(TILE_W, TILE_H)
-  const ctx = canvas?.getContext('2d')
-  if (!canvas || !ctx) return null
+  if (!canvas) return null
+  const ctx = context2D(canvas)
+  if (!ctx) return null
   const x = (tile % COLUMNS) * TILE_W
   const y = Math.floor(tile / COLUMNS) * TILE_H
   if (glow) {
@@ -186,16 +187,19 @@ function makeCanvas(w: number, h: number): AtlasCanvas | null {
   return null
 }
 
+// Narrow before calling the two DOM overload sets. Their union also
+// includes WebGL and bitmap contexts even for the literal '2d'.
+function context2D(canvas: AtlasCanvas) {
+  if (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) return canvas.getContext('2d')
+  return (canvas as HTMLCanvasElement).getContext('2d')
+}
+
 function renderAtlas(type: AtlasSpriteType, frame: Frame, brightColor: string, darkColor: string): AtlasCanvas | null {
   const dims = spriteDims(type)
   const canvas = makeCanvas(dims.w, dims.h)
   if (!canvas) return null
 
-  const ctx = (
-    canvas as unknown as {
-      getContext: (id: '2d') => CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
-    }
-  ).getContext('2d')
+  const ctx = context2D(canvas)
   if (!ctx) {
     // Environment without 2D rendering (e.g. jsdom default). Return the sized
     // canvas anyway — callers that drawImage() will just draw an empty image,

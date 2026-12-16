@@ -15,7 +15,7 @@ The models follow the silhouettes and colours in Vaders’ 14 × 8 masks. The mo
 
 ## How the fleet enters play
 
-The browser starts loading the small sheet during Wave 3 or when a player joins a later wave. The existing canvas loop draws the original sprites while the sheet loads and if it fails. Alternate colour palettes keep the original artwork.
+In Classic mode, the browser starts loading the small sheet during Wave 3 or when a player joins a later wave. The existing canvas loop draws the original sprites while the sheet loads and if it fails. Alternate colour palettes keep the original artwork.
 
 | Wave | New pre-rendered ships |
 | --- | --- |

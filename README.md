@@ -105,11 +105,19 @@ distribute ships.
 Wave 9 starts the sequence again at full width. Lives, score and barrier damage
 carry over. Browser and terminal players use the same controls throughout.
 
-In the browser, the first three waves use the original pixel art. The divers
-in Wave 4 introduce the [Blender models](art/fleet/README.md). More ships
-change each wave until the flagship arrives in Wave 8. They keep this look
-until the match ends. The terminal keeps its Braille and ASCII sprites.
-Both clients share the same hitboxes, formation timing and attack warnings.
+The browser starts with [Cel](art/cel/README.md). It pairs inked ships and
+painted skies with an original score. In co-op, each pilot has a kill count
+and hearts. The team shares the points. A white rim marks your HUD badge,
+and a white chevron marks your ship.
+
+Select **Art** on the launch screen to switch to **Classic**. The first three
+waves then use the original pixel art. The divers in Wave 4 introduce the
+[Blender models](art/fleet/README.md). More ships change each wave until
+the flagship arrives in Wave 8. Your browser remembers the choice.
+
+Cel, Classic and terminal players can join the same room. The terminal keeps
+its Braille and ASCII sprites. All three share the same hitboxes, formation
+timing and attack warnings.
 
 - **Rescue** — Shoot the alien carrying your teammate within ten seconds. The
   rescued ship descends with its lives intact and gets a brief shield on landing.

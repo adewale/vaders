@@ -69,6 +69,7 @@ vi.mock('./adapters/WebAudioAdapter', () => {
   // Fake WebAudioAdapter — records play() calls via the shared spy, no-ops
   // everything else. Constructor accepts (ctx?) to match the real signature.
   class FakeWebAudioAdapter {
+    setCelMode = vi.fn()
     play = playSpy
     startMusic = startMusicSpy
     stopMusic = vi.fn()

@@ -61,6 +61,7 @@ export function emitShipIndicators(
   cellH: number,
   reduceMotion = false,
   fightAlpha = 0,
+  cel = false,
 ): void {
   const top = LAYOUT.PLAYER_Y * cellH
   const labels: Label[] = []
@@ -74,7 +75,10 @@ export function emitShipIndicators(
     const numbered = ships.some((other) => other !== player && Math.abs(player.x - other.x) < LAYOUT.PLAYER_WIDTH)
     // In a stack, teammates' shields belong on their own numbered tabs.
     // Brackets around the shared silhouette would imply everyone is safe.
-    if (shield && (!numbered || player === local)) {
+    const showShield = shield && (!numbered || player === local)
+    if (cel && showShield) {
+      commands.push({ type: 'cel', kind: 'bubble', x: cx, y: top + cellH, radius: 34, tint: SHIELD })
+    } else if (showShield) {
       // Pull both corners in towards the shoulders in whole pixels. Keep
       // the stroke solid through the final protected tick, even on phones.
       const duration = Math.max(1, state.config.invulnerabilityTicks)
@@ -99,7 +103,16 @@ export function emitShipIndicators(
     }
   }
 
-  if (local?.alive) {
+  if (cel && local?.alive) {
+    // The lower fuselage leaves the canopy and both thrusters visible.
+    commands.push({
+      type: 'cel',
+      kind: 'player-local-marker',
+      x: (local.x + 0.5) * cellW,
+      y: top + 22,
+      small: smallScreen,
+    })
+  } else if (local?.alive) {
     // Start one bitmap row below the nose. The stepped canopy fits inside
     // the upper hull, leaving the slot-coloured wings and engines exposed.
     const unit = smallScreen ? 4 : 3

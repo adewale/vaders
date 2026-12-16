@@ -1,0 +1,128 @@
+import layout from '../../../art/cel/actors.json'
+import sheetUrl from '../../../art/cel/actors.png'
+import type { AlienEntity, PlayerSlot } from '../../../shared/types'
+
+const { tileWidth, tileHeight, columns, rows, aliens, capturing, pilots, flagship, reactor, saucer } = layout
+
+/** Stable handles can be carried by draw commands even while the sheet loads. */
+export type CelActor = Readonly<{ sx: number; sy: number }>
+const tiles: CelActor[] = Array.from({ length: columns * rows }, (_, index) => ({
+  sx: (index % columns) * tileWidth,
+  sy: Math.floor(index / columns) * tileHeight,
+}))
+
+export function celAlien(
+  alien: Pick<AlienEntity, 'role' | 'type' | 'col' | 'beamUntil' | 'captive'>,
+  pose: 'a' | 'b',
+  tick: number,
+): CelActor {
+  const { role, type, col } = alien
+  const frame = pose === 'a' ? 0 : 1
+  if (role === 'core') {
+    // The film advances the gear by 1/16 of a quarter turn at 12 fps (game ticks at 30 Hz).
+    return tiles[reactor[Math.floor((tick * 12) / 30) % reactor.length]]
+  }
+  if (role === 'wing') {
+    const section = col === 2 ? undefined : flagship[col]
+    return tiles[section ?? aliens[type][frame]]
+  }
+  if (role === 'captor' && (alien.beamUntil != null || alien.captive != null)) return tiles[capturing[frame]]
+  // Preserve the classic type if a newer server supplies an unfamiliar role.
+  const rank = role && Object.hasOwn(aliens, role) ? role : type
+  return tiles[aliens[rank][frame]]
+}
+
+export function celPilot(slot: PlayerSlot, tick: number): CelActor {
+  return tiles[pilots[slot - 1][Math.floor(tick / 3) % 2]]
+}
+
+export function celSaucer(tick: number): CelActor {
+  return tiles[saucer[Math.floor(tick / 3) % saucer.length]]
+}
+
+let sheet: HTMLImageElement | undefined
+let loading: Promise<void> | undefined
+
+/** Keep the bitmap paint path active until the complete sheet is usable. */
+export function celActorsReady(): boolean {
+  return sheet !== undefined
+}
+
+export function preloadCelActors(): Promise<void> {
+  if (sheet || typeof Image === 'undefined') return Promise.resolve()
+  loading ??= decodeSheet().finally(() => {
+    loading = undefined
+  })
+  return loading
+}
+
+async function decodeSheet(): Promise<void> {
+  try {
+    const image = new Image()
+    image.src = sheetUrl
+    await image.decode()
+    if (image.naturalWidth === columns * tileWidth && image.naturalHeight === rows * tileHeight) sheet = image
+  } catch {
+    // A later preload can retry after a failed or interrupted download.
+  }
+}
+
+type TileCanvas = OffscreenCanvas | HTMLCanvasElement
+const tints = new WeakMap<CelActor, Map<number, TileCanvas>>()
+
+function makeCanvas(): TileCanvas {
+  if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(tileWidth, tileHeight)
+  const canvas = document.createElement('canvas')
+  canvas.width = tileWidth
+  canvas.height = tileHeight
+  return canvas
+}
+
+// Source-atop preserves antialiased edges and applies the caller's alpha
+// just once. Cache both alternating shield strengths for each pilot pose.
+function flashed(image: HTMLImageElement, actor: CelActor, strength: number) {
+  const variants = tints.get(actor) ?? new Map<number, TileCanvas>()
+  const cached = variants.get(strength)
+  if (cached) return cached
+  const canvas = makeCanvas()
+  const ctx = canvas.getContext('2d')
+  if (!ctx || !('drawImage' in ctx)) return
+  ctx.drawImage(image, actor.sx, actor.sy, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.globalAlpha = strength
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, tileWidth, tileHeight)
+  if (variants.size >= 2) variants.clear()
+  variants.set(strength, canvas)
+  tints.set(actor, variants)
+  return canvas
+}
+
+export function drawCelActor(
+  ctx: CanvasRenderingContext2D,
+  actor: CelActor,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  flash = 0,
+): void {
+  if (!sheet) return
+  if (flash > 0) {
+    try {
+      const tint = flashed(sheet, actor, Math.min(1, flash))
+      if (tint) {
+        ctx.drawImage(tint, x, y, width, height)
+        return
+      }
+    } catch {
+      // If this device can't allocate or upload a tinted canvas, use the original.
+    }
+  }
+  try {
+    ctx.drawImage(sheet, actor.sx, actor.sy, tileWidth, tileHeight, x, y, width, height)
+  } catch {
+    // An unusable image must not break the game loop. Revert to bitmaps next frame.
+    sheet = undefined
+  }
+}
