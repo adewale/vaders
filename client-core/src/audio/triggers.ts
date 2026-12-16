@@ -1,10 +1,10 @@
-// client-core/src/audio/triggers.ts
-// Platform-agnostic audio trigger detection
-// Determines which sounds to play based on game state transitions
-
-import type { GameState } from '../../../shared/types'
+// Platform-agnostic audio trigger detection from consecutive server snapshots.
+import { lastStand } from '../../../shared/chapter'
+import type { AlienEntity, GameState } from '../../../shared/types'
+import type { ChapterEffect, MusicTrack } from './chapter'
 
 export type SoundEvent =
+  | ChapterEffect
   | 'shoot'
   | 'alien_killed'
   | 'player_died'
@@ -19,20 +19,51 @@ export type SoundEvent =
 export interface AudioTriggerResult {
   sounds: SoundEvent[]
   startMusic: boolean
+  musicTrack: MusicTrack
   stopMusic: boolean
 }
 
-/**
- * Detect which audio events should fire based on a game state transition.
- *
- * Pure function: no side effects, no singletons. The caller is responsible
- * for actually playing the sounds and controlling music playback.
- *
- * @param prevState - Previous game state (null on first render)
- * @param currentState - Current game state (null if disconnected)
- * @param playerId - Current player's ID (for player-specific sounds like death)
- * @returns List of sounds to play, plus music start/stop flags
- */
+function newWarning(prev: GameState, curr: GameState, active: (alien: AlienEntity, tick: number) => boolean): boolean {
+  // Coalesce simultaneous warnings, but still warn if a second alien starts
+  // while another is winding up. Position and array order change every tick.
+  return curr.entities.some(
+    (e) =>
+      e.kind === 'alien' &&
+      e.alive &&
+      active(e, curr.tick) &&
+      !prev.entities.some((p) => p.id === e.id && p.kind === 'alien' && active(p, prev.tick)),
+  )
+}
+
+function chapterSounds(prev: GameState, curr: GameState, sounds: SoundEvent[]): void {
+  if (curr.status === 'playing') {
+    if (newWarning(prev, curr, (alien) => alien.flight?.phase === 'warning')) sounds.push('dive_warning')
+    if (newWarning(prev, curr, (alien, tick) => (alien.beamUntil ?? 0) > tick)) sounds.push('beam_warning')
+  }
+
+  // A notice persists for many ticks. Use its expiry as the event identity,
+  // and player deltas when a simultaneous event took the banner slot.
+  const notice = curr.chapter?.notice
+  const prior = prev.chapter?.notice
+  const cue =
+    notice && notice.until > curr.tick && (notice.kind !== prior?.kind || notice.until !== prior.until)
+      ? notice.kind
+      : undefined
+  let capture = cue === 'capture'
+  let rescue = cue === 'rescue' || cue === 'save'
+  let intercept = cue === 'intercept'
+  for (const player of Object.values(curr.players)) {
+    const before = prev.players[player.id]
+    if (!before) continue
+    capture ||= !!player.captured && !before.captured
+    rescue ||= (player.rescueY != null && before.rescueY == null) || (player.rescues ?? 0) > (before.rescues ?? 0)
+    intercept ||= (player.interceptions ?? 0) > (before.interceptions ?? 0)
+  }
+  if (capture) sounds.push('capture')
+  if (rescue) sounds.push('rescue')
+  if (intercept) sounds.push('intercept')
+}
+
 export function detectAudioTriggers(
   prevState: GameState | null,
   currentState: GameState | null,
@@ -41,37 +72,30 @@ export function detectAudioTriggers(
   const result: AudioTriggerResult = {
     sounds: [],
     startMusic: false,
+    musicTrack: 'normal',
     stopMusic: false,
   }
 
   if (!currentState) return result
-  if (!prevState) return result // Skip first render
 
-  // Status transitions
+  // Sync the soundtrack even on a mid-wave join, without replaying old effects.
+  const playing = currentState.status === 'playing'
+  const standing = !!lastStand(currentState)
+  const wasStanding = !!prevState && !!lastStand(prevState)
+  result.musicTrack = standing ? 'last_stand' : 'normal'
+  result.startMusic =
+    (playing && (prevState?.status !== 'playing' || prevState.wave !== currentState.wave)) ||
+    (standing !== wasStanding && (playing || currentState.status.startsWith('wipe_')))
+  if (!prevState) return result
+
   if (prevState.status !== currentState.status) {
-    switch (currentState.status) {
-      case 'countdown':
-        // Countdown start - tick sound handled by countdown_tick below
-        break
-      case 'playing':
-        if (prevState.status !== 'playing') {
-          // Start background music on any transition into playing
-          // (wipe_reveal -> playing for both game start and wave transitions).
-          result.startMusic = true
-          if (currentState.wave === 1) {
-            result.sounds.push('game_start')
-          }
-        }
-        break
-      case 'game_over':
-        result.sounds.push('game_over')
-        // Stop background music on game over
-        result.stopMusic = true
-        break
+    if (playing && currentState.wave === 1) result.sounds.push('game_start')
+    if (currentState.status === 'game_over') {
+      result.sounds.push('game_over')
+      result.stopMusic = true
     }
   }
 
-  // Countdown tick (3, 2, 1)
   if (
     currentState.status === 'countdown' &&
     currentState.countdownRemaining !== null &&
@@ -80,26 +104,38 @@ export function detectAudioTriggers(
     result.sounds.push('countdown_tick')
   }
 
-  // Score increase (implies alien kill)
-  if (currentState.score > prevState.score) {
+  if (playing || currentState.status === 'wipe_exit') chapterSounds(prevState, currentState, result.sounds)
+
+  // Let the co-op cues replace the generic kill or wave-clear chime.
+  if (
+    currentState.score > prevState.score &&
+    !result.sounds.includes('intercept') &&
+    !result.sounds.includes('rescue')
+  ) {
     result.sounds.push('alien_killed')
   }
 
-  // Wave change
-  if (currentState.wave > prevState.wave && prevState.wave > 0) {
+  if (currentState.wave > prevState.wave && prevState.wave > 0 && !result.sounds.includes('rescue')) {
     result.sounds.push('wave_complete')
   }
 
-  // Player death detection
   if (playerId) {
     const prevPlayer = prevState.players[playerId]
     const currentPlayer = currentState.players[playerId]
-    if (prevPlayer?.alive && !currentPlayer?.alive) {
+    // A capture and its timeout are both silent on the death channel.
+    // Only a ship lost directly from active play gets the death effect.
+    if (
+      prevPlayer?.alive &&
+      !prevPlayer.captured &&
+      currentPlayer &&
+      !currentPlayer.alive &&
+      !currentPlayer.captured &&
+      currentPlayer.rescueY == null
+    ) {
       result.sounds.push('player_died')
     }
   }
 
-  // UFO spawn detection
   const prevUFOs = prevState.entities.filter((e) => e.kind === 'ufo')
   const currentUFOs = currentState.entities.filter((e) => e.kind === 'ufo')
   if (currentUFOs.length > prevUFOs.length) {

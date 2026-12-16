@@ -4,9 +4,11 @@
 // fillRects, which is much cheaper per frame.
 
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
+import { CHAPTER_ART } from '../../../client-core/src/sprites/chapter'
 import { CELL_W, CELL_H } from './canvasRenderer'
 
-type AtlasSpriteType = 'squid' | 'crab' | 'octopus' | 'ufo' | 'player'
+const artwork = { ...PIXEL_ART, ...CHAPTER_ART }
+type AtlasSpriteType = keyof typeof artwork
 type Frame = 'a' | 'b'
 
 /** Canvas-like image we can draw into and later drawImage() from. */
@@ -14,6 +16,23 @@ type AtlasCanvas = OffscreenCanvas | HTMLCanvasElement
 
 const MAX_CACHE = 24
 const cache = new Map<string, AtlasCanvas>()
+
+// Both sprite collections reuse the same arrays across frames. Resolve by
+// identity so a special alien never reuses its classic fallback's cache key.
+const frames = new Map<number[][], { type: AtlasSpriteType; frame: Frame }>()
+for (const type of Object.keys(artwork) as AtlasSpriteType[]) {
+  if (type === 'player') {
+    frames.set(artwork.player, { type, frame: 'a' })
+  } else {
+    frames.set(artwork[type].a, { type, frame: 'a' })
+    frames.set(artwork[type].b, { type, frame: 'b' })
+  }
+}
+
+export function getBitmapImage(pixels: number[][], bright: string, dark: string): AtlasCanvas | null {
+  const entry = frames.get(pixels)
+  return entry ? getSpriteImage(entry.type, entry.frame, bright, dark) : null
+}
 
 /** Public test helpers (prefixed with _ to discourage production use). */
 export function _clearAtlasCacheForTests(): void {
@@ -77,7 +96,7 @@ function spriteDims(type: AtlasSpriteType): { w: number; h: number; pixelsA: num
       pixelsB: PIXEL_ART.ufo.b as unknown as number[][],
     }
   }
-  const art = PIXEL_ART[type]
+  const art = artwork[type]
   return {
     w: SPRITE_SIZE.alien.width * CELL_W,
     h: SPRITE_SIZE.alien.height * CELL_H,
@@ -154,7 +173,16 @@ function renderAtlas(type: AtlasSpriteType, frame: Frame, brightColor: string, d
 
   // Neighbouring pixels cast glow into the eyes and saucer windows.
   // Clear only enclosed gaps on the face row, preserving the outer halo.
-  if (type !== 'player') {
+  if (type in CHAPTER_ART) {
+    // Chapter masks have openings on different rows, sometimes two deep.
+    // Keep all gaps between the wing tips crisp against the background.
+    for (const [y, line] of pixels.entries()) {
+      const end = line.lastIndexOf(1)
+      for (let x = line.indexOf(1) + 1; x < end; x++) {
+        if (!line[x]) ctx.clearRect(x * cellW, y * cellH, cellW, cellH)
+      }
+    }
+  } else if (type !== 'player') {
     const y = type === 'octopus' || type === 'ufo' ? 2 : 3
     const line = pixels[y]
     const end = line.lastIndexOf(1)

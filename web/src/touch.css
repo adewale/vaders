@@ -240,14 +240,22 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
-.desktop-game > .reserved-seats,
+.desktop-game > .game-status,
 .desktop-game > footer {
   grid-area: 2 / 1;
   align-self: center;
 }
 
-/* Keep the row height stable when a teammate reconnects. */
-.desktop-game > .reserved-seats.active + footer {
+.game-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  column-gap: 1em;
+  font-size: 18px;
+}
+
+/* Use the shortcuts' space without moving the board when a notice arrives. */
+.game-status:has(.reserved-seats.active, .chapter-banner > span) + footer {
   visibility: hidden;
 }
 
@@ -263,6 +271,30 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+/* At 600 × 260 this leaves 224px for the 364 × 218px board. Keep the
+   same space between messages so a warning never shifts a shot. */
+.touch-playfield {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) clamp(22px, 6dvh, 32px);
+  min-width: 0;
+}
+
+.chapter-banner {
+  align-self: center;
+  text-align: center;
+  font: bold clamp(15px, 2.5vw, 22px) / 1.05 var(--font-hud);
+  color: #ffe66b;
+  pointer-events: none;
+}
+.chapter-banner [data-kind="capture"],
+.chapter-banner [data-kind="warning"] {
+  color: #ff957b;
+}
+.chapter-banner [data-kind="rescue"],
+.chapter-banner [data-kind="intercept"] {
+  color: #83ffdb;
 }
 .touch-game .touch-move,
 .touch-game .touch-actions {
@@ -371,9 +403,6 @@
   padding: 3px 8px;
   border-radius: 4px;
 }
-.desktop-game > .reserved-seats {
-  font-size: 18px;
-}
 .touch-layout .game-board > .reserved-seats {
   position: fixed;
   inset: calc(var(--safe-y) + 4px) auto auto var(--safe-x);
@@ -459,6 +488,11 @@
   color: #54efff;
   margin-top: 6px;
   text-wrap: balance;
+}
+.match-highlight {
+  display: block;
+  color: #ffe66b;
+  overflow-wrap: anywhere;
 }
 .rematch-status {
   grid-column: 1 / -1;

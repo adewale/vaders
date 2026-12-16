@@ -1,4 +1,11 @@
 import type { AudioAdapter } from '../../../client-core/src/adapters'
+import {
+  type ChapterEffect,
+  type MusicTrack,
+  SAMPLE_RATE,
+  isChapterEffect,
+  renderChapterAudio,
+} from '../../../client-core/src/audio/chapter'
 
 /**
  * Extended sound event set covering both legacy adapter events and the newer
@@ -7,6 +14,7 @@ import type { AudioAdapter } from '../../../client-core/src/adapters'
  * touch client-core/.
  */
 export type WebSoundEvent =
+  | ChapterEffect
   | 'alien_step'
   // legacy names (adapters.ts)
   | 'shoot'
@@ -101,6 +109,7 @@ export class WebAudioAdapter implements AudioAdapter {
 
   // Music scheduler state
   private musicInterval: ReturnType<typeof setInterval> | null = null
+  private musicTrack: MusicTrack = 'normal'
   private musicWave = 1
   private nextBeatTime = 0
   private beatIndex = 0
@@ -226,15 +235,20 @@ export class WebAudioAdapter implements AudioAdapter {
     }
   }
 
-  /**
-   * Attempt to play a preloaded sample. Returns true if a sample was played,
-   * false if we should fall through to oscillator synthesis only.
-   */
+  // Chapter sounds are available even before the network samples finish loading.
+  private chapterBuffer(sound: ChapterEffect | 'last_stand'): AudioBuffer {
+    const cached = this.samples.get(sound)
+    if (cached) return cached
+    const samples = renderChapterAudio(sound)
+    const buffer = this.ctx!.createBuffer(1, samples.length, SAMPLE_RATE)
+    buffer.getChannelData(0).set(samples)
+    this.samples.set(sound, buffer)
+    return buffer
+  }
+
   private playSample(sound: string, panX: number, pitch = 1): boolean {
     if (!this.ctx || !this.masterGain) return false
-    const key = SAMPLE_FILES[sound]
-    if (!key) return false
-    const buffer = this.samples.get(key)
+    const buffer = isChapterEffect(sound) ? this.chapterBuffer(sound) : this.samples.get(SAMPLE_FILES[sound])
     if (!buffer) return false
 
     const src = this.ctx.createBufferSource()
@@ -287,10 +301,12 @@ export class WebAudioAdapter implements AudioAdapter {
     return 120 + wave * 8
   }
 
-  startMusic(wave: number = 1): void {
+  startMusic(wave: number = 1, track: MusicTrack = 'normal'): void {
     if (!this.ctx || !this.masterGain) return
     this.musicWave = Math.max(1, wave)
-    if (this.musicInterval !== null) return
+    if (this.musicGain && this.musicTrack === track) return
+    if (this.musicGain) this.stopMusic()
+    this.musicTrack = track
     this.beatIndex = 0
     this.nextBeatTime = this.ctx.currentTime
 
@@ -301,18 +317,20 @@ export class WebAudioAdapter implements AudioAdapter {
     this.musicGain.connect(this.masterGain)
 
     this.startSampleLoop()
-    this.musicInterval = setInterval(() => this.schedulerTick(), 25)
+    if (track === 'normal') this.musicInterval = setInterval(() => this.schedulerTick(), 25)
   }
 
   private startSampleLoop(): void {
     if (!this.ctx || !this.musicGain || this.musicSampleSource) return
-    const musicBuffer = this.samples.get(MUSIC_FILE)
+    const musicBuffer =
+      this.musicTrack === 'last_stand' ? this.chapterBuffer('last_stand') : this.samples.get(MUSIC_FILE)
     if (musicBuffer) {
       const src = this.ctx.createBufferSource()
       src.buffer = musicBuffer
       src.loop = true
       const g = this.ctx.createGain()
-      g.gain.value = MUSIC_SAMPLE_VOLUME / MUSIC_BUS_GAIN // preserve the mix through the music bus
+      // The last stand loop replaces all the scheduled stems as well as the MP3.
+      g.gain.value = this.musicTrack === 'last_stand' ? 1 : MUSIC_SAMPLE_VOLUME / MUSIC_BUS_GAIN
       src.connect(g)
       g.connect(this.musicGain)
       src.start()

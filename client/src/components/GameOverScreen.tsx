@@ -3,6 +3,7 @@
 
 import { useState, useEffect } from 'react'
 import type { GameState } from '../../../shared/types'
+import { matchHighlight } from '../../../shared/chapter'
 import { teamSummary } from '../../../shared/team'
 import { ASCII_BORDER, ASCII_SYMBOLS, UNICODE_SYMBOLS } from '../capabilities'
 import { useSeatNotice } from './TeamControls'
@@ -164,14 +165,18 @@ export function GameOverScreen({
         </text>
         {players.map((p, i) => {
           const playerColor = getPlayerColor(p.slot)
+          const highlight = matchHighlight(p)
           return (
-            <box key={p.id} flexDirection="row" height={1}>
-              <text fg={i === 0 ? COLORS.ui.score : playerColor}>
-                {i + 1}. P{p.slot} {p.name.replace(/\s/g, ' ')}
-                {p.id === currentPlayerId ? ' (you)' : ''}
-              </text>
-              <box flexGrow={1} />
-              <text fg={COLORS.ui.selectedText}>{p.kills} kills</text>
+            <box key={p.id} flexDirection="column">
+              <box flexDirection="row" height={1}>
+                <text fg={i === 0 ? COLORS.ui.score : playerColor}>
+                  {i + 1}. P{p.slot} {p.name.replace(/\s/g, ' ')}
+                  {p.id === currentPlayerId ? ' (you)' : ''}
+                </text>
+                <box flexGrow={1} />
+                <text fg={COLORS.ui.selectedText}>{p.kills} kills</text>
+              </box>
+              {highlight && <text fg={playerColor}>{`      ${highlight}`}</text>}
             </box>
           )
         })}

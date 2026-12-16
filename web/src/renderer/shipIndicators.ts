@@ -60,6 +60,7 @@ export function emitShipIndicators(
   cellW: number,
   cellH: number,
   reduceMotion = false,
+  fightAlpha = 0,
 ): void {
   const top = LAYOUT.PLAYER_Y * cellH
   const labels: Label[] = []
@@ -127,23 +128,53 @@ export function emitShipIndicators(
         color: '#ffffff',
       },
     )
-  } else if (local && local.lives > 0 && local.respawnAtTick !== null && local.respawnAtTick > state.tick) {
-    const ms = (local.respawnAtTick - state.tick) * state.config.tickIntervalMs
-    const status = `RESPAWN ${(Math.ceil(ms / 100) / 10).toFixed(1)}s`
-    const width = Math.ceil(status.length * size * 0.62) + 8
-    labels.push({
-      player: local,
-      x: (local.x + 0.5) * cellW - width / 2,
-      width,
-      numbered: false,
-      status,
-      shield: false,
-    })
+  } else if (local && local.lives > 0) {
+    let status = ''
+    if (local.rescueY != null) status = 'RETURNING'
+    else if (local.captured) status = 'CAPTURED'
+    else if (local.respawnAtTick !== null && local.respawnAtTick > state.tick) {
+      const ms = (local.respawnAtTick - state.tick) * state.config.tickIntervalMs
+      status = `RESPAWN ${(Math.ceil(ms / 100) / 10).toFixed(1)}s`
+    }
+    if (status) {
+      const width = Math.ceil(status.length * size * 0.62) + 8
+      labels.push({
+        player: local,
+        x: (local.x + 0.5) * cellW - width / 2,
+        width,
+        numbered: false,
+        status,
+        shield: false,
+      })
+    }
   }
 
-  if (labels.length === 0) return
-  placeLabels(labels, STANDARD_WIDTH * cellW)
+  if (!labels.length && !fightAlpha) return
+  const boardWidth = STANDARD_WIDTH * cellW
+  placeLabels(labels, boardWidth)
   const y = STANDARD_HEIGHT * cellH - size - 6
+  // Once play starts, even the brief opening flash belongs below the
+  // firing line. Leave priority to stacked ship numbers and respawn timers.
+  if (fightAlpha) {
+    const fontSize = smallScreen ? 26 : 20
+    const half = 3 * fontSize + 10
+    const x = [boardWidth / 2, half, boardWidth - half].find((cx) =>
+      labels.every((l) => cx + half < l.x || cx - half > l.x + l.width),
+    )
+    if (x !== undefined) {
+      commands.push({
+        type: 'text',
+        kind: 'wave-flash-fight',
+        text: 'FIGHT!',
+        centered: true,
+        x,
+        y: y + size / 2,
+        font: canvasFontBold(fontSize, FONT_DISPLAY),
+        color: `rgba(255, 255, 0, ${fightAlpha})`,
+        shadowBlur: 8,
+      })
+    }
+  }
   for (const { player, x, width, numbered, status, shield } of labels) {
     const fill = COLORS.player[player.slot]
     const localBadge = player === local
@@ -188,7 +219,13 @@ export function emitShipIndicators(
     if (status) {
       commands.push({
         type: 'text',
-        kind: shield ? 'player-shield-label' : 'player-respawn-label',
+        kind: shield
+          ? 'player-shield-label'
+          : player.rescueY != null
+            ? 'player-returning-label'
+            : player.captured
+              ? 'player-captured-label'
+              : 'player-respawn-label',
         x: x + (width + (numbered ? size : 0)) / 2,
         y: y + size / 2,
         centered: true,

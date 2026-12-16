@@ -7,6 +7,7 @@
 // - ASCII-only: plain ASCII digit font, no animation
 
 import { useState, useEffect, useMemo } from 'react'
+import { waveBrief, waveTitle } from '../../../shared/chapter'
 import { GradientText } from './GradientText'
 import { composeDigits } from '../digitFont'
 import { waveColors } from '../../../client-core/src/animation/waveTheme'
@@ -29,30 +30,28 @@ export function WaveAnnounce({ waveNumber, terminalWidth, terminalHeight }: Wave
   const [, accent] = waveColors(waveNumber)
   const richColor = supportsRichColor(caps)
   const braille = supportsBraille(caps)
-  const useAscii = !caps.supportsUnicode
+  const title = waveTitle(waveNumber)
+  const brief = waveBrief(waveNumber)
 
   // Compose digit art
   const {
     text: digitText,
     width: digitWidth,
     height: digitHeight,
-  } = useMemo(() => composeDigits(waveNumber, useAscii), [waveNumber, useAscii])
+  } = useMemo(() => composeDigits(waveNumber, !braille), [waveNumber, braille])
 
   // Select gradient
   const gradientColors = useMemo(() => getWaveGradient(waveNumber), [waveNumber])
 
-  // Box dimensions — fill most of the screen for dramatic effect
-  const boxWidth = Math.max(digitWidth + 10, Math.floor(terminalWidth * 0.6))
+  // Leave the entire announcement clear of the animated ripple, including the hint.
+  const contentWidth = Math.max(digitWidth, title.length, brief.length) + 4
+  const contentHeight = digitHeight + 6 // three text rows and three gaps
+  const boxWidth = Math.max(contentWidth + 6, Math.floor(terminalWidth * 0.6))
   const boxHeight = Math.max(digitHeight + 12, Math.floor(terminalHeight * 0.75))
   const boxLeft = Math.max(0, Math.floor((terminalWidth - boxWidth) / 2))
   const boxTop = Math.max(0, Math.floor((terminalHeight - boxHeight) / 2))
-  const padding = Math.floor((boxWidth - digitWidth) / 2) - 1
-
-  // Content placement within the box (vertically centered)
-  const contentTop = Math.floor((boxHeight - digitHeight - 2) / 2) // -2 for WAVE label + gap
-  const labelTop = boxTop + contentTop
-  const digitTop = boxTop + contentTop + 2
-  const digitLeft = Math.floor((terminalWidth - digitWidth) / 2)
+  const contentTop = boxTop + Math.floor((boxHeight - contentHeight) / 2)
+  const labelColor = richColor && braille ? accent : convertColorForTerminal('#ffff00', caps)
 
   // Build animation config (shared between initial frame and effect)
   const animConfig = useMemo(
@@ -60,11 +59,11 @@ export function WaveAnnounce({ waveNumber, terminalWidth, terminalHeight }: Wave
       boxWidth,
       boxHeight,
       waveNumber,
-      contentWidth: digitWidth,
-      contentHeight: digitHeight + 2, // include "WAVE" label
-      innerPadding: padding,
+      contentWidth,
+      contentHeight,
+      innerPadding: Math.floor((boxWidth - contentWidth) / 2) - 1,
     }),
-    [boxWidth, boxHeight, waveNumber, digitWidth, digitHeight, padding],
+    [boxWidth, boxHeight, waveNumber, contentWidth, contentHeight],
   )
 
   // Compute first frame synchronously so the initial render isn't empty
@@ -98,42 +97,30 @@ export function WaveAnnounce({ waveNumber, terminalWidth, terminalHeight }: Wave
     return () => clearInterval(id)
   }, [braille, animConfig, reducedMotion])
 
-  // ASCII-only fallback: simple centered text
-  if (useAscii) {
-    return (
-      <box
-        width={terminalWidth}
-        height={terminalHeight}
-        justifyContent="center"
-        alignItems="center"
-        flexDirection="column"
-      >
-        <text fg="yellow">
-          <b>WAVE</b>
-        </text>
-        <box height={1} />
-        <text fg="yellow">
-          <b>{digitText}</b>
-        </text>
-      </box>
-    )
-  }
-
   return (
     <box width={terminalWidth} height={terminalHeight}>
-      {/* "WAVE" label */}
-      <text
+      <box
         position="absolute"
-        top={labelTop}
-        left={Math.floor((terminalWidth - 4) / 2)}
-        fg={richColor ? accent : convertColorForTerminal('#ffff00', caps)}
+        top={contentTop}
+        width={terminalWidth}
+        alignItems="center"
+        flexDirection="column"
+        gap={1}
       >
-        <b>WAVE</b>
-      </text>
-
-      {/* Digit art with gradient */}
-      <box position="absolute" top={digitTop} left={digitLeft}>
-        <GradientText text={digitText} colors={gradientColors} fallbackColor="#ffff00" richColor={richColor} />
+        <text fg={labelColor}>
+          <b>WAVE</b>
+        </text>
+        {richColor && braille ? (
+          <GradientText text={digitText} colors={gradientColors} />
+        ) : (
+          <text width={digitWidth} height={digitHeight} fg={labelColor}>
+            <b>{digitText}</b>
+          </text>
+        )}
+        <text fg={labelColor}>
+          <b>{title}</b>
+        </text>
+        <text fg="#ffffff">{brief}</text>
       </box>
 
       {/* Braille border + ripple cells */}

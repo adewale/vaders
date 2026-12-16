@@ -1,0 +1,303 @@
+import { describe, expect, it } from 'vitest'
+import { chapterBanner, chapterWave, lastStand, matchHighlight, waveTitle } from '../../../shared/chapter'
+import { compactSync, decodeCompactSync, packSync } from '../../../shared/sync'
+import {
+  DEFAULT_DIFFICULTY,
+  getAliens,
+  getBullets,
+  LAYOUT,
+  WIPE_TIMING,
+  type AlienEntity,
+  type GameState,
+} from '../../../shared/types'
+import { buildInitialSimState } from '../sim/runner'
+import { createTestBullet } from '../test-utils'
+import { gameReducer } from './reducer'
+
+function ticks(s: GameState, n = 1) {
+  for (let i = 0; i < n; i++) s = gameReducer(s, { type: 'TICK' }).state
+  return s
+}
+
+function wave(number: number, count = 1) {
+  const s = buildInitialSimState(DEFAULT_DIFFICULTY, count, 109)
+  s.wave = number
+  s.wipeWaveNumber = number
+  s.alienShootingDisabled = true
+  s.entities = []
+  return ticks(s, WIPE_TIMING.HOLD_TICKS + WIPE_TIMING.REVEAL_TICKS)
+}
+
+function strike(s: GameState, a: AlienEntity, id = 'bot-1') {
+  s.entities.push(createTestBullet(`shot-${a.id}`, a.x + 3, a.y + 1, id, -1))
+  return ticks(s)
+}
+
+function snapshot(s: GameState) {
+  return decodeCompactSync(JSON.parse(JSON.stringify(packSync(compactSync(s)))), s)
+}
+
+describe('first invasion', () => {
+  it('plays all eight encounters and returns to the full-width opening on wave nine', () => {
+    let state = wave(1)
+    const names = new Set<string>()
+    for (let i = 1; i <= 8; i++) {
+      names.add(waveTitle(i))
+      expect(state).toMatchObject({ status: 'playing', wave: i })
+      const fleet = getAliens(state.entities)
+      expect(fleet.length).toBe([35, 45, 55, 55, 55, 18, 55, 19][i - 1])
+      expect(fleet.some((a) => !!a.role)).toBe(i > 3)
+      expect(snapshot(state)).toStrictEqual(state)
+      for (const a of fleet) a.alive = false
+      state = ticks(state, 1 + WIPE_TIMING.EXIT_TICKS + WIPE_TIMING.HOLD_TICKS + WIPE_TIMING.REVEAL_TICKS)
+    }
+    expect(names.size).toBe(8)
+    expect(chapterWave(state.wave)).toBe(1)
+    expect(state.chapter).toBeUndefined()
+    expect(getAliens(state.entities)).toHaveLength(55)
+  })
+
+  it('telegraphs a dive, takes just one life on impact and returns to the moving slot', () => {
+    const warning = ticks(wave(4), 45)
+    const diver = getAliens(warning.entities).find((a) => a.flight)!
+    expect(diver.flight).toMatchObject({ phase: 'warning', target: 1 })
+    const original = structuredClone(warning)
+    const attack = ticks(warning, 50)
+    expect(warning).toEqual(original)
+    const a = getAliens(attack.entities).find((a) => a.id === diver.id)!
+    expect(a.flight?.phase).toBe('dive')
+    expect(a.y).toBeGreaterThan(diver.y)
+    const hit = ticks(attack, 27)
+    expect(hit.status).toBe('playing')
+    expect(hit.players['bot-1']).toMatchObject({ lives: 2, alive: false })
+    const returned = ticks(hit, 50)
+    expect(returned).toStrictEqual(ticks(snapshot(attack), 77))
+    const fleet = getAliens(returned.entities)
+    const home = fleet.find((a) => a.id === diver.id)!
+    expect(home.flight).toBeUndefined()
+    expect(home.x).toBe(fleet.find((a) => a.col === home.col)!.x)
+    expect(home.y).toBe(fleet.find((a) => a.row === home.row)!.y)
+    expect(returned.players['bot-1']).toMatchObject({ lives: 2, alive: true })
+  })
+
+  it('lets the target dodge and respects respawn shields', () => {
+    for (const change of [{ x: 100 }, { invulnerableUntilTick: 999 }]) {
+      const attack = ticks(wave(4), 95)
+      Object.assign(attack.players['bot-1'], change)
+      const escaped = ticks(attack, 40)
+      expect(escaped.players['bot-1'].lives).toBe(3)
+    }
+  })
+
+  it('only awards a teammate for intercepting a committed threat', () => {
+    const hit = (age: number, shooter = 'bot-2', dodged = false) => {
+      const state = ticks(wave(4, 2), age)
+      if (dodged) state.players['bot-1'].x = 100
+      return strike(state, getAliens(state.entities).find((a) => a.flight)!, shooter)
+    }
+    const saved = hit(112)
+    expect(saved.score).toBe(80)
+    expect(chapterBanner(saved)).toBe('P2 SAVED P1  +50')
+    expect(matchHighlight(saved.players['bot-2'])).toContain('GUARDIAN')
+    expect(ticks(saved, 60).players['bot-1'].lives).toBe(5)
+    for (const other of [hit(112, 'bot-1'), hit(112, 'bot-2', true), hit(95)]) {
+      expect(other.score).toBe(30)
+      expect(chapterBanner(other)).toBe('')
+    }
+  })
+
+  it('hunts in groups, then breaks off when the commander falls', () => {
+    let state = ticks(wave(5), 68)
+    const raid = getAliens(state.entities).filter((a) => a.flight)
+    expect(raid.map((a) => a.role)).toEqual(['escort', 'hunter', 'escort'])
+    state.players['bot-1'].x += 10
+    state = ticks(state, 2)
+    expect(getAliens(state.entities).find((a) => a.role === 'hunter' && a.flight)?.flight?.aim).toBe(67)
+    const commander = getAliens(state.entities).find((a) => a.role === 'commander')!
+    state = strike(state, commander)
+    expect(getAliens(state.entities).filter((a) => a.flight?.phase === 'return')).toHaveLength(3)
+    state.alienShootingDisabled = false
+    state.difficulty.base.alienShootRate = 1
+    state = ticks(state, 89)
+    expect(getBullets(state.entities)).toHaveLength(0)
+    expect(getBullets(ticks(state).entities).length).toBeGreaterThan(0)
+  })
+
+  it('keeps the wave open while the two smaller attackers are alive', () => {
+    const state = wave(5)
+    const splitter = getAliens(state.entities).find((a) => a.role === 'splitter')!
+    state.entities = [splitter]
+    const next = strike(state, splitter)
+    expect(next.status).toBe('playing')
+    const shards = getAliens(next.entities)
+    expect(shards.map((a) => a.role)).toEqual(['shard', 'shard'])
+    expect(shards[0].id).not.toBe(shards[1].id)
+    expect(shards[0].x + LAYOUT.ALIEN_WIDTH).toBeLessThanOrEqual(shards[1].x)
+  })
+
+  it('sweeps in bounds for a full Gauntlet cycle, with no shots, UFOs or life bonus', () => {
+    let state = wave(6, 2)
+    state.alienShootingDisabled = false
+    const xs = new Set<number>()
+    for (let i = 0; i < 210; i++) {
+      state = ticks(state)
+      expect(
+        state.entities.every(
+          (a) =>
+            a.kind === 'alien' &&
+            a.role === 'weaver' &&
+            a.x >= 0 &&
+            a.x + 7 <= 120 &&
+            a.y > 0 &&
+            a.y + 2 < LAYOUT.BARRIER_Y,
+        ),
+      ).toBe(true)
+      xs.add(getAliens(state.entities)[0].x)
+    }
+    expect(xs.size).toBeGreaterThan(50)
+    for (const a of getAliens(state.entities)) a.alive = false
+    const clear = ticks(state)
+    expect(clear.wave).toBe(7)
+    expect(Object.values(clear.players).map((p) => p.lives)).toEqual([5, 5])
+  })
+
+  it('fires alternating flagship batteries, then a faster core barrage after losing wings', () => {
+    const opening = wave(8)
+    opening.alienShootingDisabled = false
+    opening.entities = getAliens(opening.entities).filter((a) => !!a.hp)
+    const volley = ticks(opening, 54)
+    expect(getBullets(volley.entities)).toHaveLength(3)
+    const core = getAliens(opening.entities).find((a) => a.role === 'core')!
+    opening.entities = [core]
+    const phaseTwo = ticks(opening, 36)
+    expect(new Set(getBullets(phaseTwo.entities).map((b) => b.x)).size).toBe(3)
+    let state = opening
+    for (let i = 5; i > 0; i--) {
+      state = strike(state, getAliens(state.entities)[0])
+      expect(getAliens(state.entities)[0].hp).toBe(i)
+      expect(state.score).toBe(0)
+    }
+    const clear = strike(state, getAliens(state.entities)[0])
+    expect(clear).toMatchObject({ score: 500, wave: 9, status: 'wipe_exit' })
+    expect(clear.players['bot-1'].kills).toBe(1)
+  })
+})
+
+describe('abduction', () => {
+  it('locks the lane and gives a solo ship a chance to escape', () => {
+    const locked = ticks(wave(7), 122)
+    const captor = getAliens(locked.entities).find((a) => a.beamUntil)!
+    expect(captor.beamUntil).toBeGreaterThan(locked.tick)
+    const escaped = ticks(
+      gameReducer(locked, { type: 'PLAYER_INPUT', playerId: 'bot-1', input: { left: true, right: false } }).state,
+      40,
+    )
+    expect(escaped.players['bot-1'].lives).toBe(3)
+    expect(ticks(locked, 40).players['bot-1']).toMatchObject({ lives: 2, alive: false })
+    expect(ticks(locked, 75).players['bot-1'].alive).toBe(true)
+  })
+
+  it('prevents captive fire, supports mid-capture rejoin and allows rescue on the last kill', () => {
+    let state = snapshot(ticks(wave(7, 2), 200))
+    const captive = state.players['bot-1']
+    expect(captive.captured).toBe(true)
+    expect(lastStand(state)).toBeUndefined()
+    expect(gameReducer(state, { type: 'PLAYER_SHOOT', playerId: captive.id }).state).toBe(state)
+    const captor = getAliens(state.entities).find((a) => a.captive)!
+    state.entities = [captor]
+    state = strike(state, captor, 'bot-2')
+    expect(chapterBanner(state)).toBe('P2 RESCUED P1')
+    expect(state.players['bot-1'].rescueY).toBeDefined()
+    expect(state.players['bot-2'].rescues).toBe(1)
+    state = ticks(state, state.players['bot-1'].respawnAtTick! - state.tick)
+    expect(state).toMatchObject({ wave: 8, status: 'wipe_exit' })
+    expect(state.players['bot-1']).toMatchObject({ alive: true, lives: 5 })
+    expect(state.teamStats?.lastPlayerSaves).toBe(0)
+  })
+
+  it('cannot strand a captive when the rescuer leaves, dies, or runs out of time', () => {
+    const captured = ticks(wave(7, 2), 200)
+    const left = gameReducer(captured, { type: 'PLAYER_LEAVE', playerId: 'bot-2' }).state
+    const expired = ticks(captured, 260)
+    for (const result of [ticks(left), expired]) {
+      const player = result.players['bot-1']
+      expect(player.captured).toBeUndefined()
+      expect(player.lives).toBe(4)
+      expect(player.respawnAtTick).not.toBeNull()
+    }
+    captured.players['bot-1'].lives = 1
+    captured.players['bot-2'].lives = 1
+    captured.entities.push(createTestBullet('fatal', captured.players['bot-2'].x, LAYOUT.PLAYER_Y - 1, null, 1))
+    expect(ticks(captured).status).toBe('game_over')
+  })
+})
+
+describe('last stand', () => {
+  it('returns eliminated seats with one life while preserving the survivor and announcing their slot', () => {
+    const s = wave(2, 4)
+    const [hero, ...crew] = Object.values(s.players)
+    for (const p of crew) Object.assign(p, { alive: false, lives: 0 })
+    expect(lastStand(s)).toBe(hero)
+    expect(chapterBanner(s)).toContain('P1')
+    const last = getAliens(s.entities)[0]
+    s.entities = [last]
+    const saved = strike(s, last)
+    expect(chapterBanner(saved)).toBe('P1 SAVED THE SQUAD')
+    expect(matchHighlight(saved.players[hero.id])).toBe('LAST STAND  W2')
+    const next = ticks(saved, WIPE_TIMING.EXIT_TICKS + WIPE_TIMING.HOLD_TICKS + WIPE_TIMING.REVEAL_TICKS)
+    expect(chapterBanner(next)).toBe('')
+    expect(next.players[hero.id].lives).toBe(5)
+    for (const p of crew) {
+      expect(next.players[p.id]).toMatchObject({ lives: 1, alive: true })
+      expect(next.players[p.id].invulnerableUntilTick).toBeGreaterThan(next.tick)
+    }
+  })
+
+  it('does not count a pending respawn or a missing connection as elimination', () => {
+    const s = wave(4, 2)
+    const other = s.players['bot-2']
+    Object.assign(other, { alive: false, lives: 2, respawnAtTick: 200 })
+    expect(lastStand(s)).toBeUndefined()
+    Object.assign(other, { lives: 0, respawnAtTick: null, rejoinUntil: 1234 })
+    expect(lastStand(s)).toBeUndefined()
+    s.entities = []
+    expect(ticks(s).players[other.id].lives).toBe(0)
+  })
+})
+
+describe('readability and timing', () => {
+  it('shows remaining rescue time until the final tick and removes the warning on expiry', () => {
+    const state = ticks(wave(7, 2), 220)
+    const captor = getAliens(state.entities).find((a) => a.captive)!
+    expect(chapterBanner(state)).toBe('FREE P1 IN 8s  /  SHOOT THE CAPTOR')
+    const last = ticks(state, captor.captiveUntil! - state.tick - 1)
+    expect(chapterBanner(last)).toContain('IN 1s')
+    expect(chapterBanner(ticks(last))).toContain('RESCUE FAILED')
+  })
+
+  it('retains no stray shots while a final rescue is landing', () => {
+    const state = ticks(wave(7, 2), 200)
+    const captor = getAliens(state.entities).find((a) => a.captive)!
+    state.entities = [captor, createTestBullet('late', state.players['bot-2'].x, 25, null, 1)]
+    const freed = strike(state, captor, 'bot-2')
+    expect(getBullets(freed.entities)).toHaveLength(0)
+    expect(ticks(freed, 20).players['bot-2'].lives).toBe(5)
+  })
+
+  it('treats a shot on the beam deadline as a kill before capture', () => {
+    const locked = ticks(wave(7, 2), 125)
+    const captor = getAliens(locked.entities).find((a) => a.beamUntil)!
+    const last = ticks(locked, captor.beamUntil! - locked.tick - 1)
+    const result = strike(last, captor, 'bot-2')
+    expect(result.players['bot-1']).toMatchObject({ alive: true, lives: 5 })
+    expect(result.players['bot-2'].rescues).toBeUndefined()
+    expect(result.players['bot-2'].interceptions).toBeUndefined()
+  })
+
+  it('will not credit an overlapping pilot for saving themselves', () => {
+    const raid = ticks(wave(4, 2), 112)
+    raid.players['bot-2'].x = raid.players['bot-1'].x
+    const diver = getAliens(raid.entities).find((a) => a.flight)!
+    expect(strike(raid, diver, 'bot-1').players['bot-1'].interceptions).toBeUndefined()
+  })
+})

@@ -7,6 +7,7 @@ import type {
   Player,
   PlayerSlot,
   AlienEntity,
+  AlienRole,
   BulletEntity,
   UFOEntity,
   BarrierEntity,
@@ -27,6 +28,9 @@ import {
 } from '../../../shared/types'
 import { ConfettiSystem, EntranceAnimation, InterpolationManager } from '../animation'
 import { localStatus, shipMarkers, shipStatus } from '../gameReadability'
+import { CHAPTER_ART } from '../../../client-core/src/sprites/chapter'
+import { ASCII_SPRITES, pixelsToBraille, SPRITES } from '../sprites'
+import { alienFrame } from './AlienSprite'
 
 // ─── Test Helpers ─────────────────────────────────────────────────────────────
 
@@ -845,6 +849,31 @@ describe('GameScreen Header Data Derivation', () => {
 
 // ─── Player Ship Visibility Tests ────────────────────────────────────────────
 
+describe('Terminal chapter sprites', () => {
+  for (const pose of ['a', 'b'] as const) {
+    test(`pose ${pose} keeps classic frames and renders each chapter role in the same hitbox`, () => {
+      const plain = createMockAlien()
+      expect(alienFrame(plain, pose, true)).toBe(SPRITES.alien.crab[pose])
+      expect(alienFrame(plain, pose, false)).toBe(ASCII_SPRITES.alien.crab[pose])
+
+      const silhouettes = new Set<string>()
+      for (const role of Object.keys(CHAPTER_ART) as AlienRole[]) {
+        const alien = createMockAlien({ role })
+        const braille = alienFrame(alien, pose, true)
+        const ascii = alienFrame(alien, pose, false)
+        expect(braille).toEqual(pixelsToBraille(CHAPTER_ART[role][pose]))
+        for (const frame of [braille, ascii]) {
+          expect(frame).toHaveLength(LAYOUT.ALIEN_HEIGHT)
+          for (const row of frame) expect(row).toHaveLength(LAYOUT.ALIEN_WIDTH)
+        }
+        expect(ascii.join('')).toMatch(/^[ -~]+$/)
+        silhouettes.add(ascii.join(''))
+      }
+      expect(silhouettes.size).toBe(Object.keys(CHAPTER_ART).length)
+    })
+  }
+})
+
 describe('Ship markers and temporary states', () => {
   const slots = [1, 2, 3, 4] as const
   const shipsAt = (xs: number[]) => slots.map((slot, i) => createMockPlayer({ slot, x: xs[i], id: `p${slot}` }))
@@ -888,6 +917,16 @@ describe('Ship markers and temporary states', () => {
     expect(markers[0].left).toBe(51)
     expect(shipMarkers(ships, 'p3', () => LAYOUT.PLAYER_MAX_X).some((m) => m.local)).toBe(false)
     expect(shipStatus(ships[2], 30)).toBe('OUT')
+  })
+
+  test('capture and descent never show an elimination, respawn timer or ground marker', () => {
+    const captive = createMockPlayer({ alive: false, captured: true })
+    const returning = createMockPlayer({ alive: false, rescueY: 20, respawnAtTick: 21 })
+    expect(localStatus(captive, 10, 33)).toBe('CAPTURED')
+    expect(localStatus(returning, 10, 33)).toBe('RETURNING')
+    for (const player of [captive, returning]) {
+      expect(shipMarkers([player], player.id, (p) => p.x)).toEqual([])
+    }
   })
 
   test('timers round up using configured ticks and protection ends exactly on the deadline', () => {

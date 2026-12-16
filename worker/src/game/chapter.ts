@@ -1,0 +1,343 @@
+// Encounter simulation. Only mutate the reducer's private next-state copy.
+// All clocks and flight paths are part of the snapshot, including on rejoin.
+import { chapterWave } from '../../../shared/chapter'
+import {
+  type AlienEntity,
+  type AlienRole,
+  type ChapterNotice,
+  type Flight,
+  type GameState,
+  type Player,
+  type ServerEvent,
+  type ScaledConfig,
+  createAlienFormation,
+  LAYOUT,
+} from '../../../shared/types'
+
+const CENTRE = Math.floor(LAYOUT.ALIEN_WIDTH / 2)
+const WARNING = 22
+const ATTACK = 54
+const COMMITTED = Math.ceil(ATTACK * 0.75)
+const RETURN = 42
+const LOCK = 36
+const CAPTIVITY = 300
+const INTERCEPT_BONUS = 50
+
+function specialise(a: AlienEntity, role: AlienRole, points: number) {
+  a.role = role
+  a.points = points
+}
+
+export function createWave(state: GameState, scaled: ScaledConfig): AlienEntity[] {
+  const stage = chapterWave(state.wave)
+  const id = () => `e_${state.nextEntityId++}`
+  const grid = (cols: number, rows: number) => createAlienFormation(cols, rows, state.config.width, id)
+  if (stage === 6) {
+    // A shooting gallery. Targets stay in play until hit. No escape penalty,
+    // shared perfect-clear reward or life grant.
+    const gallery = grid(6, 3)
+    for (const a of gallery) {
+      specialise(a, 'weaver', 50)
+      sweep(a, 0)
+    }
+    return gallery
+  }
+  if (stage === 8) {
+    // Five contiguous armour sections, each exactly one alien hitbox.
+    const ship = grid(5, 1)
+    for (const a of ship) {
+      a.x += (2 - a.col) * (LAYOUT.ALIEN_COL_SPACING - LAYOUT.ALIEN_WIDTH)
+      const core = a.col === 2
+      specialise(a, core ? 'core' : 'wing', core ? 500 : 100)
+      a.hp = core ? 6 : 3
+    }
+    const escorts = grid(7, 2)
+    for (const a of escorts) {
+      a.row += 2
+      a.y += 2 * LAYOUT.ALIEN_ROW_SPACING
+      specialise(a, a.row === 2 ? 'escort' : 'hunter', 40)
+    }
+    return [...ship, ...escorts]
+  }
+  const aliens = grid(scaled.alienCols, scaled.alienRows)
+  const middle = Math.floor(scaled.alienCols / 2)
+  for (const a of aliens) {
+    const distance = Math.abs(a.col - middle)
+    const front = a.row === scaled.alienRows - 1
+    if (stage === 4 && front && distance % 2 === 0) specialise(a, 'diver', 30)
+    if (stage === 5) {
+      if (!a.row && !distance) specialise(a, 'commander', 100)
+      else if (front && distance <= 4) specialise(a, distance % 3 === 0 ? 'hunter' : 'escort', 40)
+      else if (a.row === 1 && distance === 3) specialise(a, 'splitter', 50)
+    }
+    if (stage === 7) {
+      if (front && (distance === 3 || !distance)) specialise(a, 'captor', 100)
+      else if (front && distance % 2 === 0) specialise(a, 'diver', 30)
+    }
+  }
+  return aliens
+}
+
+function sweep(a: AlienEntity, age: number) {
+  const t = (age * Math.PI) / 105
+  const x = 56 + (a.col - 2.5) * 10
+  a.x = Math.round(x + Math.sin(t + (a.row * Math.PI * 2) / 3) * 30)
+  a.y = Math.round(6 + a.row * 6 + Math.sin(2 * t + a.col * 0.8 + a.row) * 2.5)
+}
+
+export function announce(state: GameState, kind: ChapterNotice['kind'], text: string) {
+  state.chapter ??= { started: state.tick }
+  state.chapter.notice = { text, kind, until: state.tick + 60 }
+}
+
+function offset(x: number) {
+  return Math.max(0, Math.min(LAYOUT.PLAYER_MAX_X - CENTRE, Math.round(x)))
+}
+
+function lerp(from: number, to: number, t: number) {
+  return from + (to - from) * t
+}
+
+function launch(a: AlienEntity, target: Player, tick: number, bend: number) {
+  a.flight = {
+    phase: 'warning',
+    start: tick,
+    homeX: a.x,
+    homeY: a.y,
+    fromX: a.x,
+    fromY: a.y,
+    target: target.slot,
+    aim: target.x - CENTRE,
+    bend,
+  }
+}
+
+function sendRaid(state: GameState, aliens: AlienEntity[], age: number, stage: number) {
+  const cadence = stage === 4 ? 150 : stage === 7 ? 135 : 114
+  if (age < 45 || (age - 45) % cadence !== 0) return
+  const crew = Object.values(state.players).filter((p) => p.alive && p.rejoinUntil == null)
+  if (!crew.length) return
+  const raid = (age - 45) / cadence
+  const target = crew[raid % crew.length]
+  const free = aliens.filter((a) => a.alive && !a.flight && !a.captive)
+  const abduct = stage === 7 && !aliens.some((a) => a.captive)
+  // Vary the launch side even when the entire front row survives.
+  const pick = (role: AlienRole) => {
+    const choices = free.filter((a) => a.role === role)
+    return choices.length ? choices[raid % choices.length] : undefined
+  }
+  const leader = (abduct && pick('captor')) || pick('hunter') || pick('diver') || pick('escort')
+  if (!leader) return
+  launch(leader, target, state.tick, raid % 2 === 0 ? 9 : -9)
+  if (leader.role !== 'hunter') return
+  // A hunter fixes its aim after tracking. Its escorts flank the old position.
+  for (const side of [-1, 1]) {
+    const escort = free.find((a) => a.role === 'escort' && a.col === leader.col + side)
+    if (escort) {
+      launch(escort, target, state.tick, side * 16)
+      if (escort.flight) escort.flight.aim = offset(escort.flight.aim + side * 12)
+    }
+  }
+}
+
+function returnHome(a: AlienEntity, f: Flight, tick: number) {
+  f.phase = 'return'
+  f.start = tick
+  f.fromX = a.x
+  f.fromY = a.y
+}
+
+function fly(a: AlienEntity, f: Flight, state: GameState) {
+  const age = state.tick - f.start
+  if (f.phase === 'return') {
+    const t = Math.min(1, age / RETURN)
+    a.x = offset(lerp(f.fromX, f.homeX, t) - f.bend * Math.sin(Math.PI * t))
+    a.y = Math.round(lerp(f.fromY, f.homeY, t))
+    if (t === 1) delete a.flight
+    return
+  }
+  if (f.phase === 'warning') {
+    a.x = f.homeX
+    a.y = f.homeY
+    if (age < WARNING) return
+    f.phase = 'dive'
+    f.start = state.tick
+    f.fromX = a.x
+    f.fromY = a.y
+    return
+  }
+  if (a.beamUntil != null) return // Stationary beam, resolved after player shots.
+  if (a.role === 'hunter' && age <= ATTACK / 2) {
+    const target = Object.values(state.players).find((p) => p.slot === f.target && p.alive)
+    if (target) f.aim = target.x - CENTRE
+  }
+  const t = Math.min(1, age / ATTACK)
+  // Ease into the committed lane. Hold it on final approach so dodging is
+  // meaningful and an interception predicts a real imminent collision.
+  const u = Math.min(1, age / COMMITTED)
+  a.x = offset(lerp(f.fromX, f.aim, u * u * (3 - 2 * u)) + f.bend * Math.sin(u * Math.PI))
+  a.y = Math.round(lerp(f.fromY, a.role === 'captor' ? 21 : LAYOUT.PLAYER_Y, t))
+  if (a.role === 'captor' && t === 1) a.beamUntil = state.tick + LOCK
+}
+
+export function moveRaid(state: GameState, aliens: AlienEntity[]) {
+  const chapter = state.chapter
+  if (!chapter) return
+  const age = state.tick - chapter.started
+  if (chapter.notice && chapter.notice.until <= state.tick) delete chapter.notice
+  const stage = chapterWave(state.wave)
+  if (stage === 6) {
+    for (const a of aliens) sweep(a, age)
+    return
+  }
+  if (state.tick >= (chapter.disruptedUntil ?? 0)) sendRaid(state, aliens, age, stage)
+  for (const a of aliens) if (a.flight) fly(a, a.flight, state)
+}
+
+export function loseLife(state: GameState, p: Player, events: ServerEvent[]) {
+  p.alive = false
+  p.lives--
+  if (state.teamStats) state.teamStats.deathsThisWave++
+  p.inputState = { left: false, right: false }
+  p.shotQueuedTick = null
+  p.respawnAtTick = p.lives > 0 ? state.tick + state.config.respawnDelayTicks : null
+  events.push({ type: 'event', name: 'player_died', data: { playerId: p.id } })
+}
+
+function exposed(p: Player, tick: number) {
+  return p.alive && (p.invulnerableUntilTick ?? 0) <= tick
+}
+
+function diveVictim(crew: Player[], alien: AlienEntity, tick: number) {
+  return crew.find((p) => exposed(p, tick) && Math.abs(p.x - (alien.x + CENTRE)) < LAYOUT.PLAYER_WIDTH)
+}
+
+function canRescue(state: GameState, victim: Player) {
+  return Object.values(state.players).some((p) => p !== victim && p.lives > 0 && !p.captured && p.rejoinUntil == null)
+}
+
+function clearCaptive(a: AlienEntity) {
+  delete a.captive
+  delete a.captiveUntil
+}
+
+// Player bullets have priority over contact, including on the beam's final tick.
+export function resolveRaid(state: GameState, aliens: AlienEntity[], events: ServerEvent[]) {
+  const crew = Object.values(state.players)
+  for (const a of aliens) {
+    if (!a.alive || (!a.flight && !a.captive)) continue
+    if (a.captive != null) {
+      const prisoner = crew.find((p) => p.slot === a.captive)
+      if (!prisoner) {
+        clearCaptive(a)
+        if (state.chapter?.notice?.kind === 'capture') state.chapter.notice = undefined
+      } else if (!canRescue(state, prisoner) || state.tick >= (a.captiveUntil ?? 0)) {
+        clearCaptive(a)
+        delete prisoner.captured
+        loseLife(state, prisoner, events)
+        announce(state, 'warning', `P${prisoner.slot} LOST  /  RESCUE FAILED`)
+      }
+    }
+    const f = a.flight
+    if (f?.phase !== 'dive') continue
+    if (a.role === 'captor') {
+      if (a.beamUntil == null || state.tick < a.beamUntil) continue
+      delete a.beamUntil
+      const p = crew.find((p) => exposed(p, state.tick) && p.x >= a.x && p.x < a.x + LAYOUT.ALIEN_WIDTH)
+      if (p && canRescue(state, p)) {
+        p.captured = true
+        p.alive = false
+        p.inputState = { left: false, right: false }
+        p.shotQueuedTick = null
+        a.captive = p.slot
+        a.captiveUntil = state.tick + CAPTIVITY
+        announce(state, 'capture', `P${p.slot} CAPTURED  /  SHOOT THE CAPTOR`)
+      } else if (p) loseLife(state, p, events)
+      returnHome(a, f, state.tick)
+    } else if (a.y + LAYOUT.ALIEN_HEIGHT > LAYOUT.PLAYER_Y) {
+      const victim = diveVictim(crew, a, state.tick)
+      if (victim) loseLife(state, victim, events)
+      returnHome(a, f, state.tick)
+    }
+  }
+}
+
+export function onDestroyed(state: GameState, alien: AlienEntity, shooter: Player | undefined, aliens: AlienEntity[]) {
+  if (alien.role === 'commander' && state.chapter) {
+    state.chapter.disruptedUntil = state.tick + 90
+    for (const a of aliens) {
+      if (a.flight) returnHome(a, a.flight, state.tick)
+    }
+    announce(state, 'warning', 'COMMANDER DOWN  /  FLEET DISRUPTED')
+  }
+  if (alien.role === 'splitter') {
+    for (const sign of [-1, 1]) {
+      const shard: AlienEntity = {
+        ...alien,
+        id: `e_${state.nextEntityId++}`,
+        role: 'shard',
+        points: 20,
+        alive: true,
+        x: offset(alien.x + sign * 4),
+      }
+      // Each half independently peels out of the fleet. Both can attack
+      // even when an intact alien below still owns the column's shot.
+      const target = Object.values(state.players).find((p) => p.alive && p.rejoinUntil == null)
+      if (target && state.tick >= (state.chapter?.disruptedUntil ?? 0)) {
+        launch(shard, target, state.tick, sign * 14)
+        if (shard.flight) shard.flight.aim = offset(shard.flight.aim + sign * 8)
+      }
+      state.entities.push(shard)
+    }
+  }
+  if (alien.captive != null) {
+    const freed = Object.values(state.players).find((p) => p.slot === alien.captive && p.captured)
+    if (freed) {
+      delete freed.captured
+      freed.rescueY = Math.min(LAYOUT.PLAYER_Y - 1, alien.y + LAYOUT.ALIEN_HEIGHT)
+      freed.x = alien.x + CENTRE
+      freed.respawnAtTick = state.tick + LAYOUT.PLAYER_Y - freed.rescueY
+      if (shooter && shooter !== freed) {
+        shooter.rescues = (shooter.rescues ?? 0) + 1
+        announce(state, 'rescue', `P${shooter.slot} RESCUED P${freed.slot}`)
+      } else announce(state, 'rescue', `P${freed.slot} FREED`)
+    }
+  }
+  const f = alien.flight
+  if (shooter && f?.phase === 'dive' && alien.role !== 'captor' && state.tick - f.start >= COMMITTED) {
+    // Use the same target as contact would, even when several ships overlap.
+    const saved = diveVictim(Object.values(state.players), alien, state.tick)
+    if (saved && saved !== shooter && saved.rejoinUntil == null) {
+      shooter.interceptions = (shooter.interceptions ?? 0) + 1
+      announce(state, 'intercept', `P${shooter.slot} SAVED P${saved.slot}  +${INTERCEPT_BONUS}`)
+      return INTERCEPT_BONUS
+    }
+  }
+  return 0
+}
+
+// Alternating batteries leave lanes open. As the wings fall, the core
+// quickens and fires a three-lane fan. Every shot still travels vertically.
+export function fireFlagship(state: GameState, aliens: AlienEntity[]) {
+  if (!state.chapter) return
+  const age = state.tick - state.chapter.started
+  const wings = aliens.filter((a) => a.role === 'wing')
+  const interval = wings.length > 2 ? 54 : 36
+  if (age % interval !== 0) return
+  const volley = age / interval
+  for (const a of aliens) {
+    if (a.role === 'wing' && (a.col + volley) % 2 !== 0) continue
+    if (a.role !== 'wing' && a.role !== 'core') continue
+    const fan = a.role === 'core' && wings.length <= 2
+    for (const dx of fan ? [-CENTRE, 0, CENTRE] : [0]) {
+      state.entities.push({
+        kind: 'bullet',
+        id: `ab_${state.tick}_${a.id}_${dx}`,
+        ownerId: null,
+        x: a.x + CENTRE + dx,
+        y: a.y + LAYOUT.ALIEN_HEIGHT,
+        dy: 1,
+      })
+    }
+  }
+}

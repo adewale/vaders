@@ -1,7 +1,8 @@
 // web/src/renderer/canvasRenderer.ts
 // Canvas renderer: converts GameState to draw commands, then paints to canvas 2D context.
 
-import type { GameState, BulletEntity } from '../../../shared/types'
+import type { AlienEntity, BulletEntity, GameState, Player } from '../../../shared/types'
+import { lastStand, waveBrief, waveTitle } from '../../../shared/chapter'
 import {
   getAliens,
   getBullets,
@@ -12,6 +13,7 @@ import {
   STANDARD_HEIGHT,
 } from '../../../shared/types'
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
+import { chapterBitmap } from '../../../client-core/src/sprites/chapter'
 import { COLORS, GRADIENT_COLORS } from '../../../client-core/src/sprites/colors'
 import { getUFOColor } from '../../../client-core/src/effects/colorCycling'
 import { waveClearFrame, waveColors } from '../../../client-core/src/animation/waveTheme'
@@ -25,13 +27,14 @@ import { detectLocalDamage, motionScale } from '../../../client-core/src/effects
 // uses smooth radial gradients instead of blocky CELL-sized rects.
 import { ExplosionSystem } from './explosions'
 import { emitShipIndicators } from './shipIndicators'
+import { emitAlienSignals, emitRescue, emitTractorBeam, emitLastStand } from './chapterEffects'
 import { bulletGlow } from './bulletGlow'
 import { emitBarrierSurface } from './barrierSurface'
 import { applyCRTEffect } from './crtEffect'
 import { NebulaSystem } from './nebula'
 import { ShootingStarSystem } from './shootingStars'
 import { getDistantPlanetImage, getDistantPlanetPosition, DISTANT_PLANET_ALPHA } from './distantPlanet'
-import { getSpriteImage } from './spriteAtlas'
+import { getBitmapImage } from './spriteAtlas'
 import { getSchemeOverride, getCurrentScheme } from './colorSchemes'
 import { FONT_HUD, FONT_DISPLAY, canvasFont, canvasFontBold } from '../typography'
 
@@ -430,6 +433,12 @@ export function resetEffects(): void {
   barrierShimmers.clear()
 }
 
+// A ship can leave the firing line without dying. A skipped sync can take
+// us straight from a live hull to a returning one.
+function inRescue(player: Player | undefined): boolean {
+  return !!player?.captured || player?.rescueY != null
+}
+
 /**
  * Convert game state into an ordered list of draw commands.
  * This is a pure function with no side effects (except starfield memoization).
@@ -543,23 +552,29 @@ export function buildDrawCommands(
   const isEntering = state.status === 'wipe_reveal'
   const alienPose = formationPose(aliens)
   const previousAlienPose = prevState ? formationPose(prevState.entities) : alienPose
+  const effectTick = reduceMotion ? 0 : tick
+  const raiders: DrawCommand[] = []
+  // The beam passes behind the formation, cover and both teams' shots.
+  for (const alien of aliens) {
+    if (alien.alive && alien.beamUntil != null && tick < alien.beamUntil && state.status === 'playing') {
+      emitTractorBeam(commands, alien, effectTick, CELL_W, CELL_H)
+    }
+  }
   for (const alien of aliens) {
     if (!alien.alive) continue
-    const spriteData = PIXEL_ART[alien.type]
-    const frame = spriteData[alienPose]
-    const scheme = getSchemeOverride(getCurrentScheme())
-    const baseGradient = scheme.aliens[alien.type]
     const renderY = isEntering ? entranceY(alien.y, alien.col ?? 0, state.wipeTicksRemaining, alien.row ?? 0) : alien.y
-    commands.push({
+    const sprite: Extract<DrawCommand, { type: 'sprite' }> = {
       type: 'sprite',
       x: alien.x * CELL_W,
       y: renderY * CELL_H,
       width: SPRITE_SIZE.alien.width * CELL_W,
       height: SPRITE_SIZE.alien.height * CELL_H,
-      pixels: frame as unknown as number[][],
-      color: COLORS.alien[alien.type],
-      gradientColors: cycleGradient(baseGradient, tick, alien.row ?? 0),
-    })
+      ...alienArt(alien, alienPose, tick),
+    }
+    // In-flight ships cross the barrier rows. Don't hide them behind cover.
+    const layer = alien.flight && alien.flight.phase !== 'warning' ? raiders : commands
+    layer.push(sprite)
+    emitAlienSignals(layer, alien, sprite, effectTick)
   }
 
   // 3. UFOs (alive only)
@@ -906,10 +921,19 @@ export function buildDrawCommands(
   }
 
   // 6. Keep the local hull on top even when ships occupy the same cell.
-  const ships = Object.values(state.players)
+  commands.push(...raiders)
+  const playerEntries = Object.values(state.players)
+  for (const player of playerEntries) {
+    if (!player.alive && player.rescueY != null) {
+      emitRescue(commands, player, player.rescueY, CELL_W, CELL_H)
+    }
+  }
+  const survivor = lastStand(state)
+  if (survivor) emitLastStand(commands, survivor, effectTick, CELL_W, CELL_H)
+  const ships = playerEntries
     .filter((p) => p.alive)
     .sort((a, b) => Number(a.id === playerId) - Number(b.id === playerId) || a.slot - b.slot)
-  const engineTick = reduceMotion ? 0 : state.tick
+  const engineTick = effectTick
   for (const player of ships) {
     // A respawn re-arms the death effect for the next life.
     seenDeadPlayerIds.delete(player.id)
@@ -1274,9 +1298,15 @@ export function buildDrawCommands(
   // user feedback that damage feedback felt jarring in coop. The flash
   // still fades linearly, and the shake is now deterministic (see
   // executor below).
-  if (prevState && tickAdvanced) {
-    // Detector shared with the TUI (client-core/src/effects/damageFeedback.ts).
-    if (detectLocalDamage(prevState, state, playerId)) {
+  if (prevState && tickAdvanced && detectLocalDamage(prevState, state, playerId)) {
+    // For spectators retain the global fallback, but don't mistake a rescue
+    // for damage. A simultaneous real hit still gets feedback.
+    const hit =
+      playerId !== null
+        ? !inRescue(state.players[playerId])
+        : !playerEntries.some(inRescue) ||
+          playerEntries.some((p) => !inRescue(p) && p.lives < prevState.players[p.id]?.lives)
+    if (hit) {
       triggerShake(2, 10)
       triggerFlash('rgba(255, 0, 0, 0.20)', 3)
     }
@@ -1326,18 +1356,12 @@ export function buildDrawCommands(
       if (prevAlien.alive && !currentAliveAlienIds.has(prevAlien.id) && !seenDeadAlienIds.has(prevAlien.id)) {
         seenDeadAlienIds.add(prevAlien.id)
         const row = prevAlien.row ?? 0
-        const gradient = getSchemeOverride(getCurrentScheme()).aliens[prevAlien.type]
         const y =
           prevState.status === 'wipe_reveal'
             ? entranceY(prevAlien.y, prevAlien.col ?? 0, prevState.wipeTicksRemaining, row)
             : prevAlien.y
-        explosionSystem.spawnAlien(
-          prevAlien.x,
-          y,
-          PIXEL_ART[prevAlien.type][previousAlienPose],
-          cycleGradient(gradient, prevState.tick, row),
-          state.tick,
-        )
+        const art = alienArt(prevAlien, previousAlienPose, prevState.tick)
+        explosionSystem.spawnAlien(prevAlien.x, y, art.pixels, art.gradientColors, state.tick)
       }
     }
     const currentAliveUfoIds = new Set(
@@ -1366,6 +1390,7 @@ export function buildDrawCommands(
     for (const prevPlayerId of Object.keys(prevState.players)) {
       const prevPlayer = prevState.players[prevPlayerId]
       const currPlayer = state.players[prevPlayerId]
+      if (inRescue(currPlayer)) continue
       if (prevPlayer.alive && currPlayer != null && !currPlayer.alive && !seenDeadPlayerIds.has(prevPlayerId)) {
         seenDeadPlayerIds.add(prevPlayerId)
         explosionSystem.spawn(
@@ -1448,7 +1473,8 @@ export function buildDrawCommands(
     }
   }
 
-  emitShipIndicators(commands, state, ships, playerId, smallScreen, CELL_W, CELL_H, reduceMotion)
+  const fightAlpha = state.status === 'playing' ? fightFlashTicks / FLASH_DURATION_TICKS : 0
+  emitShipIndicators(commands, state, ships, playerId, smallScreen, CELL_W, CELL_H, reduceMotion, fightAlpha)
   lastProcessedTick = state.tick
 
   // 9. HUD — score, wave, lives
@@ -1465,7 +1491,6 @@ export function buildDrawCommands(
   const heartFont = canvasFontBold(heartFontSize, FONT_HUD)
   const canvasW = STANDARD_WIDTH * CELL_W // 960
   const hudY = overhead ? 22 : hudFontSize
-  const playerEntries = Object.values(state.players)
   // Keep badges in the same row as the wave counter. The first formation
   // starts immediately below the HUD, even at phone scale.
   const waveX = playerEntries.length > 1 ? 288 : canvasW / 2 - 50
@@ -1504,7 +1529,7 @@ export function buildDrawCommands(
   // decoration text behind the primary to create a flare effect.
   const waveIsBursting = waveBurstTicks > 0
   if (waveIsBursting) {
-    // Big outer flare — a larger, transparent-looking glow behind the wave text.
+    // Use the same type size so the flare never doubles the wave digits.
     commands.push({
       type: 'text',
       x: waveX,
@@ -1512,7 +1537,7 @@ export function buildDrawCommands(
       y: hudY,
       text: `WAVE ${state.wave}`,
       color: COLORS.ui.wave,
-      font: canvasFontBold(Math.round(hudFontSize * 1.3), FONT_HUD),
+      font: hudFont,
       shadowBlur: 32,
       kind: 'wave-burst',
     })
@@ -1618,23 +1643,7 @@ export function buildDrawCommands(
     emitWaveAnnouncement(commands, state.wipeWaveNumber, state.tick, scale)
   }
 
-  // 9d. Flash text — FIGHT! / WAVE CLEARED!
-  if (fightFlashTicks > 0 && state.status === 'playing') {
-    const ratio = fightFlashTicks / FLASH_DURATION_TICKS
-    const alpha = Math.max(0, Math.min(1, ratio))
-    const flashFontSize = Math.min(72, Math.max(40, Math.round(48 / (scale ?? 1))))
-    commands.push({
-      type: 'text',
-      x: canvasW / 2,
-      centered: true,
-      y: (STANDARD_HEIGHT * CELL_H) / 2,
-      text: 'FIGHT!',
-      color: rgbaFromHex('#ffff00', alpha),
-      font: canvasFontBold(flashFontSize, FONT_DISPLAY),
-      shadowBlur: Math.round(20 * alpha + 8),
-      kind: 'wave-flash-fight',
-    })
-  }
+  // 9d. Wave clear celebration
   if (state.status === 'wipe_exit') {
     const clear = waveClearFrame(state.wave, state.wipeTicksRemaining, reduceMotion)
     const height = STANDARD_HEIGHT * CELL_H
@@ -1775,7 +1784,7 @@ export function executeDrawCommands(
           const baseline = ctx.textBaseline
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
-          ctx.fillText(cmd.text, cmd.x, cmd.y, (STANDARD_WIDTH - 8) * CELL_W)
+          ctx.fillText(cmd.text, cmd.x, cmd.y, cmd.maxWidth ?? (STANDARD_WIDTH - 8) * CELL_W)
           ctx.textAlign = align
           ctx.textBaseline = baseline
         } else {
@@ -1955,6 +1964,32 @@ export function executeDrawCommands(
   applyCRTEffect(ctx, canvasW || 960, canvasH || 576, reduceMotion ? undefined : tick, displayScale)
 }
 
+// Keep specialists distinct from the classic rows and from one another.
+// Explicit colour schemes still own the palette when one is selected.
+const roleColors = {
+  diver: { bright: '#ff947b', dark: '#dd273d' },
+  hunter: { bright: '#ff86ba', dark: '#dd2758' },
+  escort: { bright: '#96ceff', dark: '#457de8' },
+  weaver: { bright: '#80ffef', dark: '#268fcf' },
+  splitter: { bright: '#e8a4ff', dark: '#994bee' },
+  shard: { bright: '#ffccff', dark: '#b87aff' },
+  commander: { bright: '#fff5a5', dark: '#ff9a20' },
+  captor: { bright: '#f7a4ff', dark: '#ad51eb' },
+  wing: { bright: '#d7e7ff', dark: '#6985dc' },
+  core: { bright: '#ffef8c', dark: '#ff523a' },
+}
+
+function alienArt(alien: AlienEntity, pose: 'a' | 'b', tick: number) {
+  const scheme = getCurrentScheme()
+  const special = alien.role && scheme === 'default' ? roleColors[alien.role] : undefined
+  const gradient = special ?? getSchemeOverride(scheme).aliens[alien.type]
+  return {
+    pixels: chapterBitmap(alien, pose) ?? PIXEL_ART[alien.type][pose],
+    color: special?.bright ?? COLORS.alien[alien.type],
+    gradientColors: cycleGradient(gradient, tick, alien.row ?? 0),
+  }
+}
+
 /**
  * Apply sine-wave brightness modulation to a gradient.
  * Row offset de-synchronizes aliens on different rows so they don't all pulse
@@ -1977,13 +2012,26 @@ function cycleGradient(
 }
 
 /**
- * Emit wave announcement draw commands — a centred `WAVE N` text plus a thin
- * border rect. The text's shadowBlur and the border's alpha+size pulse with
- * state.tick so the announcement feels "alive" on screen.
+ * Keep the wave number at the board centre, with the encounter name above
+ * and the short briefing below. Only the surrounding rails change size.
  */
 function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick: number, scale?: number): void {
   const effectiveScale = scale ?? 1
   const fontSize = Math.min(72, Math.max(32, Math.round(48 / effectiveScale)))
+  const title = waveTitle(waveNumber)
+  const brief = waveBrief(waveNumber)
+  const titleSize = Math.round(fontSize * 0.55)
+  const briefSize = Math.max(26, Math.round(fontSize * 0.62))
+  const contentWidth = Math.min(
+    (STANDARD_WIDTH - 12) * CELL_W,
+    Math.max(
+      480,
+      title.length * titleSize,
+      brief.length * briefSize * 0.61,
+      (5 + String(waveNumber).length) * fontSize,
+    ),
+  )
+  const lineOffset = Math.ceil((fontSize + briefSize) / 2) + 18
 
   // Pulse period ~30 ticks (1s at 30Hz). Alpha ramps 0.55→1.0.
   const [base, highlight] = waveColors(waveNumber)
@@ -1991,8 +2039,8 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
   const alpha = 0.55 + 0.45 * pulse
 
   // Border grows slightly with tick, ~±8px breathing.
-  const baseHalfW = Math.min(390, fontSize * (4 + String(waveNumber).length * 0.5))
-  const baseHalfH = fontSize
+  const baseHalfW = contentWidth / 2 + 24
+  const baseHalfH = lineOffset + briefSize / 2 + 18
   const grow = 4 + 4 * pulse
   const halfW = baseHalfW + grow
   const halfH = baseHalfH + grow
@@ -2009,7 +2057,7 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
     width: halfW * 2,
     height: halfH * 2,
     fill: '#030616',
-    alpha: 0.74 + 0.12 * pulse,
+    alpha: 0.89 + 0.08 * pulse,
     kind: 'wave-announce-border',
   })
 
@@ -2040,11 +2088,35 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
     y: cy,
     text: `WAVE ${waveNumber}`,
     color: blendHex(highlight, '#ffffff', 0.3),
-    maxWidth: halfW * 1.9,
+    maxWidth: contentWidth,
     font: canvasFontBold(fontSize, FONT_DISPLAY),
     shadowBlur: Math.round(12 + 20 * alpha),
     kind: 'wave-announce',
   })
+  commands.push(
+    {
+      type: 'text',
+      kind: 'wave-title',
+      centered: true,
+      x: cx,
+      y: cy - lineOffset,
+      text: title,
+      font: canvasFont(titleSize, FONT_DISPLAY),
+      color: '#ffffff',
+      maxWidth: contentWidth,
+    },
+    {
+      type: 'text',
+      kind: 'wave-brief',
+      centered: true,
+      x: cx,
+      y: cy + lineOffset,
+      text: brief,
+      font: canvasFontBold(briefSize),
+      color: '#deedff',
+      maxWidth: contentWidth,
+    },
+  )
 }
 
 /**
@@ -2188,17 +2260,13 @@ function renderSprite(
   // Try atlas fast path for known sprite shapes when we have gradient colors
   // and the environment supports drawImage.
   if (gradientColors && typeof ctx.drawImage === 'function') {
-    const atlasType = identifyAtlasType(pixels)
-    const frame = identifyAtlasFrame(pixels, atlasType)
-    if (atlasType) {
-      const img = getSpriteImage(atlasType, frame, gradientColors.bright, gradientColors.dark)
-      if (img) {
-        try {
-          ctx.drawImage(img as CanvasImageSource, x, y, width, height)
-          return
-        } catch {
-          // fall through to per-pixel fallback
-        }
+    const img = getBitmapImage(pixels, gradientColors.bright, gradientColors.dark)
+    if (img) {
+      try {
+        ctx.drawImage(img as CanvasImageSource, x, y, width, height)
+        return
+      } catch {
+        // fall through to per-pixel fallback
       }
     }
   }
@@ -2217,31 +2285,4 @@ function renderSprite(
       }
     }
   }
-}
-
-/** Identify which PIXEL_ART bitmap produced these pixels, if any, for atlas caching. */
-function identifyAtlasType(pixels: number[][]): 'squid' | 'crab' | 'octopus' | 'ufo' | 'player' | null {
-  if (
-    pixels === (PIXEL_ART.squid.a as unknown as number[][]) ||
-    pixels === (PIXEL_ART.squid.b as unknown as number[][])
-  )
-    return 'squid'
-  if (pixels === (PIXEL_ART.crab.a as unknown as number[][]) || pixels === (PIXEL_ART.crab.b as unknown as number[][]))
-    return 'crab'
-  if (
-    pixels === (PIXEL_ART.octopus.a as unknown as number[][]) ||
-    pixels === (PIXEL_ART.octopus.b as unknown as number[][])
-  )
-    return 'octopus'
-  if (pixels === (PIXEL_ART.ufo.a as unknown as number[][]) || pixels === (PIXEL_ART.ufo.b as unknown as number[][]))
-    return 'ufo'
-  if (pixels === (PIXEL_ART.player as unknown as number[][])) return 'player'
-  return null
-}
-
-function identifyAtlasFrame(pixels: number[][], type: ReturnType<typeof identifyAtlasType>): 'a' | 'b' {
-  if (!type || type === 'player') return 'a'
-  const bitmap = PIXEL_ART[type]
-  if ('a' in bitmap && pixels === (bitmap.a as unknown as number[][])) return 'a'
-  return 'b'
 }

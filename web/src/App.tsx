@@ -588,7 +588,7 @@ function GameContainer({
         audio.play(sound)
       }
     }
-    if (triggers.startMusic) audio.startMusic(serverState.wave)
+    if (triggers.startMusic) audio.startMusic(serverState.wave, triggers.musicTrack)
     if (triggers.stopMusic) audio.stopMusic()
   }, [serverState, prevState, playerId, getAudio])
 

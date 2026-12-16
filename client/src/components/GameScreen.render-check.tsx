@@ -1,12 +1,15 @@
 // Native renderer check, like App.render-check.tsx. Run separately with
 // bun test ./client/src/components/GameScreen.render-check.tsx (also with VADERS_ASCII=1).
-import { expect, mock, test } from 'bun:test'
+import { afterAll, expect, spyOn, test } from 'bun:test'
+import * as dissolve from '../hooks/useDissolveEffects'
 import { createTestRenderer } from '@opentui/core/testing'
 import { createRoot } from '@opentui/react'
 import { act } from 'react'
 import { GAME_STATE_DEFAULTS } from '../../../shared/state-defaults'
+import { chapterBanner } from '../../../shared/chapter'
 import { createTeamStats } from '../../../shared/team'
 import {
+  createAlienFormation,
   LAYOUT,
   PLAYER_COLORS,
   STANDARD_HEIGHT,
@@ -17,25 +20,28 @@ import {
 import { TerminalSizeProvider } from '../hooks/useTerminalSize'
 import { getSprites } from '../sprites'
 import { supportsBraille } from '../terminal'
+import { alienFrame } from './AlienSprite'
 
 // Reproducible debris across the shots, player and marker. No timer or random scatter.
-mock.module('../hooks/useDissolveEffects', () => ({
-  useDissolveEffects: () => ({
-    cells: [
-      [20, 25],
-      [21, 25],
-      [22, 25],
-      [3, 31],
-      [3, 33],
-      [0, 34],
-    ].map(([x, y]) => ({
-      x,
-      y,
-      char: '#',
-      color: '#ffffff',
-    })),
-  }),
-}))
+const debris = spyOn(dissolve, 'useDissolveEffects').mockReturnValue({
+  cells: [
+    [20, 25],
+    [21, 25],
+    [22, 25],
+    [3, 31],
+    [3, 33],
+    [0, 34],
+  ].map(([x, y]) => ({
+    x,
+    y,
+    char: '#',
+    color: '#ffffff',
+  })),
+})
+// App.render-check exercises the real dissolve system in the same process.
+afterAll(() => {
+  debris.mockRestore()
+})
 const { GameScreen } = await import('./GameScreen')
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -145,6 +151,132 @@ test('respawn, shield and expiry keep a steady marker through a live re-render',
     const out = await frame(56, { ...me, alive: false, lives: 0 })
     expect(out[0]).toContain('OUT')
     expect(out[34]).not.toContain('P2')
+  })
+})
+
+test('a raid warns at the attacker and keeps the callout and reserved seats on the border', async () => {
+  await withScreen(async (render) => {
+    const state = game(60)
+    state.players.p4.rejoinUntil = Date.now() + 30_000
+    const notice = { kind: 'intercept', text: 'P2 SAVED P1  +50', until: 11 } as const
+    state.chapter = { started: 1, notice }
+    const [hunter, wing, core] = createAlienFormation(3, 1)
+    hunter.role = 'hunter'
+    hunter.x = 30
+    hunter.flight = {
+      phase: 'warning',
+      target: 2,
+      start: 5,
+      aim: 57,
+      bend: 9,
+      fromX: hunter.x,
+      fromY: hunter.y,
+      homeX: hunter.x,
+      homeY: hunter.y,
+    }
+    state.entities = [hunter, { ...wing, role: 'wing', hp: 3 }, { ...core, role: 'core', hp: 6 }]
+    const lines = await render(state)
+    expect(lines[0]).toMatch(/YOU \^P2.*SCORE:000123.*WAVE:1.*LIVES/)
+    expect(lines[1]).toContain(notice.text)
+    expect(lines[1]).toContain('Seats reserved: P4')
+    expect(lines.slice(2).join('')).not.toContain(notice.text)
+    const y = hunter.y + 1
+    const art = lines.slice(y, y + 2).map((line) => line.slice(hunter.x, hunter.x + 7))
+    expect(art).toEqual([...alienFrame(hunter, 'a', supportsBraille())])
+    expect(lines[y + 2]).toMatch(/! P2 !.*\[3\].*\[6\]/)
+    expect(lines[35]).toMatch(/Arrows Move SPACE Shoot.*Q Quit.*P4/)
+    if (!supportsBraille()) expect(lines.join('')).not.toMatch(/[^ -~]/)
+
+    const dive = await render({
+      ...state,
+      tick: notice.until,
+      entities: [
+        { ...hunter, y: 20, flight: { ...hunter.flight, phase: 'dive' } },
+        { ...core, role: 'core', hp: 1 },
+      ],
+    })
+    expect(dive[1]).not.toContain(notice.text)
+    expect(dive[1]).toContain('Seats reserved: P4')
+    expect(dive[y + 2]).not.toContain('! P2 !')
+    expect(dive[y + 2]).toContain('[1]')
+  })
+})
+
+test('a seven-cell beam leaves shots visible, then gives way to the captive and falling rescue', async () => {
+  await withScreen(async (render) => {
+    const state = game(60)
+    const captor = { ...createAlienFormation(1, 1)[0], role: 'captor', x: 40, y: 21 } as const
+    const beam = { ...captor, beamUntil: 11 }
+    const lines = await render({
+      ...state,
+      entities: [beam, { kind: 'bullet', id: 'shot', x: 43, y: 27, dy: 1, ownerId: null }],
+    })
+    const rail = supportsBraille() ? '│' : ':'
+    for (let y = captor.y + 3; y <= LAYOUT.PLAYER_Y + 1; y++) {
+      expect(lines[y][40]).toBe(rail)
+      expect(lines[y][46]).toBe(rail)
+    }
+    expect(lines[28][43]).toBe(getSprites().bullet.alien)
+    expect(lines[33][40]).not.toBe(rail)
+    const expired = await render({ ...state, tick: 11, entities: [beam] })
+    expect(expired[24][40]).not.toBe(rail)
+
+    const player = state.players.p2
+    const held = await render({
+      ...state,
+      tick: 12,
+      players: { ...state.players, p2: { ...player, captured: true, alive: false } },
+      entities: [{ ...captor, captive: 2 }],
+    })
+    expect(held[0]).toContain('YOU ^P2  CAPTURED')
+    expect(held[1]).toContain('FREE P2')
+    expect(held[24].slice(40, 47)).toContain('\\P2/')
+    expect(held[34]).not.toContain('P2')
+    const returning = await render({
+      ...state,
+      tick: 13,
+      players: { ...state.players, p2: { ...player, alive: false, x: 43, rescueY: 24, respawnAtTick: 20 } },
+      entities: [],
+    })
+    expect(returning[0]).toContain('RETURNING')
+    expect(returning[1]).not.toContain('FREE P2')
+    expect(returning[26].slice(40, 47)).toBe(getSprites().player.a[1])
+    expect(returning[33]).not.toContain('- + -')
+    expect(returning[34]).not.toContain('P2')
+    expect((await render({ ...state, tick: 20 }))[34]).toContain('^P2')
+  })
+})
+
+test('last stand pulses under the survivor, stays steady with reduced motion and credits the save once', async () => {
+  await withScreen(async (render, screen) => {
+    const state = game(60)
+    state.teamStats = createTeamStats()
+    for (const p of Object.values(state.players)) {
+      if (p.slot !== 2) Object.assign(p, { alive: false, lives: 0 })
+    }
+    const shipRed = () => screen.renderer.currentRenderBuffer.buffers.bg[4 * (32 * STANDARD_WIDTH + 60)]
+    const stand = await render({ ...state, tick: 0 })
+    expect(stand[1]).toContain(chapterBanner(state))
+    expect(stand[32].slice(57, 64)).toBe(`>${getSprites().player.a[0].slice(1, -1)}<`)
+    const peak = shipRed()
+    await render({ ...state, tick: 15 })
+    if (process.env.VADERS_REDUCE_MOTION === '1') expect(shipRed()).toBe(peak)
+    else expect(shipRed()).toBeLessThan(peak)
+
+    const save = 'P2 SAVED THE SQUAD'
+    const exit = await render({
+      ...state,
+      status: 'wipe_exit',
+      wave: 2,
+      tick: 16,
+      wipeTicksRemaining: 28,
+      teamStats: { ...state.teamStats, lastAward: { wave: 1, kind: 'save' } },
+      chapter: { started: 0, notice: { kind: 'save', text: save, until: 76 } },
+    })
+    expect(exit[1]).not.toContain(save)
+    expect(exit[18]).toContain('WAVE CLEARED!')
+    expect(exit[19]).toContain(save)
+    expect(exit.join('')).not.toContain('LAST PLAYER SAVE!')
   })
 })
 

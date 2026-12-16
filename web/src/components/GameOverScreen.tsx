@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useDevice } from './DeviceGate'
 import type { GameState, Player, PlayerSlot } from '../../../shared/types'
+import { matchHighlight } from '../../../shared/chapter'
 import { teamSummary } from '../../../shared/team'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
@@ -218,6 +219,7 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
             {leaderboard.map(({ player: p, rank, isTopScorer }) => {
               const slotColor = COLORS.player[p.slot as PlayerSlot]
               const isYou = p.id === playerId
+              const highlight = matchHighlight(p)
               const rankGlyph = isTopScorer ? '🏆' : `${rank}.`
               return (
                 <div
@@ -246,9 +248,16 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
                   <span data-testid="slot-badge" style={{ color: slotColor, fontWeight: 'bold' }}>
                     [{p.slot}]
                   </span>
-                  <span style={{ color: slotColor, display: 'flex', flexGrow: 1, minWidth: 0 }}>
-                    <span className="player-label">{p.name}</span>
-                    {isYou && <span style={{ whiteSpace: 'pre' }}> (you)</span>}
+                  <span style={{ color: slotColor, flexGrow: 1, minWidth: 0 }}>
+                    <span style={{ display: 'flex' }}>
+                      <span className="player-label">{p.name}</span>
+                      {isYou && <span style={{ whiteSpace: 'pre' }}> (you)</span>}
+                    </span>
+                    {highlight && (
+                      <span className="match-highlight" data-testid="match-highlight">
+                        {highlight}
+                      </span>
+                    )}
                   </span>
                   <span
                     style={{

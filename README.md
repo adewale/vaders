@@ -76,8 +76,44 @@ TUI and browser players can share the same room. The server is authoritative at 
 
 ## Game modes
 
-- **Solo** — 3 lives, standard alien grid
+- **Solo** — 3 lives, centred opening formation
 - **Co-op** (2–4 players) — 5 lives each, larger grid, faster aliens, per-player slot colours
+
+### Solo waves and multiplayer
+
+Solo games start with seven centred columns of five aliens. Wave 2 adds a
+column on each side for nine columns. Wave 3 introduces the full eleven.
+Each occupied column in the classic formation keeps its 1.6% chance to fire per tick.
+
+Co-op games start at full width. Each additional player adds 25% of the
+solo alien fire rate. The room and simulator use the final roster to
+distribute ships.
+
+### The first chapter
+
+| Wave | Encounter | How to play |
+| --- | --- | --- |
+| 1 | First Contact | Move, shoot and use cover. Your shots can damage your own barriers. |
+| 2 | Reinforcements | Find gaps between volleys as the formation grows. |
+| 3 | The Invasion | Clear an entire column to take one gun out of the fight. |
+| 4 | The Breakaway | Watch for the warning under a diver. Dodge its approach or shoot it before it returns to formation. |
+| 5 | Hunting Season | Hunters track you before committing. Watch their escorts and the two halves of a splitter. Destroy the commander to interrupt the raid and silence the formation for three seconds. |
+| 6 | The Gauntlet | Shoot the weaving targets for 50 points each. They never fire or escape. |
+| 7 | Abduction | Move your ship’s centre out of the tractor beam or destroy the captor before it locks. |
+| 8 | The Flagship | Take out the escorts and all five hull sections. The marks below the hull show remaining hits. The core quickens its barrage as the wings fall. |
+
+Wave 9 starts the sequence again at full width. Lives, score and barrier damage
+carry over. Browser and terminal players use the same controls throughout.
+
+- **Rescue** — Shoot the alien carrying your teammate within ten seconds. The
+  rescued ship descends with its lives intact and gets a brief shield on landing.
+  A timeout or capture with nobody left to help costs one life, including in solo.
+- **Last stand** — When your teammates are out of lives, clear the wave to
+  bring each of them back with one life. You keep your remaining lives.
+  Respawning and disconnected teammates do not count as eliminated.
+- **Interception** — Destroy a diver on its final approach to a teammate to earn
+  50 bonus points. Look for the named save during play and personal highlights
+  on the results screen.
 
 ## Architecture
 
@@ -104,15 +140,7 @@ For browser tests, run `cd web`, `npx playwright install chromium`, then
 `CI=1 npx playwright test --project=chromium` with ports 5173 and 8787 free.
 CI mode skips the platform-specific visual snapshots.
 
-### Solo waves and multiplayer
-
-Solo games start with seven centred columns of five aliens. Wave 2 adds a
-column on each side for nine columns. Wave 3 and later waves have the full
-eleven. Each occupied column keeps its 1.6% chance to fire per tick.
-
-Co-op games start at full width. Each additional player adds 25% of the
-solo alien fire rate. The room and simulator use the final roster to
-distribute ships.
+### Difficulty and rematches
 
 The simulator defaults to `ship-v4`. Use `--configs ship-v3,ship-v4` to
 compare the previous and current openings with the same bots. Live

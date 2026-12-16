@@ -5,6 +5,7 @@ import { spawn } from 'bun'
 import { existsSync } from 'fs'
 import { getUserConfig, setUserConfig } from '../config/userConfig'
 import { type SoundName, SOUND_FILES, BELL_PATTERNS } from './sounds'
+import { isPlayerAvailable, resolveWavPlayer, type ResolvedPlayer } from './audioPlayers'
 import { getAudioPlayer, playTerminalBell } from '../terminal'
 
 // Debounce cooldown per sound type (ms)
@@ -19,14 +20,15 @@ class AudioManager {
   private static instance: AudioManager
   private muted: boolean
   private lastPlayTime: Map<SoundName, number> = new Map()
-  private player: string
+  private player: ResolvedPlayer | null
 
   private constructor() {
     // Load mute state from config
     this.muted = getUserConfig().audioMuted
 
-    // Get platform audio player from terminal compatibility layer
-    this.player = getAudioPlayer()
+    // Prefer the usual effects player, then any installed WAV-capable player.
+    const player = getAudioPlayer()
+    this.player = isPlayerAvailable(player) ? { player, args: [] } : resolveWavPlayer()
   }
 
   static getInstance(): AudioManager {
@@ -48,13 +50,10 @@ class AudioManager {
     if (now - lastTime < DEBOUNCE_MS) return
     this.lastPlayTime.set(sound, now)
 
-    const soundPath = SOUND_FILES[sound]
-
-    // Try to play sound file if it exists
-    if (existsSync(soundPath)) {
-      this.playFile(soundPath)
+    const soundPath = this.player && SOUND_FILES[sound]
+    if (this.player && soundPath && existsSync(soundPath)) {
+      this.playFile(this.player, soundPath)
     } else {
-      // Fall back to terminal bell
       this.playBell(sound)
     }
   }
@@ -62,11 +61,10 @@ class AudioManager {
   /**
    * Play a sound file using system audio player
    */
-  private playFile(path: string): void {
+  private playFile({ player, args }: ResolvedPlayer, path: string): void {
     try {
-      // Spawn afplay/aplay in background (fire and forget)
       spawn({
-        cmd: [this.player, path],
+        cmd: [player, ...args, path],
         stdout: 'ignore',
         stderr: 'ignore',
       })

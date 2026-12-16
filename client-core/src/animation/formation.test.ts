@@ -28,3 +28,28 @@ test('sound the march on steps only, skipping kills, reconnects and wave changes
   expect(didFormationStep(before, { ...after, wave: before.wave + 1 })).toBe(false)
   expect(didFormationStep(before, { ...after, status: 'wipe_exit' })).toBe(false)
 })
+
+test('raiding aliens and continuous gallery sweeps do not sound a marching step', () => {
+  const [alien] = createAlienFormation(1, 1)
+  const before: GameState = { ...createDefaultGameState('ABCDEF'), entities: [alien], status: 'playing', tick: 9 }
+  const flight = {
+    phase: 'dive',
+    target: 1,
+    fromX: alien.x,
+    fromY: alien.y,
+    homeX: alien.x,
+    homeY: alien.y,
+    start: 2,
+    aim: 40,
+    bend: 8,
+  } as const
+  const dive = { ...alien, flight, x: alien.x + 2 }
+  expect(didFormationStep(before, { ...before, tick: 10, entities: [dive] })).toBe(false)
+  const weaver = { ...alien, role: 'weaver' as const }
+  expect(
+    didFormationStep(
+      { ...before, entities: [weaver] },
+      { ...before, tick: 10, entities: [{ ...weaver, x: weaver.x + 2 }] },
+    ),
+  ).toBe(false)
+})

@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
 import { GAME_STATE_DEFAULTS } from '../../shared/state-defaults'
+import { createTeamStats } from '../../shared/team'
 import type { GameState, Player, PlayerSlot } from '../../shared/types'
 
 // ─── Mocks ──────────────────────────────────────────────────────────────────
@@ -21,6 +22,7 @@ import type { GameState, Player, PlayerSlot } from '../../shared/types'
 // declare them at module scope so the mock factories can close over them
 // and tests can reach in to assert / reconfigure per test.
 const playSpy = vi.fn()
+const startMusicSpy = vi.fn()
 const shootSpy = vi.fn()
 const sendSpy = vi.fn()
 const updateInputSpy = vi.fn()
@@ -68,7 +70,7 @@ vi.mock('./adapters/WebAudioAdapter', () => {
   // everything else. Constructor accepts (ctx?) to match the real signature.
   class FakeWebAudioAdapter {
     play = playSpy
-    startMusic = vi.fn()
+    startMusic = startMusicSpy
     stopMusic = vi.fn()
     resume = vi.fn()
     setMuted = vi.fn()
@@ -152,6 +154,7 @@ function dispatchKey(key: string, type: 'keydown' | 'keyup' = 'keydown') {
 describe('local shoot audio wiring', () => {
   beforeEach(() => {
     playSpy.mockClear()
+    startMusicSpy.mockClear()
     shootSpy.mockClear()
     sendSpy.mockClear()
     updateInputSpy.mockClear()
@@ -170,6 +173,27 @@ describe('local shoot audio wiring', () => {
   afterEach(() => {
     cleanup()
     window.history.replaceState(null, '', '/')
+  })
+
+  it('passes co-op music and the squad save to the adapter on live state updates', () => {
+    const p1 = makePlayer()
+    const p2 = makePlayer({ id: 'p2', slot: 2, color: 'orange' })
+    const prev = makeState({ mode: 'coop', wave: 7, players: { p1, p2 }, teamStats: createTeamStats() })
+    const stand = { ...prev, players: { p1, p2: { ...p2, alive: false, lives: 0 } } }
+    setConnection({ prevState: prev, serverState: stand, playerId: 'p1' })
+    navigateToRoom()
+    const view = render(<App />)
+    expect(startMusicSpy).toHaveBeenCalledExactlyOnceWith(7, 'last_stand')
+    const saved: GameState = {
+      ...prev,
+      wave: 8,
+      status: 'wipe_exit',
+      chapter: { started: 0, notice: { text: 'saved', kind: 'save', until: 60 } },
+    }
+    setConnection({ prevState: stand, serverState: saved, playerId: 'p1' })
+    view.rerender(<App />)
+    expect(startMusicSpy).toHaveBeenLastCalledWith(8, 'normal')
+    expect(playSpy).toHaveBeenCalledWith('rescue')
   })
 
   it('plays local shoot audio with panX≈0 when local player is centred (x=60)', () => {

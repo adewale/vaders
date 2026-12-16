@@ -1,5 +1,6 @@
 import { useEffectEvent, useLayoutEffect, useRef } from 'react'
 import type { GameState } from '../../../shared/types'
+import { chapterBanner } from '../../../shared/chapter'
 import { waveAward } from '../../../shared/team'
 import { buildDrawCommands, executeDrawCommands, resetEffects, setReduceMotion } from '../renderer/canvasRenderer'
 import { useCanvasScale } from '../hooks/useCanvasScale'
@@ -118,7 +119,21 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
   const displayWidth = CANVAS_WIDTH * scale
   const displayHeight = CANVAS_HEIGHT * scale
 
-  const award = waveAward(state)
+  const banner = chapterBanner(state)
+  // A named save replaces the generic award. Older snapshots still carry
+  // the original team award, including perfect waves.
+  const award = state.status === 'wipe_exit' ? banner || waveAward(state) : ''
+  const message = state.status === 'playing' ? banner : ''
+  const notice = state.chapter?.notice
+  const callout = (
+    <output className="chapter-banner" aria-atomic="true">
+      {message && (
+        <span data-testid="chapter-banner" data-kind={notice?.text === message ? notice.kind : undefined}>
+          {message}
+        </span>
+      )}
+    </output>
+  )
   const seats = <ReservedSeats state={state} playerId={playerId} />
   const board = (
     <div className="game-board" style={{ position: 'relative', width: displayWidth, height: displayHeight }}>
@@ -150,13 +165,23 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
       {board}
     </div>
   )
-  if (touch) return playfield
+  if (touch) {
+    return (
+      <div className="touch-playfield">
+        {playfield}
+        {callout}
+      </div>
+    )
+  }
 
   // The bottom of the canvas belongs to player numbers and respawn labels.
   return (
     <div className="desktop-game">
       {playfield}
-      {seats}
+      <div className="game-status">
+        {seats}
+        {callout}
+      </div>
       <HintsBar screen="game" hints={GAME_HINTS} />
     </div>
   )

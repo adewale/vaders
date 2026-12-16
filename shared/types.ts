@@ -89,6 +89,15 @@ export interface Player {
   respawnAtTick: number | null // Tick to respawn after death
   invulnerableUntilTick: number | null // Tick until which player is invulnerable (after respawn)
   kills: number
+  // Abduction suspends control without taking a life. A rescued ship returns
+  // to PLAYER_Y before becoming vulnerable or accepting input.
+  captured?: boolean
+  rescueY?: number
+  shots?: number
+  hits?: number
+  rescues?: number
+  interceptions?: number
+  savedWave?: number
   // Heartbeat: tick of the last inbound message from this player's WS.
   // Refreshed on every webSocketMessage. Server reaps players whose
   // lastActiveTick is > IDLE_STALE_TICKS behind the current tick during
@@ -122,7 +131,39 @@ const FORMATION_ROWS: ClassicAlienType[] = ['squid', 'crab', 'crab', 'octopus', 
 
 // ─── Unified Entity Types (discriminated union on 'kind') ─────────────────────
 
+// The classic type remains a valid fallback for older clients. Special
+// enemies keep the same 7x2 hitbox, including each section of the flagship.
+export type AlienRole =
+  | 'diver'
+  | 'hunter'
+  | 'escort'
+  | 'weaver'
+  | 'splitter'
+  | 'shard'
+  | 'commander'
+  | 'captor'
+  | 'wing'
+  | 'core'
+
+export interface Flight {
+  phase: 'warning' | 'dive' | 'return'
+  start: number
+  homeX: number
+  homeY: number
+  fromX: number
+  fromY: number
+  target: PlayerSlot
+  aim: number
+  bend: number
+}
+
 export interface AlienEntity {
+  role?: AlienRole
+  flight?: Flight
+  hp?: number
+  beamUntil?: number
+  captive?: PlayerSlot
+  captiveUntil?: number
   kind: 'alien'
   id: string
   x: number // LEFT EDGE of sprite (unlike Player which uses CENTER)
@@ -544,7 +585,18 @@ export interface TeamStats {
   lastAward: { wave: number; kind: 'perfect' | 'save' } | null
 }
 
+export interface ChapterNotice {
+  text: string
+  kind: 'rescue' | 'intercept' | 'save' | 'capture' | 'warning'
+  until: number
+}
+
 export interface GameState {
+  chapter?: {
+    started: number // First playing tick of this encounter
+    notice?: ChapterNotice
+    disruptedUntil?: number
+  }
   roomCode: string // 6-char base36 (0-9, A-Z) user-visible room code
   mode: 'solo' | 'coop'
   teamStats?: TeamStats // Set for matches that started in co-op, even if a player later leaves.
