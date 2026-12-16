@@ -26,6 +26,7 @@ export interface ExplosionOrigin {
   color: string
   tickCreated: number
   fragments?: AlienFragment[]
+  celRadius?: number
 }
 
 interface AlienFragment {
@@ -150,8 +151,8 @@ export class ExplosionSystem {
   private explosions: ExplosionOrigin[] = []
   private readonly MAX = 30
 
-  spawn(x: number, y: number, width: number, height: number, color: string, tick: number): void {
-    this.add({ x, y, width, height, color, tickCreated: tick })
+  spawn(x: number, y: number, width: number, height: number, color: string, tick: number, celRadius?: number): void {
+    this.add({ x, y, width, height, color, tickCreated: tick, celRadius })
   }
 
   spawnAlien(x: number, y: number, pixels: number[][], gradient: GradientPair, tick: number): void {
@@ -171,7 +172,7 @@ export class ExplosionSystem {
     this.explosions = this.explosions.filter((e) => currentTick - e.tickCreated < EXPLOSION_TOTAL_LIFETIME)
   }
 
-  getDrawCalls(currentTick: number, reduceMotion = false): DrawCommand[] {
+  getDrawCalls(currentTick: number, reduceMotion = false, cel = false): DrawCommand[] {
     const out: DrawCommand[] = []
     for (const exp of this.explosions) {
       const age = currentTick - exp.tickCreated
@@ -180,6 +181,25 @@ export class ExplosionSystem {
       const cx = (exp.x + exp.width / 2) * CELL_W
       const cy = (exp.y + exp.height / 2) * CELL_H
       const seed = seedOf(exp)
+
+      // Hold each painted exposure for two ticks. Reduced motion keeps
+      // just the fading hit light below, with no travelling fragments.
+      if (cel && !reduceMotion) {
+        const radius = exp.celRadius ?? 46
+        const duration = radius > 50 ? EXPLOSION_TOTAL_LIFETIME : 18
+        if (age < duration) {
+          out.push({
+            type: 'cel',
+            kind: 'burst',
+            x: cx,
+            y: cy,
+            seed,
+            radius,
+            progress: (2 * Math.floor(age / 2)) / duration,
+          })
+        }
+        continue
+      }
 
       // ─── Stage 1: soft glow halo (behind fireball) ─────────────────────
       if (age <= GLOW_MAX_AGE) {

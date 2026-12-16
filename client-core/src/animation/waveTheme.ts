@@ -1,3 +1,4 @@
+import { chapterComplete } from '../../../shared/chapter'
 import { WIPE_TIMING } from '../../../shared/types'
 
 /** Per-wave rainbow color palette. Each entry is [borderColor, rippleColor]. */
@@ -35,6 +36,7 @@ export function waveClearFrame(nextWave: number, remaining: number | null, reduc
   const age = WIPE_TIMING.EXIT_TICKS - (remaining ?? WIPE_TIMING.EXIT_TICKS)
   const previous = waveColors(nextWave - 1)
   const incoming = waveColors(nextWave)
+  const finale = chapterComplete(nextWave)
   const sparks: Spark[] = []
   if (!reducedMotion) {
     for (const [i, x] of [0.17, 0.83, 0.5].entries()) {
@@ -53,7 +55,7 @@ export function waveClearFrame(nextWave: number, remaining: number | null, reduc
           y: y + dy + 0.029 * t * t,
           dx,
           dy,
-          color: palette[j % 2],
+          color: finale ? WAVE_COLORS[Math.floor(j / 2)][j % 2] : palette[j % 2],
           alpha: 1 - t * t,
         })
       }

@@ -180,6 +180,28 @@ describe('WebAudioAdapter', () => {
     vi.useRealTimers()
   })
 
+  it('plays distinct cached chapter cues through the effects bus without fetching samples', () => {
+    const { ctx, bufferSources, gainNodes } = createMockAudioContext()
+    const adapter = new WebAudioAdapter(ctx)
+    const cues = ['dive_warning', 'beam_warning', 'rescue', 'intercept', 'capture', 'armour_hit']
+    adapter.setMusicMuted(true)
+    for (const sound of cues) adapter.play(sound)
+    expect(bufferSources).toHaveLength(cues.length)
+    expect(new Set(bufferSources.map((src) => src.buffer)).size).toBe(cues.length)
+    for (const source of bufferSources) {
+      expect(source.loop).toBe(false)
+      expect(source.start).toHaveBeenCalledOnce()
+      const gain = source.connect.mock.calls[0][0]
+      expect(gain.connect).toHaveBeenCalledWith(gainNodes[1])
+    }
+    adapter.play('rescue')
+    expect(bufferSources.at(-1).buffer).toBe(bufferSources[2].buffer)
+    adapter.setMuted(true)
+    for (const sound of cues) adapter.play(sound)
+    expect(bufferSources).toHaveLength(cues.length + 1)
+    expect(gainNodes[1].gain.value).toBe(0)
+  })
+
   it('plays a single quiet step on the effects bus and honours mute', () => {
     const { ctx, oscillators } = createMockAudioContext()
     const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
@@ -531,6 +553,49 @@ describe('WebAudioAdapter', () => {
   describe('layered music scheduler', () => {
     afterEach(() => {
       vi.useRealTimers()
+    })
+
+    it.each([
+      true,
+      false,
+    ])('replaces the music and scheduler for last stand, then restores both (late=%s)', async (late) => {
+      vi.useFakeTimers()
+      installFetchMock(true)
+      const { ctx, bufferSources, oscillators } = createMockAudioContext()
+      const adapter = new WebAudioAdapter(ctx)
+      const loops = () => bufferSources.filter((s) => s.loop)
+      try {
+        if (!late) await adapter.loadSamples()
+        adapter.startMusic(7)
+        vi.advanceTimersByTime(200)
+        const before = oscillators.length
+        expect(before).toBeGreaterThan(0)
+        adapter.setMusicMuted(true)
+        adapter.startMusic(7, 'last_stand')
+        if (!late) expect(loops()[0].stop).toHaveBeenCalledOnce()
+        const urgent = loops().at(-1)
+        const bus = urgent.connect.mock.calls[0][0].connect.mock.calls[0][0]
+        expect(bus.gain.value).toBe(0)
+        adapter.setMuted(true)
+        adapter.setMusicMuted(false)
+        expect(bus.gain.value).toBe(0.5)
+        adapter.startMusic(7, 'last_stand')
+        if (late) await adapter.loadSamples()
+        vi.advanceTimersByTime(1000)
+        expect(oscillators).toHaveLength(before)
+        expect(loops()).toHaveLength(late ? 1 : 2)
+        expect(urgent.stop).not.toHaveBeenCalled()
+
+        adapter.startMusic(8, 'normal')
+        vi.advanceTimersByTime(200)
+        expect(urgent.stop).toHaveBeenCalledOnce()
+        expect(loops().at(-1).buffer).not.toBe(urgent.buffer)
+        expect(oscillators.length).toBeGreaterThan(before)
+        expect(adapter.isMuted()).toBe(true)
+      } finally {
+        adapter.stopMusic()
+        vi.unstubAllGlobals()
+      }
     })
 
     it('startMusic(1) activates only bass stem', () => {

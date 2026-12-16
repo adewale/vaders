@@ -1,0 +1,17 @@
+{
+  "shoot": [0.0, 0.359],
+  "alien_killed": [0.384, 0.472],
+  "player_died": [0.881, 1.499],
+  "armour_hit": [2.405, 0.368],
+  "intercept": [2.798, 0.325],
+  "dive_warning": [3.148, 1.514],
+  "beam_warning": [4.687, 2.227],
+  "capture": [6.939, 0.594],
+  "rescue": [7.558, 1.317],
+  "alien_step": [8.9, 0.295],
+  "countdown_tick": [9.22, 0.682],
+  "ufo": [9.927, 1.146],
+  "game_start": [11.098, 1.002],
+  "wave_complete": [12.125, 1.121],
+  "game_over": [13.271, 1.38]
+}

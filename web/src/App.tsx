@@ -1,4 +1,5 @@
 import { type ReactNode, useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { ArtStyleProvider, ArtStyleButton, useArtStyle } from './components/ArtStyle'
 import { LaunchScreen, PLAYER_NAME_STORAGE_KEY } from './components/LaunchScreen'
 import { LobbyScreen } from './components/LobbyScreen'
 import { TouchGame } from './components/TouchGame'
@@ -36,13 +37,16 @@ type AppScreen = 'launch' | 'game'
 export function App() {
   return (
     <ErrorBoundary name="App">
-      <AppInner />
+      <ArtStyleProvider>
+        <AppInner />
+      </ArtStyleProvider>
     </ErrorBoundary>
   )
 }
 
 function AppInner() {
   const route = useRoute()
+  const artStyle = useArtStyle()
   const { touch, blocked } = useDevice()
   const [soloRequested, setSoloRequested] = useState(false)
   const [screen, setScreen] = useState<AppScreen>('launch')
@@ -128,9 +132,9 @@ function AppInner() {
     if (samplesLoadKickedRef.current) return
     samplesLoadKickedRef.current = true
     getAudio()
-      .loadSamples()
+      .loadSamples({ includeMusic: artStyle === 'classic' })
       .catch(() => {})
-  }, [getAudio])
+  }, [getAudio, artStyle])
 
   const [muted, setMuted] = useState(false)
   const [musicMuted, setMusicMuted] = useState(false)
@@ -163,6 +167,7 @@ function AppInner() {
 
   const audioControls = touch && (
     <div className="touch-row">
+      {screen === 'launch' && <ArtStyleButton />}
       <button type="button" aria-pressed={!muted} onClick={() => toggleAudio('sfx')}>
         SFX {muted ? 'off' : 'on'}
       </button>
@@ -397,8 +402,9 @@ function GameContainer({
   serverStateRef.current = serverState
   playerIdRef.current = playerId
 
-  const active =
-    connected && !!serverState && (serverState.status === 'playing' || serverState.status.startsWith('wipe_'))
+  const inMatch = !!serverState && (serverState.status === 'playing' || serverState.status.startsWith('wipe_'))
+  const active = connected && inMatch
+  const artStyle = useArtStyle()
   const multiplayer = serverState?.mode === 'coop' || !!serverState?.teamStats
   const results = serverState?.status === 'game_over'
   const [forfeit, setForfeit] = useState<'idle' | 'confirm' | 'sent'>('idle')
@@ -558,6 +564,18 @@ function GameContainer({
     return () => window.removeEventListener('blur', handleBlur)
   }, [updateInput])
 
+  // A temporary socket loss keeps the last snapshot. Keep the same score
+  // and decoded buffers until the match ends or the room actually changes.
+  useEffect(() => {
+    if (!inMatch || artStyle !== 'cel') return
+    const audio = getAudio()
+    audio.setCelMode(true)
+    return () => {
+      audio.stopMusic()
+      audio.setCelMode(false)
+    }
+  }, [inMatch, artStyle, getAudio])
+
   // ── Audio triggers: play sounds based on game state changes ─────────
 
   useEffect(() => {
@@ -588,7 +606,7 @@ function GameContainer({
         audio.play(sound)
       }
     }
-    if (triggers.startMusic) audio.startMusic(serverState.wave)
+    if (triggers.startMusic) audio.startMusic(serverState.wave, triggers.musicTrack)
     if (triggers.stopMusic) audio.stopMusic()
   }, [serverState, prevState, playerId, getAudio])
 

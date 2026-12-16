@@ -3007,6 +3007,53 @@ describe('room lifecycle and recovery', () => {
     expect(getAliens(state().entities)).toHaveLength(55)
   })
 
+  it('keeps full, compact and packed peers together through abduction and a teammate rescue', async () => {
+    const { start, state, gameRoom, peers, frames, send } = await lobby(3, [
+      { compactSync: true, packedSync: 1 },
+      { compactSync: true },
+      {},
+    ])
+    await start()
+    const base = frames(0).find((m) => m.type === 'sync' && m.state.status === 'wipe_hold').state
+    // Skip the early waves, then run the real alarm and socket broadcasts.
+    state().wave = 6
+    state().entities = []
+    state().alienShootingDisabled = true
+    await gameRoom.alarm()
+    await completeWaveTransitionPhases(gameRoom)
+    expect(state().wave).toBe(7)
+    for (const peer of peers) peer.send.mockClear()
+    const check = () => {
+      const [packed, compact, full] = peers.map((ws) => JSON.parse(ws.send.mock.calls.at(-1)![0]))
+      expect(packed.packed).toBe(1)
+      expect(compact.compact).toBe(true)
+      expect(full.compact).toBeUndefined()
+      for (const frame of [packed, compact]) expect(decodeCompactSync(frame, base)).toEqual(full.state)
+      return full.state as GameState
+    }
+    const tickUntil = async (ready: () => boolean) => {
+      for (let i = 0; i < 180 && !ready(); i++) await gameRoom.alarm()
+      expect(ready()).toBe(true)
+      return check()
+    }
+    const [first, second] = Object.keys(state().players)
+    const beam = await tickUntil(() => getAliens(state().entities).some((a) => a.beamUntil != null))
+    expect(beam.chapter?.started).toBeDefined()
+    const captured = await tickUntil(() => !!state().players[first].captured)
+    expect(getAliens(captured.entities).some((a) => a.captive === 1)).toBe(true)
+    // The second seat follows the captive into formation using normal controls.
+    const captor = () => getAliens(state().entities).find((a) => a.captive === 1)!
+    await tickUntil(() => !captor().flight)
+    await send(1, 'input', { held: { left: true, right: false } })
+    await tickUntil(() => state().players[second].x <= captor().x + 3)
+    await send(1, 'input', { held: { left: false, right: false } })
+    await send(1, 'shoot')
+    const rescued = await tickUntil(() => state().players[first].rescueY != null)
+    expect(rescued.players[second].rescues).toBe(1)
+    const landed = await tickUntil(() => state().players[first].alive)
+    expect(landed.players[first].invulnerableUntilTick).toBeGreaterThan(landed.tick)
+  })
+
   it('sends lossless mixed-format ticks and bounds four-player traffic and checkpoint writes', async () => {
     const optIn = { compactSync: true, packedSync: 1 } as const
     const { start, frames, peers, gameRoom, ctx, state, send } = await lobby(4, [optIn, optIn, { compactSync: true }])

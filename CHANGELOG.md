@@ -4,6 +4,11 @@ All notable changes to Vaders are documented in this file.
 
 ## [Unreleased]
 
+### Cel animation in the browser
+
+- Cel is the new browser default. The **Art** button on the launch screen switches between Cel and Classic, including the soundtrack. The choice stays on this device.
+- Three painted skies, an animated fleet, destructible shelters and chapter-specific music follow the existing eight-wave encounters. Both styles can play in the same room as the terminal client.
+
 ### Changed (game feel — see `docs/polish-2026-12-shooting-and-hit-feedback.md`)
 
 - **Shot input buffering** (`worker`, `shared`): a shot pressed in the last 4 ticks of the cooldown is queued and fires when the cooldown ends, instead of being dropped. Max fire rate unchanged. `SHOT_BUFFER_TICKS` in `shared/types.ts`; set to `0` to disable.

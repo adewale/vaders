@@ -6,6 +6,8 @@
 //
 // Children render on top, centered over the canvas.
 
+import { drawCelBackdrop, preloadCelBackdrop } from '../renderer/celBackdrop'
+import { useArtStyle } from './ArtStyle'
 import { useDevice } from './DeviceGate'
 import type React from 'react'
 import { useEffect, useRef } from 'react'
@@ -116,6 +118,7 @@ interface MenuBackgroundProps {
 
 export function MenuBackground({ children }: MenuBackgroundProps) {
   const { touch } = useDevice()
+  const cel = useArtStyle() === 'cel'
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
   useEffect(() => {
@@ -124,6 +127,8 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (cel) void preloadCelBackdrop(1)
     const starfield = new StarfieldSystem({ width: GRID_W, height: GRID_H, density: 0.015, unicode: false })
 
     let rafId = 0
@@ -131,6 +136,17 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
     let lastTime = performance.now()
 
     const frame = (now: number) => {
+      if (cel) {
+        if (!tick || now - lastTime >= 33) {
+          tick++
+          lastTime = now
+          drawCelBackdrop(ctx, 1, motion?.matches ? 0 : tick)
+          ctx.fillStyle = '#03031547'
+          ctx.fillRect(0, 0, WIDTH, HEIGHT)
+        }
+        rafId = requestAnimationFrame(frame)
+        return
+      }
       // 30Hz game tick equivalent; RAF is ~60Hz so advance every other frame.
       const elapsed = now - lastTime
       if (elapsed >= 16) {
@@ -162,7 +178,7 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
 
     rafId = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(rafId)
-  }, [])
+  }, [cel])
 
   return (
     <div
@@ -180,6 +196,7 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
         width={WIDTH}
         height={HEIGHT}
         data-testid="menu-background-canvas"
+        data-art={cel ? 'cel' : 'classic'}
         style={{
           position: 'absolute',
           top: 0,

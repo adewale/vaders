@@ -78,16 +78,16 @@ it('keeps the pending frame across syncs, player changes and resizes, with fresh
   await Promise.resolve()
   runFrame(10)
   expect(initial).toHaveBeenCalledWith(0.25)
-  expect(buildDrawCommands).toHaveBeenLastCalledWith(first, null, null, 1, 0.25)
+  expect(buildDrawCommands).toHaveBeenLastCalledWith(first, null, null, 1, 0.25, 'classic')
 
   now = 15
   const predict = vi.fn(() => null)
   rerender(<GameScreen state={first} playerId="player-1" getRenderState={predict} />)
   resize(CANVAS_WIDTH, CANVAS_HEIGHT * 0.75 + 36)
   runFrame(20)
-  expect(buildDrawCommands).toHaveBeenLastCalledWith(first, 'player-1', null, 0.75, 0.5)
+  expect(buildDrawCommands).toHaveBeenLastCalledWith(first, 'player-1', null, 0.75, 0.5, 'classic')
   runFrame(35)
-  expect(buildDrawCommands).toHaveBeenLastCalledWith(first, 'player-1', null, 0.75, 0.875)
+  expect(buildDrawCommands).toHaveBeenLastCalledWith(first, 'player-1', null, 0.75, 0.875, 'classic')
 
   // Multiple updates can land between paints. Only the newest pair is drawn.
   const second = coopState(2, { tick: 11 })
@@ -100,7 +100,7 @@ it('keeps the pending frame across syncs, player changes and resizes, with fresh
   runFrame(50)
   expect(initial).toHaveBeenCalledTimes(1)
   expect(predict.mock.calls).toEqual([[0.5], [0.875]])
-  expect(buildDrawCommands).toHaveBeenLastCalledWith(third, 'player-2', second, 0.75, 0.25)
+  expect(buildDrawCommands).toHaveBeenLastCalledWith(third, 'player-2', second, 0.75, 0.25, 'classic')
   expect(executeDrawCommands).toHaveBeenLastCalledWith(ctx, [], third.tick, 0.75)
   expect(waitForFonts).toHaveBeenCalledTimes(1)
   expect(HTMLCanvasElement.prototype.getContext).toHaveBeenCalledTimes(1)
@@ -142,6 +142,7 @@ it('shows key presses and releases through App on the next frame without another
   runFrame(70)
   window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight' }))
   runFrame(80)
+  expect(vi.mocked(buildDrawCommands).mock.calls[0][5]).toBe('cel')
   const x = state.players['player-1'].x
   const predictedX = x + state.config.playerMoveSpeed
   expect(vi.mocked(buildDrawCommands).mock.calls.map(([frame, , , , t]) => [frame.players['player-1'].x, t])).toEqual([

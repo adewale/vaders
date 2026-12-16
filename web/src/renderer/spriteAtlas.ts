@@ -4,9 +4,12 @@
 // fillRects, which is much cheaper per frame.
 
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
+import { CHAPTER_ART, WING_ART } from '../../../client-core/src/sprites/chapter'
 import { CELL_W, CELL_H } from './canvasRenderer'
+import { COLUMNS, fleetSheet, TILE_H, TILE_W } from './fleet'
 
-type AtlasSpriteType = 'squid' | 'crab' | 'octopus' | 'ufo' | 'player'
+const artwork = { ...PIXEL_ART, ...CHAPTER_ART, ...WING_ART }
+type AtlasSpriteType = keyof typeof artwork
 type Frame = 'a' | 'b'
 
 /** Canvas-like image we can draw into and later drawImage() from. */
@@ -14,6 +17,38 @@ type AtlasCanvas = OffscreenCanvas | HTMLCanvasElement
 
 const MAX_CACHE = 24
 const cache = new Map<string, AtlasCanvas>()
+
+// Both sprite collections reuse the same arrays across frames. Resolve by
+// identity so a special alien never reuses its classic fallback's cache key.
+const frames = new Map<number[][], { type: AtlasSpriteType; frame: Frame }>()
+for (const type of Object.keys(artwork) as AtlasSpriteType[]) {
+  if (type === 'player') {
+    frames.set(artwork.player, { type, frame: 'a' })
+  } else {
+    frames.set(artwork[type].a, { type, frame: 'a' })
+    frames.set(artwork[type].b, { type, frame: 'b' })
+  }
+}
+
+export function getBitmapImage(
+  pixels: number[][],
+  bright: string,
+  dark: string,
+  tile?: number,
+  flash = 0,
+): AtlasCanvas | null {
+  const entry = frames.get(pixels)
+  if (!entry) return null
+  if (fleetSheet && tile !== undefined) {
+    const key = `fleet|${tile}|${bright}|${flash}`
+    const hit = cached(key)
+    if (hit) return hit
+    const saucer = entry.type === 'ufo'
+    const image = renderFleetTile(fleetSheet, tile, bright, saucer ? bright : '#ffffff', saucer ? 0.35 : flash)
+    if (image) return remember(key, image)
+  }
+  return getSpriteImage(entry.type, entry.frame, bright, dark)
+}
 
 /** Public test helpers (prefixed with _ to discourage production use). */
 export function _clearAtlasCacheForTests(): void {
@@ -39,7 +74,17 @@ export function getSpriteImage(
   brightColor: string,
   darkColor: string,
 ): AtlasCanvas | null {
-  const key = cacheKey(type, frame, brightColor, darkColor)
+  // Static wing sections share a mask in both poses, so either lookup
+  // (by bitmap identity or by name) must reach the same atlas entry.
+  const fixed = type !== 'player' && artwork[type].a === artwork[type].b
+  const key = cacheKey(type, fixed ? 'a' : frame, brightColor, darkColor)
+  const hit = cached(key)
+  if (hit) return hit
+  const img = renderAtlas(type, frame, brightColor, darkColor)
+  return img ? remember(key, img) : null
+}
+
+function cached(key: string) {
   const hit = cache.get(key)
   if (hit) {
     // LRU touch — reinsert to mark most recent
@@ -47,8 +92,9 @@ export function getSpriteImage(
     cache.set(key, hit)
     return hit
   }
-  const img = renderAtlas(type, frame, brightColor, darkColor)
-  if (!img) return null
+}
+
+function remember(key: string, img: AtlasCanvas) {
   cache.set(key, img)
   // Evict oldest if over capacity
   while (cache.size > MAX_CACHE) {
@@ -57,6 +103,47 @@ export function getSpriteImage(
     cache.delete(oldest)
   }
   return img
+}
+
+// The last-life pulse must follow the current ship rather than painting
+// the corners of the classic delta outside the new silhouette.
+export function getFleetMask(tile: number, color: string) {
+  if (!fleetSheet) return null
+  const key = `mask|${tile}|${color}`
+  const hit = cached(key)
+  if (hit) return hit
+  const mask = renderFleetTile(fleetSheet, tile, null, color, 1)
+  return mask ? remember(key, mask) : null
+}
+
+function renderFleetTile(sheet: HTMLImageElement, tile: number, glow: string | null, tint: string, strength: number) {
+  const canvas = makeCanvas(TILE_W, TILE_H)
+  if (!canvas) return null
+  const ctx = context2D(canvas)
+  if (!ctx) return null
+  const x = (tile % COLUMNS) * TILE_W
+  const y = Math.floor(tile / COLUMNS) * TILE_H
+  if (glow) {
+    ctx.shadowBlur = 6
+    ctx.shadowColor = glow
+  }
+  try {
+    ctx.drawImage(sheet, x, y, TILE_W, TILE_H, 0, 0, TILE_W, TILE_H)
+  } catch {
+    // A failed canvas upload must not stop the browser's animation loop.
+    return null
+  }
+  // Preserve the hull's alpha through armour hits, respawn protection and
+  // the saucer's colour cycle. The glow is baked into this cached tile.
+  if (strength) {
+    ctx.shadowBlur = 0
+    ctx.shadowColor = 'transparent'
+    ctx.globalCompositeOperation = 'source-atop'
+    ctx.globalAlpha = strength
+    ctx.fillStyle = tint
+    ctx.fillRect(0, 0, TILE_W, TILE_H)
+  }
+  return canvas
 }
 
 function spriteDims(type: AtlasSpriteType): { w: number; h: number; pixelsA: number[][]; pixelsB: number[][] } {
@@ -77,7 +164,7 @@ function spriteDims(type: AtlasSpriteType): { w: number; h: number; pixelsA: num
       pixelsB: PIXEL_ART.ufo.b as unknown as number[][],
     }
   }
-  const art = PIXEL_ART[type]
+  const art = artwork[type]
   return {
     w: SPRITE_SIZE.alien.width * CELL_W,
     h: SPRITE_SIZE.alien.height * CELL_H,
@@ -100,16 +187,19 @@ function makeCanvas(w: number, h: number): AtlasCanvas | null {
   return null
 }
 
+// Narrow before calling the two DOM overload sets. Their union also
+// includes WebGL and bitmap contexts even for the literal '2d'.
+function context2D(canvas: AtlasCanvas) {
+  if (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) return canvas.getContext('2d')
+  return (canvas as HTMLCanvasElement).getContext('2d')
+}
+
 function renderAtlas(type: AtlasSpriteType, frame: Frame, brightColor: string, darkColor: string): AtlasCanvas | null {
   const dims = spriteDims(type)
   const canvas = makeCanvas(dims.w, dims.h)
   if (!canvas) return null
 
-  const ctx = (
-    canvas as unknown as {
-      getContext: (id: '2d') => CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
-    }
-  ).getContext('2d')
+  const ctx = context2D(canvas)
   if (!ctx) {
     // Environment without 2D rendering (e.g. jsdom default). Return the sized
     // canvas anyway — callers that drawImage() will just draw an empty image,
@@ -154,7 +244,16 @@ function renderAtlas(type: AtlasSpriteType, frame: Frame, brightColor: string, d
 
   // Neighbouring pixels cast glow into the eyes and saucer windows.
   // Clear only enclosed gaps on the face row, preserving the outer halo.
-  if (type !== 'player') {
+  if (type in CHAPTER_ART || type in WING_ART) {
+    // Chapter masks have openings on different rows, sometimes two deep.
+    // Keep all gaps between the wing tips crisp against the background.
+    for (const [y, line] of pixels.entries()) {
+      const end = line.lastIndexOf(1)
+      for (let x = line.indexOf(1) + 1; x < end; x++) {
+        if (!line[x]) ctx.clearRect(x * cellW, y * cellH, cellW, cellH)
+      }
+    }
+  } else if (type !== 'player') {
     const y = type === 'octopus' || type === 'ufo' ? 2 : 3
     const line = pixels[y]
     const end = line.lastIndexOf(1)

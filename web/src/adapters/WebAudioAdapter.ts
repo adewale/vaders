@@ -1,4 +1,12 @@
 import type { AudioAdapter } from '../../../client-core/src/adapters'
+import {
+  type ChapterEffect,
+  type MusicTrack,
+  SAMPLE_RATE,
+  isChapterEffect,
+  renderChapterAudio,
+} from '../../../client-core/src/audio/chapter'
+import { CelAudio, celTheme } from './celAudio'
 
 /**
  * Extended sound event set covering both legacy adapter events and the newer
@@ -7,6 +15,7 @@ import type { AudioAdapter } from '../../../client-core/src/adapters'
  * touch client-core/.
  */
 export type WebSoundEvent =
+  | ChapterEffect
   | 'alien_step'
   // legacy names (adapters.ts)
   | 'shoot'
@@ -96,17 +105,19 @@ export class WebAudioAdapter implements AudioAdapter {
 
   // Sample cache
   private samples: Map<string, AudioBuffer> = new Map()
-  private samplesLoadingPromise: Promise<void> | null = null
-  private samplesLoaded = false
+  private effectsLoad: Promise<void> | null = null
+  private classicMusicLoad: Promise<void> | null = null
 
   // Music scheduler state
   private musicInterval: ReturnType<typeof setInterval> | null = null
+  private musicTrack: MusicTrack = 'normal'
   private musicWave = 1
   private nextBeatTime = 0
   private beatIndex = 0
   private musicGain: GainNode | null = null
   private musicSampleSource: AudioBufferSourceNode | null = null
   private musicSampleGain: GainNode | null = null
+  private cel: CelAudio | null = null
 
   /**
    * @param rng - random source for pitch variation. Presentation-only, so it
@@ -170,12 +181,60 @@ export class WebAudioAdapter implements AudioAdapter {
     return buf
   }
 
+  /** Switch the current game in place, preserving the wave, last stand and both mutes. */
+  setCelMode(enabled: boolean): void {
+    if (!this.ctx || enabled === !!this.cel) return
+    const playing = !!this.musicGain
+    if (playing) this.stopMusic()
+    this.cel = enabled ? new CelAudio(this.ctx) : null
+    if (enabled) {
+      this.ctx.addEventListener?.('statechange', this.syncPlayback)
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.syncPlayback)
+    } else {
+      this.ctx.removeEventListener?.('statechange', this.syncPlayback)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.syncPlayback)
+    }
+    this.syncPlayback()
+    if (playing) this.startMusic(this.musicWave, this.musicTrack)
+  }
+
+  private get celPaused(): boolean {
+    return !!this.cel && (this.ctx?.state === 'suspended' || (typeof document !== 'undefined' && document.hidden))
+  }
+
+  // Visibility and autoplay restrictions silence both buses temporarily,
+  // without changing either user preference or resuming outside a gesture.
+  private readonly syncPlayback = (): void => {
+    const paused = this.celPaused
+    if (this.effectsGain) this.effectsGain.gain.value = this.muted || paused ? 0 : 1
+    if (this.musicGain) this.musicGain.gain.value = this.musicMuted || paused ? 0 : MUSIC_BUS_GAIN
+    if (this.musicInterval !== null) void this.loadClassicMusic()
+    if (!this.cel || paused) return
+    if (!this.muted) this.cel.preload('effects')
+    if (this.musicGain && !this.musicMuted) {
+      const theme = celTheme(this.musicWave, this.musicTrack)
+      void this.cel.startMusic(theme, this.musicGain, () => this.startClassicMusic())
+    }
+  }
+
   play(sound: WebSoundEvent | string, opts?: PlayOptions): void {
-    if (!this.ctx || this.muted || !this.masterGain) return
+    if (!this.ctx || !this.masterGain || this.celPaused) return
+    // The clear cue precedes startMusic by the wave wipe. Use that time
+    // to decode the incoming theme, even when only effects are muted.
+    if (this.cel && sound === 'wave_complete' && this.musicGain && !this.musicMuted) {
+      this.cel.preload(celTheme(this.musicWave + 1, 'normal'))
+    }
+    if (this.muted) return
 
     const panX = opts?.panX ?? 0
     // One pitch per play, shared by the sample and synth layers so they stay in tune.
     const pitch = pitchFactor(PITCH_VARIATION[sound] ?? 0, this.rng)
+    this.cel?.duck(sound)
+    const cue = this.cel?.cue(sound)
+    if (cue) {
+      this.playBuffer(cue.buffer, panX, pitch, cue)
+      return
+    }
     const samplePlayed = this.playSample(sound, panX, pitch)
     // Layer oscillator synth. If a sample was played, reduce its volume so
     // it complements rather than doubles.
@@ -226,17 +285,32 @@ export class WebAudioAdapter implements AudioAdapter {
     }
   }
 
-  /**
-   * Attempt to play a preloaded sample. Returns true if a sample was played,
-   * false if we should fall through to oscillator synthesis only.
-   */
+  // Chapter sounds are available even before the network samples finish loading.
+  private chapterBuffer(sound: ChapterEffect | 'last_stand'): AudioBuffer {
+    const cached = this.samples.get(sound)
+    if (cached) return cached
+    const samples = renderChapterAudio(sound)
+    const buffer = this.ctx!.createBuffer(1, samples.length, SAMPLE_RATE)
+    buffer.getChannelData(0).set(samples)
+    this.samples.set(sound, buffer)
+    return buffer
+  }
+
   private playSample(sound: string, panX: number, pitch = 1): boolean {
     if (!this.ctx || !this.masterGain) return false
-    const key = SAMPLE_FILES[sound]
-    if (!key) return false
-    const buffer = this.samples.get(key)
+    const buffer = isChapterEffect(sound) ? this.chapterBuffer(sound) : this.samples.get(SAMPLE_FILES[sound])
     if (!buffer) return false
+    this.playBuffer(buffer, panX, pitch)
+    return true
+  }
 
+  private playBuffer(
+    buffer: AudioBuffer,
+    panX: number,
+    pitch: number,
+    cue?: { offset: number; duration: number },
+  ): void {
+    if (!this.ctx) return
     const src = this.ctx.createBufferSource()
     src.buffer = buffer
     if (pitch !== 1) src.playbackRate.value = pitch
@@ -245,41 +319,44 @@ export class WebAudioAdapter implements AudioAdapter {
 
     src.connect(gain)
     this.connectWithPan(gain, panX)
-    src.start()
-    return true
+    if (cue) src.start(0, cue.offset, cue.duration)
+    else src.start()
   }
 
-  /**
-   * Fetch and decode all audio samples. Safe to call multiple times —
-   * subsequent calls return the same in-flight promise (or resolve
-   * immediately if already loaded).
-   */
-  async loadSamples(): Promise<void> {
-    if (this.samplesLoaded) return
-    if (this.samplesLoadingPromise) return this.samplesLoadingPromise
+  private async loadSample(file: string): Promise<void> {
     if (!this.ctx) return
+    try {
+      const response = await fetch(`/sounds/${file}`)
+      if (!response.ok) return
+      const buffer = await this.ctx.decodeAudioData(await response.arrayBuffer())
+      this.samples.set(file, buffer)
+    } catch {
+      // The synth still works when a sample is unavailable.
+    }
+  }
 
-    const ctx = this.ctx
-    const files = [...Object.values(SAMPLE_FILES).filter((v, i, a) => a.indexOf(v) === i), MUSIC_FILE]
+  private async loadEffects(): Promise<void> {
+    const files = new Set(Object.values(SAMPLE_FILES))
+    await Promise.all([...files].map((file) => this.loadSample(file)))
+  }
 
-    this.samplesLoadingPromise = Promise.all(
-      files.map(async (file) => {
-        try {
-          const res = await fetch(`/sounds/${file}`)
-          if (!res.ok) return
-          const arr = await res.arrayBuffer()
-          const buf = await ctx.decodeAudioData(arr)
-          this.samples.set(file, buf)
-        } catch {
-          // Swallow — we'll fall back to oscillator synthesis.
-        }
-      }),
-    ).then(() => {
-      this.samplesLoaded = true
-      this.startSampleLoop()
+  private async loadClassicMusic(preload = false): Promise<void> {
+    // After a cel launch, wait for a sample-loading gesture and audible
+    // normal classic playback (including a failed cel track's fallback).
+    if (!this.effectsLoad || (!preload && (this.musicInterval === null || this.musicMuted || this.celPaused))) return
+    this.classicMusicLoad ??= this.loadSample(MUSIC_FILE).then(() => {
+      // Only the normal classic scheduler needs a late MP3. A cel loop
+      // or a last stand may have replaced it during the decode.
+      if (this.musicInterval !== null) this.startSampleLoop()
     })
+    return this.classicMusicLoad
+  }
 
-    return this.samplesLoadingPromise
+  /** Pass includeMusic: false on a cel launch before gameplay selects its mode. */
+  async loadSamples({ includeMusic = !this.cel }: { includeMusic?: boolean } = {}): Promise<void> {
+    if (!this.ctx) return
+    this.effectsLoad ??= this.loadEffects()
+    await Promise.all([this.effectsLoad, this.loadClassicMusic(includeMusic)])
   }
 
   /** Public BPM helper for tests and schedulers. */
@@ -287,32 +364,43 @@ export class WebAudioAdapter implements AudioAdapter {
     return 120 + wave * 8
   }
 
-  startMusic(wave: number = 1): void {
+  startMusic(wave: number = 1, track: MusicTrack = 'normal'): void {
     if (!this.ctx || !this.masterGain) return
+    const previous = this.musicWave
     this.musicWave = Math.max(1, wave)
-    if (this.musicInterval !== null) return
-    this.beatIndex = 0
-    this.nextBeatTime = this.ctx.currentTime
+    const changedTheme = this.cel && celTheme(previous, track) !== celTheme(this.musicWave, track)
+    if (this.musicGain && this.musicTrack === track && !changedTheme) return
+    if (this.musicGain) this.stopMusic()
+    this.musicTrack = track
 
     this.musicGain = this.ctx.createGain()
-    // Honour an existing music-muted state so toggling mute *before* music
-    // starts still produces a silent track.
-    this.musicGain.gain.value = this.musicMuted ? 0 : MUSIC_BUS_GAIN
     this.musicGain.connect(this.masterGain)
+    this.syncPlayback()
+    if (!this.cel) this.startClassicMusic()
+  }
 
+  private startClassicMusic(): void {
+    if (!this.ctx) return
+    this.beatIndex = 0
+    this.nextBeatTime = this.ctx.currentTime
     this.startSampleLoop()
-    this.musicInterval = setInterval(() => this.schedulerTick(), 25)
+    if (this.musicTrack === 'normal') {
+      this.musicInterval = setInterval(() => this.schedulerTick(), 25)
+      void this.loadClassicMusic()
+    }
   }
 
   private startSampleLoop(): void {
     if (!this.ctx || !this.musicGain || this.musicSampleSource) return
-    const musicBuffer = this.samples.get(MUSIC_FILE)
+    const musicBuffer =
+      this.musicTrack === 'last_stand' ? this.chapterBuffer('last_stand') : this.samples.get(MUSIC_FILE)
     if (musicBuffer) {
       const src = this.ctx.createBufferSource()
       src.buffer = musicBuffer
       src.loop = true
       const g = this.ctx.createGain()
-      g.gain.value = MUSIC_SAMPLE_VOLUME / MUSIC_BUS_GAIN // preserve the mix through the music bus
+      // The last stand loop replaces all the scheduled stems as well as the MP3.
+      g.gain.value = this.musicTrack === 'last_stand' ? 1 : MUSIC_SAMPLE_VOLUME / MUSIC_BUS_GAIN
       src.connect(g)
       g.connect(this.musicGain)
       src.start()
@@ -328,7 +416,8 @@ export class WebAudioAdapter implements AudioAdapter {
     }
     if (this.musicGain) {
       try {
-        this.musicGain.disconnect()
+        if (this.cel) this.cel.stopMusic(this.musicGain)
+        else this.musicGain.disconnect()
       } catch {
         // ignore
       }
@@ -363,7 +452,8 @@ export class WebAudioAdapter implements AudioAdapter {
    * precise currentTime. This yields tight timing even if setInterval jitters.
    */
   private schedulerTick(): void {
-    if (!this.ctx || !this.musicGain) return
+    if (!this.ctx || !this.musicGain || this.celPaused) return
+    if (this.cel && this.nextBeatTime < this.ctx.currentTime - 0.1) this.nextBeatTime = this.ctx.currentTime
     const lookahead = 0.1 // seconds
     const bpm = this.bpmForWave(this.musicWave)
     const beatDuration = 60 / bpm
@@ -452,7 +542,7 @@ export class WebAudioAdapter implements AudioAdapter {
 
   setMuted(muted: boolean): void {
     this.muted = muted
-    if (this.effectsGain) this.effectsGain.gain.value = muted ? 0 : 1
+    this.syncPlayback()
   }
 
   isMuted(): boolean {
@@ -466,9 +556,7 @@ export class WebAudioAdapter implements AudioAdapter {
    */
   setMusicMuted(muted: boolean): void {
     this.musicMuted = muted
-    if (this.musicGain) {
-      this.musicGain.gain.value = muted ? 0 : MUSIC_BUS_GAIN
-    }
+    this.syncPlayback()
   }
 
   isMusicMuted(): boolean {

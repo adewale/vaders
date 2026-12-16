@@ -73,13 +73,16 @@ export function getMusicPlayerCandidates(): ResolvedPlayer[] {
  * @param candidates - candidate list to resolve against. Defaults to the
  *   current platform's list; injectable for testing.
  */
-export function resolveMusicPlayer(
-  candidates: ResolvedPlayer[] = getMusicPlayerCandidates(),
-): ResolvedPlayer | null {
+export function resolveMusicPlayer(candidates: ResolvedPlayer[] = getMusicPlayerCandidates()): ResolvedPlayer | null {
   for (const candidate of candidates) {
     if (isPlayerAvailable(candidate.player)) {
       return candidate
     }
   }
   return null
+}
+
+/** The generated last stand loop and effects are PCM WAV, which mpg123 cannot decode. */
+export function resolveWavPlayer(): ResolvedPlayer | null {
+  return resolveMusicPlayer(getMusicPlayerCandidates().filter(({ player }) => player !== 'mpg123'))
 }

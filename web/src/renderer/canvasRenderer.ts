@@ -1,7 +1,8 @@
 // web/src/renderer/canvasRenderer.ts
 // Canvas renderer: converts GameState to draw commands, then paints to canvas 2D context.
 
-import type { GameState, BulletEntity } from '../../../shared/types'
+import type { AlienEntity, BulletEntity, GameState, Player } from '../../../shared/types'
+import { chapterWave, clearTitle, lastStand, waveBrief, waveTitle } from '../../../shared/chapter'
 import {
   getAliens,
   getBullets,
@@ -10,28 +11,35 @@ import {
   LAYOUT,
   STANDARD_WIDTH,
   STANDARD_HEIGHT,
+  WIPE_TIMING,
 } from '../../../shared/types'
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
+import { chapterBitmap, ROLE_COLORS } from '../../../client-core/src/sprites/chapter'
 import { COLORS, GRADIENT_COLORS } from '../../../client-core/src/sprites/colors'
 import { getUFOColor } from '../../../client-core/src/effects/colorCycling'
 import { waveClearFrame, waveColors } from '../../../client-core/src/animation/waveTheme'
 import { StarfieldSystem, starX } from '../../../client-core/src/animation/starfield'
-import { formationPose } from '../../../client-core/src/animation/formation'
+import { armourGlint, chargingSalvo } from '../../../client-core/src/animation/encounters'
+import { formationPose, formationY } from '../../../client-core/src/animation/formation'
 import { ENABLE_STARFIELD } from '../../../client-core/src/config/featureFlags'
 import { ConfettiSystem } from '../../../client-core/src/animation/confetti'
-import { easeOutQuad } from '../../../client-core/src/animation/easing'
 import { detectLocalDamage, motionScale } from '../../../client-core/src/effects/damageFeedback'
 // DissolveSystem removed from web renderer — replaced by ExplosionSystem which
 // uses smooth radial gradients instead of blocky CELL-sized rects.
 import { ExplosionSystem } from './explosions'
 import { emitShipIndicators } from './shipIndicators'
+import { emitDiveLock, emitAlienSignals, emitRescue, emitTractorBeam, emitLastStand } from './chapterEffects'
 import { bulletGlow } from './bulletGlow'
 import { emitBarrierSurface } from './barrierSurface'
 import { applyCRTEffect } from './crtEffect'
 import { NebulaSystem } from './nebula'
 import { ShootingStarSystem } from './shootingStars'
 import { getDistantPlanetImage, getDistantPlanetPosition, DISTANT_PLANET_ALPHA } from './distantPlanet'
-import { getSpriteImage } from './spriteAtlas'
+import { getBitmapImage, getFleetMask } from './spriteAtlas'
+import { alienTile, pilotTile, saucerTile } from './fleet'
+import { type CelActor, celActorsReady, celAlien, celPilot, celSaucer, drawCelActor } from './celActors'
+import { displayedWave } from './celHud'
+import { type ArtStyle, type CelCommand, diveBank, paintCel } from './celScene'
 import { getSchemeOverride, getCurrentScheme } from './colorSchemes'
 import { FONT_HUD, FONT_DISPLAY, canvasFont, canvasFontBold } from '../typography'
 
@@ -68,6 +76,7 @@ export interface GradientStop {
 }
 
 export type DrawCommand =
+  | CelCommand
   | { type: 'clear'; width: number; height: number; fill: string }
   | {
       type: 'sprite'
@@ -77,6 +86,10 @@ export type DrawCommand =
       height: number
       pixels: number[][]
       color: string
+      celActor?: CelActor
+      bank?: number
+      fleetTile?: number
+      fleetFlash?: number
       gradientColors?: { bright: string; dark: string }
       alpha?: number
       kind?: string
@@ -430,6 +443,12 @@ export function resetEffects(): void {
   barrierShimmers.clear()
 }
 
+// A ship can leave the firing line without dying. A skipped sync can take
+// us straight from a live hull to a returning one.
+function inRescue(player: Player | undefined): boolean {
+  return !!player?.captured || player?.rescueY != null
+}
+
 /**
  * Convert game state into an ordered list of draw commands.
  * This is a pure function with no side effects (except starfield memoization).
@@ -440,6 +459,7 @@ export function buildDrawCommands(
   prevState?: GameState | null,
   scale?: number,
   lerpT?: number,
+  style: ArtStyle = 'classic',
 ): DrawCommand[] {
   // In-place replay detection. GameScreen stays mounted across waves and
   // into the next match (same room), so `useEffect(() => resetEffects, [])`
@@ -456,6 +476,11 @@ export function buildDrawCommands(
   }
 
   const commands: DrawCommand[] = []
+  const cel = style === 'cel' && getCurrentScheme() === 'default'
+  const inked = cel && celActorsReady()
+  const visibleWave = displayedWave(state)
+  const smallScreen = (scale ?? 1) < 0.75
+  const effectTick = reduceMotion ? 0 : state.tick
 
   // 1. Clear background
   commands.push({
@@ -465,61 +490,65 @@ export function buildDrawCommands(
     fill: '#000000',
   })
 
-  // 1a. Nebula parallax clouds (drawn under stars)
-  for (const call of nebula.getDrawCalls(state.tick)) {
-    commands.push({
-      type: 'image',
-      x: call.x,
-      y: call.y,
-      image: call.image,
-      alpha: call.alpha,
-      kind: 'nebula',
-      compositeOp: call.compositeOp as GlobalCompositeOperation,
-    })
-  }
-
-  // 1a-bis. Distant planet — a single low-alpha radial gradient parked in the
-  // bottom-right corner. Renders once per frame.
-  {
-    const planetImage = getDistantPlanetImage()
-    if (planetImage) {
-      const pos = getDistantPlanetPosition(STANDARD_WIDTH * CELL_W, STANDARD_HEIGHT * CELL_H)
+  if (cel) {
+    commands.push({ type: 'cel', kind: 'sky', wave: visibleWave, tick: effectTick })
+  } else {
+    // 1a. Nebula parallax clouds (drawn under stars)
+    for (const call of nebula.getDrawCalls(state.tick)) {
       commands.push({
         type: 'image',
-        x: pos.x,
-        y: pos.y,
-        image: planetImage,
-        alpha: DISTANT_PLANET_ALPHA,
-        kind: 'distant-planet',
+        x: call.x,
+        y: call.y,
+        image: call.image,
+        alpha: call.alpha,
+        kind: 'nebula',
+        compositeOp: call.compositeOp as GlobalCompositeOperation,
       })
     }
-  }
 
-  // 1b. Stars keep their depth and speed as they twinkle and change hue.
-  // Gated on the shared feature flag so TUI and web can enable/disable
-  // atmospheric background together (prevents cross-frontend drift).
-  if (ENABLE_STARFIELD) {
-    const starTick = reduceMotion ? 0 : state.tick
-    const stars = starfield.getCells(starTick, state.wave)
-    for (const star of stars) {
-      const size = STAR_LAYER_SIZES[star.layer]
-      commands.push({
-        type: 'rect',
-        x: Math.floor(starX(star, starTick, STANDARD_WIDTH) * CELL_W),
-        y: star.y * CELL_H,
-        width: size,
-        height: size,
-        fill: star.color,
-        isStar: true,
-        kind: 'star',
-      })
+    // 1a-bis. Distant planet — a single low-alpha radial gradient parked in the
+    // bottom-right corner. Renders once per frame.
+    {
+      const planetImage = getDistantPlanetImage()
+      if (planetImage) {
+        const pos = getDistantPlanetPosition(STANDARD_WIDTH * CELL_W, STANDARD_HEIGHT * CELL_H)
+        commands.push({
+          type: 'image',
+          x: pos.x,
+          y: pos.y,
+          image: planetImage,
+          alpha: DISTANT_PLANET_ALPHA,
+          kind: 'distant-planet',
+        })
+      }
     }
-  }
 
-  // 1b-bis. Shooting stars — periodic diagonal streaks with fading trails.
-  if (!reduceMotion) {
-    shootingStars.update(state.tick)
-    for (const cmd of shootingStars.getDrawCalls()) commands.push(cmd)
+    // 1b. Stars keep their depth and speed as they twinkle and change hue.
+    // Gated on the shared feature flag so TUI and web can enable/disable
+    // atmospheric background together (prevents cross-frontend drift).
+    if (ENABLE_STARFIELD) {
+      const starTick = reduceMotion ? 0 : state.tick
+      const stars = starfield.getCells(starTick, state.wave)
+      for (const star of stars) {
+        const size = STAR_LAYER_SIZES[star.layer]
+        commands.push({
+          type: 'rect',
+          x: Math.floor(starX(star, starTick, STANDARD_WIDTH) * CELL_W),
+          y: star.y * CELL_H,
+          width: size,
+          height: size,
+          fill: star.color,
+          isStar: true,
+          kind: 'star',
+        })
+      }
+    }
+
+    // 1b-bis. Shooting stars — periodic diagonal streaks with fading trails.
+    if (!reduceMotion) {
+      shootingStars.update(state.tick)
+      for (const cmd of shootingStars.getDrawCalls()) commands.push(cmd)
+    }
   }
 
   // 1c. Wave transition announcement — render during wipe_hold AND wipe_reveal.
@@ -531,7 +560,13 @@ export function buildDrawCommands(
     (state.status === 'wipe_hold' || state.status === 'wipe_reveal') && state.wipeWaveNumber != null
 
   if (state.status === 'wipe_hold' && state.wipeWaveNumber != null) {
-    emitWaveAnnouncement(commands, state.wipeWaveNumber, state.tick, scale)
+    if (cel) {
+      commands.push({ type: 'cel', kind: 'announce', wave: state.wipeWaveNumber, tick: effectTick, small: smallScreen })
+      const elapsed = WIPE_TIMING.HOLD_TICKS - (state.wipeTicksRemaining ?? 0)
+      if (!reduceMotion && elapsed < 8 && state.wave > 1) {
+        commands.push({ type: 'cel', kind: 'wipe', wave: state.wave, progress: 1 + elapsed / 8 })
+      }
+    } else emitWaveAnnouncement(commands, state.wipeWaveNumber, state.tick, scale)
     prevGameStatus = state.status
     return commands
   }
@@ -540,36 +575,67 @@ export function buildDrawCommands(
   // During wipe_reveal, aliens rain in from above screen to their formation y.
   const aliens = getAliens(state.entities)
   const tick = state.tick
-  const isEntering = state.status === 'wipe_reveal'
-  const alienPose = formationPose(aliens)
-  const previousAlienPose = prevState ? formationPose(prevState.entities) : alienPose
+  // Exit still shows the old ships even though the reducer advanced the wave.
+  // Alternate palettes keep their exact custom colours via the bitmap atlas.
+  const fleetWave = !cel && getCurrentScheme() === 'default' ? visibleWave : 0
+  const alienPose = formationPose(aliens, effectTick)
+  const previousAlienPose = prevState ? formationPose(prevState.entities, reduceMotion ? 0 : prevState.tick) : alienPose
+  const salvo = chargingSalvo(state)
+  const raiders: DrawCommand[] = []
+  // The beam passes behind the formation, cover and both teams' shots.
+  for (const alien of aliens) {
+    if (!alien.alive || state.status !== 'playing') continue
+    if (alien.beamUntil != null && tick < alien.beamUntil) {
+      emitTractorBeam(commands, alien, tick, effectTick, CELL_W, CELL_H, cel)
+    } else if (alien.flight) {
+      emitDiveLock(commands, alien, tick, CELL_W, CELL_H)
+    }
+  }
   for (const alien of aliens) {
     if (!alien.alive) continue
-    const spriteData = PIXEL_ART[alien.type]
-    const frame = spriteData[alienPose]
-    const scheme = getSchemeOverride(getCurrentScheme())
-    const baseGradient = scheme.aliens[alien.type]
-    const renderY = isEntering ? entranceY(alien.y, alien.col ?? 0, state.wipeTicksRemaining, alien.row ?? 0) : alien.y
-    commands.push({
+    const sprite: Extract<DrawCommand, { type: 'sprite' }> = {
       type: 'sprite',
       x: alien.x * CELL_W,
-      y: renderY * CELL_H,
+      y: formationY(alien, state) * CELL_H,
       width: SPRITE_SIZE.alien.width * CELL_W,
       height: SPRITE_SIZE.alien.height * CELL_H,
-      pixels: frame as unknown as number[][],
-      color: COLORS.alien[alien.type],
-      gradientColors: cycleGradient(baseGradient, tick, alien.row ?? 0),
-    })
+      ...alienArt(alien, alienPose, tick, fleetWave),
+    }
+    // In-flight ships cross the barrier rows. Don't hide them behind cover.
+    const layer = alien.flight && alien.flight.phase !== 'warning' ? raiders : commands
+    if (inked) {
+      sprite.celActor = celAlien(alien, alienPose, effectTick)
+      if (!reduceMotion && layer === raiders && alien.beamUntil == null) {
+        const tilt = diveBank(alien, tick)
+        sprite.bank = tilt
+        layer.push({
+          type: 'cel',
+          kind: 'wake',
+          x: sprite.x + sprite.width / 2,
+          y: sprite.y + sprite.height / 2,
+          tint: sprite.color,
+          tilt,
+          returning: alien.flight?.phase === 'return',
+        })
+      }
+    }
+    layer.push(sprite)
+    emitAlienSignals(
+      layer,
+      alien,
+      sprite,
+      effectTick,
+      salvo,
+      inked && alien.captive != null ? celPilot(alien.captive, effectTick) : undefined,
+    )
   }
 
   // 3. UFOs (alive only)
   const ufos = getUFOs(state.entities)
-  const prevUfosById = new Map<string, { x: number; y: number }>()
   const prevUfoIdsAlive = new Set<string>()
   if (prevState) {
     for (const pu of getUFOs(prevState.entities)) {
       if (pu.alive) {
-        prevUfosById.set(pu.id, { x: pu.x, y: pu.y })
         prevUfoIdsAlive.add(pu.id)
       }
     }
@@ -629,6 +695,8 @@ export function buildDrawCommands(
       width: ufoW,
       height: ufoH,
       pixels: frame as unknown as number[][],
+      celActor: inked ? celSaucer(effectTick) : undefined,
+      fleetTile: saucerTile(fleetWave, pose),
       color: ufoColor,
       gradientColors: {
         // Lean bright-row toward the cycled color so it feels alive with the trail
@@ -636,6 +704,7 @@ export function buildDrawCommands(
         dark: ufoGrad.dark,
       },
     })
+    if (inked) continue
     const panes = saucerWindows[pose]
     const step = reduceMotion ? 0 : Math.floor(tick / 5) % panes.length
     const pane = panes[ufo.direction === -1 ? panes.length - 1 - step : step]
@@ -654,7 +723,7 @@ export function buildDrawCommands(
 
   // 4. Bullets — interpolate y between prevState and state for smooth motion
   const bullets = getBullets(state.entities)
-  const smallScreen = (scale ?? 1) < 0.75
+  const hostileBolts: CelCommand[] = []
   const enemyHeads: Array<{ x: number; y: number }> = []
   const emberColors = ['#ffad42', '#ff6827', '#ff3620']
   const previousBullets = prevState ? getBullets(prevState.entities) : []
@@ -679,6 +748,22 @@ export function buildDrawCommands(
 
     // A compact, feathered halo leaves clear space between adjacent lanes.
     const cx = centerPxX + CELL_W / 2
+    if (cel) {
+      // Hostile cores stay above explosions and bunkers just as in Classic.
+      const layer = isPlayerBullet ? commands : hostileBolts
+      layer.push({
+        type: 'cel',
+        kind: 'bolt',
+        x: cx,
+        y: centerPxY + CELL_H / 2,
+        tint: slotColor,
+        // Only a battery shot has a muzzle offset after the alien ID.
+        // Ordinary escorts fire in this wave too. Unknown IDs keep a dart.
+        heavy: !isPlayerBullet && chapterWave(visibleWave) === 8 && /^ab_\d+_e_\d+_(?:0|-?3)$/.test(bullet.id),
+        small: smallScreen,
+      })
+      continue
+    }
     const pulse = isPlayerBullet || reduceMotion ? 0 : 0.06 * Math.sin(state.tick * 0.4)
     commands.push(bulletGlow(cx, centerPxY + CELL_H / 2, slotColor, 0.55 + pulse))
 
@@ -813,6 +898,10 @@ export function buildDrawCommands(
       // Palette is slot-tinted for player bullets so you can tell whose shot
       // hit. Before fix, always cyan-white regardless of shooter.
       const impactSlotColor = resolveBulletSlotColor(state, pb)
+      if (cel) {
+        commands.push({ type: 'cel', kind: 'impact', x: bx, y: by, tint: impactSlotColor ?? '#ff9742' })
+        continue
+      }
       const palette = impactSlotColor
         ? ['#ffffff', blendHex(impactSlotColor, '#ffffff', 0.4), impactSlotColor]
         : ['#ffdddd', '#ffaaaa', '#ff7777']
@@ -847,6 +936,7 @@ export function buildDrawCommands(
     }
   }
 
+  if (cel) commands.push({ type: 'cel', kind: 'bunkers', state })
   for (const barrier of getBarriers(state.entities)) {
     const prevBarrier = previousBarriers?.find((b) => b.id === barrier.id)
     for (const seg of barrier.segments) {
@@ -855,29 +945,30 @@ export function buildDrawCommands(
       const key = y * STANDARD_WIDTH * CELL_W + x
       if (barrierShimmers.size && (seg.health === 0 || seg.health === 4)) barrierShimmers.delete(key)
       if (seg.health === 0) continue
-      emitBarrierSurface(commands, x, y, segW, segH, seg.health)
+      if (!cel) emitBarrierSurface(commands, x, y, segW, segH, seg.health)
 
       const cx = x + segW / 2
-      for (const ufo of ufos) {
-        if (!ufo.alive) continue
-        const ufoCx = (ufo.x + SPRITE_SIZE.ufo.width / 2) * CELL_W
-        const falloff = 1 - Math.abs(cx - ufoCx) / (30 * CELL_W)
-        if (falloff <= 0.01) continue
-        const color = getUFOColor(reduceMotion ? 0 : state.tick)
-        commands.push({
-          type: 'radial',
-          cx,
-          cy: y,
-          radius: 10 + falloff * 12,
-          stops: [
-            { offset: 0, color, alpha: 0.3 * falloff },
-            { offset: 0.6, color, alpha: 0.12 * falloff },
-            { offset: 1, color, alpha: 0 },
-          ],
-          compositeOp: 'lighter',
-          kind: 'barrier-ambient-glow',
-        })
-      }
+      if (!cel)
+        for (const ufo of ufos) {
+          if (!ufo.alive) continue
+          const ufoCx = (ufo.x + SPRITE_SIZE.ufo.width / 2) * CELL_W
+          const falloff = 1 - Math.abs(cx - ufoCx) / (30 * CELL_W)
+          if (falloff <= 0.01) continue
+          const color = getUFOColor(reduceMotion ? 0 : state.tick)
+          commands.push({
+            type: 'radial',
+            cx,
+            cy: y,
+            radius: 10 + falloff * 12,
+            stops: [
+              { offset: 0, color, alpha: 0.3 * falloff },
+              { offset: 0.6, color, alpha: 0.12 * falloff },
+              { offset: 1, color, alpha: 0 },
+            ],
+            compositeOp: 'lighter',
+            kind: 'barrier-ambient-glow',
+          })
+        }
 
       // Shimmer inside the cell that actually lost health. A projectile
       // disappearing in an adjacent opening must leave the cover unchanged.
@@ -906,10 +997,27 @@ export function buildDrawCommands(
   }
 
   // 6. Keep the local hull on top even when ships occupy the same cell.
-  const ships = Object.values(state.players)
+  commands.push(...raiders)
+  const playerEntries = Object.values(state.players)
+  for (const player of playerEntries) {
+    if (!player.alive && player.rescueY != null) {
+      emitRescue(
+        commands,
+        player,
+        player.rescueY,
+        CELL_W,
+        CELL_H,
+        pilotTile(fleetWave, player.slot),
+        inked ? celPilot(player.slot, effectTick) : undefined,
+      )
+    }
+  }
+  const survivor = lastStand(state)
+  if (survivor) emitLastStand(commands, survivor, effectTick, CELL_W, CELL_H)
+  const ships = playerEntries
     .filter((p) => p.alive)
     .sort((a, b) => Number(a.id === playerId) - Number(b.id === playerId) || a.slot - b.slot)
-  const engineTick = reduceMotion ? 0 : state.tick
+  const engineTick = effectTick
   for (const player of ships) {
     // A respawn re-arms the death effect for the next life.
     seenDeadPlayerIds.delete(player.id)
@@ -928,6 +1036,19 @@ export function buildDrawCommands(
     const invulnBright = isInvuln && !reduceMotion && Math.floor(state.tick / 10) % 2 === 0
     const tint = invulnBright ? 0.45 : 0.25
     const gradient = getSchemeOverride(getCurrentScheme()).player[player.slot]
+    if (inked) {
+      const firing =
+        !reduceMotion && player.lastShotTick != null && player.lastShotTick <= tick && tick - player.lastShotTick < 3
+      commands.push({
+        type: 'cel',
+        kind: 'thrusters',
+        x: spriteLeft + spriteW / 2,
+        y: spriteTop + spriteH / 2,
+        tint: player.lives === 1 && !isInvuln && !reduceMotion && tick % 20 < 3 ? '#ff3333' : baseColor,
+        tick: effectTick,
+        firing,
+      })
+    }
 
     commands.push({
       type: 'sprite',
@@ -937,11 +1058,34 @@ export function buildDrawCommands(
       width: spriteW,
       height: spriteH,
       pixels: PIXEL_ART.player,
+      celActor: inked ? celPilot(player.slot, effectTick) : undefined,
+      fleetTile: pilotTile(fleetWave, player.slot),
+      fleetFlash: isInvuln ? tint : undefined,
       color: isInvuln ? blendHex(baseColor, '#ffffff', tint) : baseColor,
       gradientColors: isInvuln
         ? { bright: blendHex(gradient.bright, '#ffffff', tint), dark: blendHex(gradient.dark, '#ffffff', tint) }
         : gradient,
     })
+
+    if (inked) {
+      if (
+        !reduceMotion &&
+        isInvuln &&
+        prevState &&
+        prevState.players[player.id]?.invulnerableUntilTick !== player.invulnerableUntilTick
+      ) {
+        for (const side of [-1, 1]) {
+          commands.push({
+            type: 'cel',
+            kind: 'impact',
+            x: spriteLeft + spriteW / 2 + side * 26,
+            y: spriteTop + 3,
+            tint: baseColor,
+          })
+        }
+      }
+      continue
+    }
 
     // 6b. Cockpit highlight — 2 bright white pixels at the top-center of the ship.
     // Stays strictly within [spriteLeft, spriteLeft + spriteW) × [spriteTop, spriteTop + spriteH).
@@ -1222,6 +1366,7 @@ export function buildDrawCommands(
         width: spriteW,
         height: spriteH,
         pixels: PIXEL_ART.player,
+        fleetTile: pilotTile(fleetWave, player.slot),
         color: '#ff2222',
         alpha: 0.3,
         kind: 'player-warning-pulse',
@@ -1274,9 +1419,15 @@ export function buildDrawCommands(
   // user feedback that damage feedback felt jarring in coop. The flash
   // still fades linearly, and the shake is now deterministic (see
   // executor below).
-  if (prevState && tickAdvanced) {
-    // Detector shared with the TUI (client-core/src/effects/damageFeedback.ts).
-    if (detectLocalDamage(prevState, state, playerId)) {
+  if (prevState && tickAdvanced && detectLocalDamage(prevState, state, playerId)) {
+    // For spectators retain the global fallback, but don't mistake a rescue
+    // for damage. A simultaneous real hit still gets feedback.
+    const hit =
+      playerId !== null
+        ? !inRescue(state.players[playerId])
+        : !playerEntries.some(inRescue) ||
+          playerEntries.some((p) => !inRescue(p) && p.lives < prevState.players[p.id]?.lives)
+    if (hit) {
       triggerShake(2, 10)
       triggerFlash('rgba(255, 0, 0, 0.20)', 3)
     }
@@ -1317,34 +1468,29 @@ export function buildDrawCommands(
 
   // Match the last visible alien, even when the formation steps on the kill tick.
   if (prevState && tickAdvanced) {
-    const currentAliveAlienIds = new Set(
-      getAliens(state.entities)
-        .filter((a) => a.alive)
-        .map((a) => a.id),
-    )
+    const currentAliveAlienIds = new Set(aliens.filter((a) => a.alive).map((a) => a.id))
     for (const prevAlien of getAliens(prevState.entities)) {
       if (prevAlien.alive && !currentAliveAlienIds.has(prevAlien.id) && !seenDeadAlienIds.has(prevAlien.id)) {
         seenDeadAlienIds.add(prevAlien.id)
-        const row = prevAlien.row ?? 0
-        const gradient = getSchemeOverride(getCurrentScheme()).aliens[prevAlien.type]
-        const y =
-          prevState.status === 'wipe_reveal'
-            ? entranceY(prevAlien.y, prevAlien.col ?? 0, prevState.wipeTicksRemaining, row)
-            : prevAlien.y
-        explosionSystem.spawnAlien(
-          prevAlien.x,
-          y,
-          PIXEL_ART[prevAlien.type][previousAlienPose],
-          cycleGradient(gradient, prevState.tick, row),
-          state.tick,
-        )
+        const y = formationY(prevAlien, prevState)
+        if (cel) {
+          const radius = prevAlien.role === 'core' ? 88 : prevAlien.role === 'wing' ? 59 : 37
+          explosionSystem.spawn(
+            prevAlien.x,
+            y,
+            SPRITE_SIZE.alien.width,
+            SPRITE_SIZE.alien.height,
+            COLORS.alien[prevAlien.type],
+            tick,
+            radius,
+          )
+        } else {
+          const art = alienArt(prevAlien, previousAlienPose, prevState.tick)
+          explosionSystem.spawnAlien(prevAlien.x, y, art.pixels, art.gradientColors, state.tick)
+        }
       }
     }
-    const currentAliveUfoIds = new Set(
-      getUFOs(state.entities)
-        .filter((u) => u.alive)
-        .map((u) => u.id),
-    )
+    const currentAliveUfoIds = new Set(ufos.filter((u) => u.alive).map((u) => u.id))
     for (const prevUfo of getUFOs(prevState.entities)) {
       if (prevUfo.alive && !currentAliveUfoIds.has(prevUfo.id) && !seenDeadUfoIds.has(prevUfo.id)) {
         seenDeadUfoIds.add(prevUfo.id)
@@ -1366,6 +1512,7 @@ export function buildDrawCommands(
     for (const prevPlayerId of Object.keys(prevState.players)) {
       const prevPlayer = prevState.players[prevPlayerId]
       const currPlayer = state.players[prevPlayerId]
+      if (inRescue(currPlayer)) continue
       if (prevPlayer.alive && currPlayer != null && !currPlayer.alive && !seenDeadPlayerIds.has(prevPlayerId)) {
         seenDeadPlayerIds.add(prevPlayerId)
         explosionSystem.spawn(
@@ -1382,7 +1529,7 @@ export function buildDrawCommands(
 
   // Multi-stage explosions — prune old and emit all active stage commands.
   explosionSystem.prune(state.tick)
-  for (const cmd of explosionSystem.getDrawCalls(state.tick, reduceMotion)) {
+  for (const cmd of explosionSystem.getDrawCalls(state.tick, reduceMotion, cel)) {
     commands.push(cmd)
   }
 
@@ -1448,24 +1595,48 @@ export function buildDrawCommands(
     }
   }
 
-  emitShipIndicators(commands, state, ships, playerId, smallScreen, CELL_W, CELL_H, reduceMotion)
+  commands.push(...hostileBolts)
+  const fightAlpha = state.status === 'playing' ? fightFlashTicks / FLASH_DURATION_TICKS : 0
+  emitShipIndicators(commands, state, ships, playerId, smallScreen, CELL_W, CELL_H, reduceMotion, fightAlpha, inked)
   lastProcessedTick = state.tick
 
   // 9. HUD — score, wave, lives
-  // Canvas is always drawn at internal resolution (STANDARD_WIDTH * CELL_W = 960).
+  // Draw commands use a 960px logical width even on high-density displays.
   // CSS sizing is applied outside the canvas and doesn't affect
   // drawing coordinates. Font sizes can grow at smaller scales to stay readable.
   const effectiveScale = scale ?? 1
   // The saucer flies at row 1. During a pass keep the HUD above its
   // windows (y=24), without moving the ship away from its hitbox.
   const overhead = ufos.some((u) => u.alive && u.y < LAYOUT.ALIEN_START_Y)
+  if (cel) {
+    commands.push({
+      type: 'cel',
+      kind: 'hud',
+      state,
+      local: playerId,
+      compact: overhead,
+      small: smallScreen,
+      bump: !reduceMotion && scoreBumpTicks > 0,
+    })
+    if (announcingWave && state.wipeWaveNumber != null) {
+      commands.push({ type: 'cel', kind: 'announce', wave: state.wipeWaveNumber, tick: effectTick, small: smallScreen })
+    }
+    if (state.status === 'wipe_exit') {
+      const remaining = state.wipeTicksRemaining
+      commands.push({ type: 'cel', kind: 'clear', wave: state.wave, remaining, reduced: reduceMotion })
+      if (!reduceMotion && remaining != null && remaining < 8) {
+        commands.push({ type: 'cel', kind: 'wipe', wave: state.wave, progress: 1 - remaining / 8 })
+      }
+    }
+    prevGameStatus = state.status
+    return commands
+  }
   const hudFontSize = overhead ? 28 : Math.min(36, Math.max(28, Math.round(28 / effectiveScale)))
   const heartFontSize = hudFontSize
   const hudFont = canvasFont(hudFontSize, FONT_HUD)
   const heartFont = canvasFontBold(heartFontSize, FONT_HUD)
   const canvasW = STANDARD_WIDTH * CELL_W // 960
   const hudY = overhead ? 22 : hudFontSize
-  const playerEntries = Object.values(state.players)
   // Keep badges in the same row as the wave counter. The first formation
   // starts immediately below the HUD, even at phone scale.
   const waveX = playerEntries.length > 1 ? 288 : canvasW / 2 - 50
@@ -1504,7 +1675,7 @@ export function buildDrawCommands(
   // decoration text behind the primary to create a flare effect.
   const waveIsBursting = waveBurstTicks > 0
   if (waveIsBursting) {
-    // Big outer flare — a larger, transparent-looking glow behind the wave text.
+    // Use the same type size so the flare never doubles the wave digits.
     commands.push({
       type: 'text',
       x: waveX,
@@ -1512,7 +1683,7 @@ export function buildDrawCommands(
       y: hudY,
       text: `WAVE ${state.wave}`,
       color: COLORS.ui.wave,
-      font: canvasFontBold(Math.round(hudFontSize * 1.3), FONT_HUD),
+      font: hudFont,
       shadowBlur: 32,
       kind: 'wave-burst',
     })
@@ -1618,23 +1789,7 @@ export function buildDrawCommands(
     emitWaveAnnouncement(commands, state.wipeWaveNumber, state.tick, scale)
   }
 
-  // 9d. Flash text — FIGHT! / WAVE CLEARED!
-  if (fightFlashTicks > 0 && state.status === 'playing') {
-    const ratio = fightFlashTicks / FLASH_DURATION_TICKS
-    const alpha = Math.max(0, Math.min(1, ratio))
-    const flashFontSize = Math.min(72, Math.max(40, Math.round(48 / (scale ?? 1))))
-    commands.push({
-      type: 'text',
-      x: canvasW / 2,
-      centered: true,
-      y: (STANDARD_HEIGHT * CELL_H) / 2,
-      text: 'FIGHT!',
-      color: rgbaFromHex('#ffff00', alpha),
-      font: canvasFontBold(flashFontSize, FONT_DISPLAY),
-      shadowBlur: Math.round(20 * alpha + 8),
-      kind: 'wave-flash-fight',
-    })
-  }
+  // 9d. Wave clear celebration
   if (state.status === 'wipe_exit') {
     const clear = waveClearFrame(state.wave, state.wipeTicksRemaining, reduceMotion)
     const height = STANDARD_HEIGHT * CELL_H
@@ -1661,7 +1816,7 @@ export function buildDrawCommands(
         x: canvasW / 2,
         centered: true,
         y: height / 2,
-        text: 'WAVE CLEARED!',
+        text: clearTitle(state.wave),
         maxWidth: canvasW * 0.88,
         color: rgbaFromHex(clear.color, clear.alpha),
         font: canvasFontBold(flashFontSize, FONT_DISPLAY),
@@ -1708,9 +1863,15 @@ export function executeDrawCommands(
 
   let canvasW = 0
   let canvasH = 0
+  let crt = true
 
   for (const cmd of commands) {
     switch (cmd.type) {
+      case 'cel':
+        crt = false
+        paintCel(ctx, cmd)
+        break
+
       case 'clear':
         ctx.fillStyle = cmd.fill
         ctx.fillRect(0, 0, cmd.width, cmd.height)
@@ -1740,13 +1901,13 @@ export function executeDrawCommands(
           try {
             const prevAlpha = ctx.globalAlpha
             ctx.globalAlpha = Math.max(0, Math.min(1, cmd.alpha))
-            renderSprite(ctx, cmd.x, cmd.y, cmd.width, cmd.height, cmd.pixels, cmd.color, cmd.gradientColors)
+            renderSprite(ctx, cmd)
             ctx.globalAlpha = prevAlpha
           } catch {
-            renderSprite(ctx, cmd.x, cmd.y, cmd.width, cmd.height, cmd.pixels, cmd.color, cmd.gradientColors)
+            renderSprite(ctx, cmd)
           }
         } else {
-          renderSprite(ctx, cmd.x, cmd.y, cmd.width, cmd.height, cmd.pixels, cmd.color, cmd.gradientColors)
+          renderSprite(ctx, cmd)
         }
         break
 
@@ -1775,7 +1936,7 @@ export function executeDrawCommands(
           const baseline = ctx.textBaseline
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
-          ctx.fillText(cmd.text, cmd.x, cmd.y, (STANDARD_WIDTH - 8) * CELL_W)
+          ctx.fillText(cmd.text, cmd.x, cmd.y, cmd.maxWidth ?? (STANDARD_WIDTH - 8) * CELL_W)
           ctx.textAlign = align
           ctx.textBaseline = baseline
         } else {
@@ -1952,7 +2113,21 @@ export function executeDrawCommands(
 
   // CRT scanlines + bloom on top of everything. Pass the current tick so the
   // scanline alpha "breathes" over time.
-  applyCRTEffect(ctx, canvasW || 960, canvasH || 576, reduceMotion ? undefined : tick, displayScale)
+  if (crt) applyCRTEffect(ctx, canvasW || 960, canvasH || 576, reduceMotion ? undefined : tick, displayScale)
+}
+
+function alienArt(alien: AlienEntity, pose: 'a' | 'b', tick: number, fleetWave = 0) {
+  const scheme = getCurrentScheme()
+  const special = alien.role && scheme === 'default' ? ROLE_COLORS[alien.role] : undefined
+  const gradient = special ?? getSchemeOverride(scheme).aliens[alien.type]
+  const hit = armourGlint(alien, tick, reduceMotion)
+  return {
+    pixels: chapterBitmap(alien, pose) ?? PIXEL_ART[alien.type][pose],
+    fleetTile: alienTile(fleetWave, alien, pose),
+    fleetFlash: hit ? 0.85 : undefined,
+    color: special?.bright ?? COLORS.alien[alien.type],
+    gradientColors: hit ? { bright: '#ffffff', dark: '#fff6c4' } : cycleGradient(gradient, tick, alien.row ?? 0),
+  }
 }
 
 /**
@@ -1977,13 +2152,26 @@ function cycleGradient(
 }
 
 /**
- * Emit wave announcement draw commands — a centred `WAVE N` text plus a thin
- * border rect. The text's shadowBlur and the border's alpha+size pulse with
- * state.tick so the announcement feels "alive" on screen.
+ * Keep the wave number at the board centre, with the encounter name above
+ * and the short briefing below. Only the surrounding rails change size.
  */
 function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick: number, scale?: number): void {
   const effectiveScale = scale ?? 1
   const fontSize = Math.min(72, Math.max(32, Math.round(48 / effectiveScale)))
+  const title = waveTitle(waveNumber)
+  const brief = waveBrief(waveNumber)
+  const titleSize = Math.round(fontSize * 0.55)
+  const briefSize = Math.max(26, Math.round(fontSize * 0.62))
+  const contentWidth = Math.min(
+    (STANDARD_WIDTH - 12) * CELL_W,
+    Math.max(
+      480,
+      title.length * titleSize,
+      brief.length * briefSize * 0.61,
+      (5 + String(waveNumber).length) * fontSize,
+    ),
+  )
+  const lineOffset = Math.ceil((fontSize + briefSize) / 2) + 18
 
   // Pulse period ~30 ticks (1s at 30Hz). Alpha ramps 0.55→1.0.
   const [base, highlight] = waveColors(waveNumber)
@@ -1991,8 +2179,8 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
   const alpha = 0.55 + 0.45 * pulse
 
   // Border grows slightly with tick, ~±8px breathing.
-  const baseHalfW = Math.min(390, fontSize * (4 + String(waveNumber).length * 0.5))
-  const baseHalfH = fontSize
+  const baseHalfW = contentWidth / 2 + 24
+  const baseHalfH = lineOffset + briefSize / 2 + 18
   const grow = 4 + 4 * pulse
   const halfW = baseHalfW + grow
   const halfH = baseHalfH + grow
@@ -2009,7 +2197,7 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
     width: halfW * 2,
     height: halfH * 2,
     fill: '#030616',
-    alpha: 0.74 + 0.12 * pulse,
+    alpha: 0.89 + 0.08 * pulse,
     kind: 'wave-announce-border',
   })
 
@@ -2040,41 +2228,35 @@ function emitWaveAnnouncement(commands: DrawCommand[], waveNumber: number, tick:
     y: cy,
     text: `WAVE ${waveNumber}`,
     color: blendHex(highlight, '#ffffff', 0.3),
-    maxWidth: halfW * 1.9,
+    maxWidth: contentWidth,
     font: canvasFontBold(fontSize, FONT_DISPLAY),
     shadowBlur: Math.round(12 + 20 * alpha),
     kind: 'wave-announce',
   })
-}
-
-/**
- * Compute the entrance-animated y position for an alien during wipe_reveal.
- * Aliens start off-screen above (-SPRITE_H) and descend to their formation y.
- * Per-column stagger creates a "rain" effect.
- *
- * @param formationY  The final (logical) y in cells.
- * @param col         Alien column index (used for stagger).
- * @param wipeTicksRemaining  Ticks left in the reveal phase (45 at start, 0 at end).
- * @returns Interpolated y in cells, always in range [-SPRITE_H, formationY].
- */
-function entranceY(formationY: number, col: number, wipeTicksRemaining: number | null, row: number = 0): number {
-  const totalTicks = 45 // WIPE_TIMING.REVEAL_TICKS
-  const remaining = wipeTicksRemaining ?? totalTicks
-  const elapsed = totalTicks - remaining
-  const linearProgress = Math.min(1, Math.max(0, elapsed / totalTicks))
-  // Row stagger: row 0 lands first, row 5 last. Per task spec.
-  // Each row is delayed by ~0.08 of total progress (0..0.4 across 6 rows).
-  const rowStagger = row * 0.08
-  // Small column stagger keeps the scene from feeling like lockstep walls.
-  const colStagger = (col % 3) * 0.03
-  const stagger = rowStagger + colStagger
-  const staggered = Math.max(0, Math.min(1, (linearProgress - stagger) / (1 - stagger || 1)))
-  // Ease-out curve — snappy entrance, gentle landing.
-  const eased = easeOutQuad(staggered)
-  const maxOffsetCells = 30 // well off-screen (>36 rows is overkill; use 30 per spec)
-  // offset is measured in cells and decays from -maxOffsetCells to 0
-  const offset = (1 - eased) * -maxOffsetCells
-  return formationY + offset
+  commands.push(
+    {
+      type: 'text',
+      kind: 'wave-title',
+      centered: true,
+      x: cx,
+      y: cy - lineOffset,
+      text: title,
+      font: canvasFont(titleSize, FONT_DISPLAY),
+      color: '#ffffff',
+      maxWidth: contentWidth,
+    },
+    {
+      type: 'text',
+      kind: 'wave-brief',
+      centered: true,
+      x: cx,
+      y: cy + lineOffset,
+      text: brief,
+      font: canvasFontBold(briefSize),
+      color: '#deedff',
+      maxWidth: contentWidth,
+    },
+  )
 }
 
 /** Multiply each RGB channel of a hex color by a factor, clamping to [0, 255]. */
@@ -2173,32 +2355,35 @@ export function rgbaFromHex(hex: string, alpha: number): string {
  * Render a pixel-art sprite by painting individual pixel cells.
  * Each 1 in the pixel grid is drawn as a filled rectangle; 0s are transparent.
  */
-function renderSprite(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  pixels: number[][],
-  color: string,
-  gradientColors?: { bright: string; dark: string },
-): void {
+function renderSprite(ctx: CanvasRenderingContext2D, cmd: Extract<DrawCommand, { type: 'sprite' }>): void {
+  if (cmd.celActor !== undefined) {
+    if (cmd.bank) {
+      ctx.save()
+      const cx = cmd.x + cmd.width / 2
+      const cy = cmd.y + cmd.height / 2
+      ctx.translate(cx, cy)
+      ctx.rotate(cmd.bank)
+      ctx.translate(-cx, -cy)
+    }
+    drawCelActor(ctx, cmd.celActor, cmd.x, cmd.y, cmd.width, cmd.height, cmd.fleetFlash)
+    if (cmd.bank) ctx.restore()
+    return
+  }
+  const { x, y, width, height, pixels, color, gradientColors, fleetTile, fleetFlash } = cmd
   if (pixels.length === 0) return
 
   // Try atlas fast path for known sprite shapes when we have gradient colors
   // and the environment supports drawImage.
-  if (gradientColors && typeof ctx.drawImage === 'function') {
-    const atlasType = identifyAtlasType(pixels)
-    const frame = identifyAtlasFrame(pixels, atlasType)
-    if (atlasType) {
-      const img = getSpriteImage(atlasType, frame, gradientColors.bright, gradientColors.dark)
-      if (img) {
-        try {
-          ctx.drawImage(img as CanvasImageSource, x, y, width, height)
-          return
-        } catch {
-          // fall through to per-pixel fallback
-        }
+  if (typeof ctx.drawImage === 'function') {
+    const img = gradientColors
+      ? getBitmapImage(pixels, gradientColors.bright, gradientColors.dark, fleetTile, fleetFlash)
+      : fleetTile !== undefined && getFleetMask(fleetTile, color)
+    if (img) {
+      try {
+        ctx.drawImage(img as CanvasImageSource, x, y, width, height)
+        return
+      } catch {
+        // fall through to per-pixel fallback
       }
     }
   }
@@ -2217,31 +2402,4 @@ function renderSprite(
       }
     }
   }
-}
-
-/** Identify which PIXEL_ART bitmap produced these pixels, if any, for atlas caching. */
-function identifyAtlasType(pixels: number[][]): 'squid' | 'crab' | 'octopus' | 'ufo' | 'player' | null {
-  if (
-    pixels === (PIXEL_ART.squid.a as unknown as number[][]) ||
-    pixels === (PIXEL_ART.squid.b as unknown as number[][])
-  )
-    return 'squid'
-  if (pixels === (PIXEL_ART.crab.a as unknown as number[][]) || pixels === (PIXEL_ART.crab.b as unknown as number[][]))
-    return 'crab'
-  if (
-    pixels === (PIXEL_ART.octopus.a as unknown as number[][]) ||
-    pixels === (PIXEL_ART.octopus.b as unknown as number[][])
-  )
-    return 'octopus'
-  if (pixels === (PIXEL_ART.ufo.a as unknown as number[][]) || pixels === (PIXEL_ART.ufo.b as unknown as number[][]))
-    return 'ufo'
-  if (pixels === (PIXEL_ART.player as unknown as number[][])) return 'player'
-  return null
-}
-
-function identifyAtlasFrame(pixels: number[][], type: ReturnType<typeof identifyAtlasType>): 'a' | 'b' {
-  if (!type || type === 'player') return 'a'
-  const bitmap = PIXEL_ART[type]
-  if ('a' in bitmap && pixels === (bitmap.a as unknown as number[][])) return 'a'
-  return 'b'
 }

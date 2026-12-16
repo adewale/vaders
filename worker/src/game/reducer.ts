@@ -25,7 +25,6 @@ import {
   getBullets,
   getBarriers,
   getUFOs,
-  createAlienFormation,
   seededRandom,
   constrainPlayerX,
   applyPlayerInput,
@@ -34,6 +33,8 @@ import {
   checkUfoHit,
   checkBarrierSegmentHit,
 } from '../../../shared/types'
+import { announce, createWave, fireFlagship, loseLife, moveRaid, onDestroyed, resolveRaid } from './chapter'
+import { chapterWave, lastStand } from '../../../shared/chapter'
 import { createTeamStats } from '../../../shared/team'
 import { getScaledConfig } from './scaling'
 
@@ -275,6 +276,7 @@ function spawnPlayerBullet(next: GameState, playerId: string): void {
   }
 
   next.entities.push(bullet)
+  player.shots = (player.shots ?? 0) + 1
   if (next.teamStats) next.teamStats.shotsFired++
 }
 
@@ -435,6 +437,7 @@ function wipeTickReducer(state: GameState): ReducerResult {
         case 'wipe_exit':
           // Exit complete → hold with wave title
           next.status = 'wipe_hold'
+          delete next.chapter
           if (next.teamStats) next.teamStats.lastAward = null
           next.wipeTicksRemaining = WIPE_TIMING.HOLD_TICKS
           break
@@ -448,13 +451,7 @@ function wipeTickReducer(state: GameState): ReducerResult {
           // A co-op match retains team stats even if a departure leaves one ship.
           const solo = next.mode === 'solo' && !next.teamStats
           const scaled = getScaledConfig(playerCount, next.wave, next.difficulty, solo)
-          const aliens = createAlienFormation(
-            scaled.alienCols,
-            scaled.alienRows,
-            next.config.width,
-            () => `e_${next.nextEntityId++}`,
-          )
-          next.entities.push(...aliens)
+          next.entities.push(...createWave(next, scaled))
           // Mark all aliens as entering
           for (const entity of next.entities) {
             if (entity.kind === 'alien') {
@@ -467,6 +464,7 @@ function wipeTickReducer(state: GameState): ReducerResult {
         case 'wipe_reveal':
           // Reveal complete → playing (set entering=false)
           next.status = 'playing'
+          if (chapterWave(next.wave) >= 4) next.chapter = { started: next.tick }
           next.wipeTicksRemaining = null
           next.wipeWaveNumber = null
           // Clear entering flag on all aliens
@@ -507,13 +505,42 @@ function recordWaveClear(next: GameState, finalShooter: string | null): void {
       stats.perfectWaves++
       stats.lastAward = { wave: next.wave, kind: 'perfect' }
     }
-    if (living.length === 1 && living[0].id === finalShooter) {
+    const survivor = lastStand(next)
+    if (survivor) {
+      survivor.savedWave = next.wave
+      announce(next, 'save', `P${survivor.slot} SAVED THE SQUAD`)
+      for (const player of players) {
+        if (player === survivor) continue
+        player.lives = 1
+        player.alive = true
+        player.respawnAtTick = null
+        player.invulnerableUntilTick =
+          next.tick +
+          WIPE_TIMING.EXIT_TICKS +
+          WIPE_TIMING.HOLD_TICKS +
+          WIPE_TIMING.REVEAL_TICKS +
+          next.config.invulnerabilityTicks
+      }
+    }
+    if (survivor || (living.length === 1 && living[0].id === finalShooter)) {
       stats.lastPlayerSaves++
       stats.lastAward = { wave: next.wave, kind: 'save' }
     }
   }
   stats.deathsThisWave = 0
   stats.departureThisWave = false
+}
+
+// Airborne aliens draw over the formation in entity order. A shot should
+// hit the topmost visible attacker. Keep the classic first-hit rule otherwise.
+function shotTarget(bullet: BulletEntity, aliens: AlienEntity[], raid: boolean) {
+  let target: AlienEntity | undefined
+  for (const alien of aliens) {
+    if (!alien.alive || !checkAlienHit(bullet.x, bullet.y, alien.x, alien.y)) continue
+    if (!raid) return alien
+    if (!target || (alien.flight && alien.flight.phase !== 'warning')) target = alien
+  }
+  return target
 }
 
 function tickReducer(state: GameState): ReducerResult {
@@ -531,9 +558,11 @@ function tickReducer(state: GameState): ReducerResult {
   // 1. Apply player movement from held input
   for (const player of Object.values(next.players)) {
     if (!player.alive) {
+      if (player.rescueY != null) player.rescueY++
       // Check respawn - player respawns at death position
       if (player.respawnAtTick !== null && next.tick >= player.respawnAtTick) {
         player.alive = true
+        delete player.rescueY
         player.respawnAtTick = null
         player.invulnerableUntilTick = next.tick + next.config.invulnerabilityTicks
         // Clear input state on respawn - player must press keys again to move
@@ -552,13 +581,15 @@ function tickReducer(state: GameState): ReducerResult {
   const aliens = getAliens(next.entities)
   const barriers = getBarriers(next.entities)
 
-  if (next.tick % scaled.alienMoveIntervalTicks === 0) {
+  const stage = chapterWave(next.wave)
+  const gallery = stage === 6 && !!next.chapter
+  if (!gallery && next.tick % scaled.alienMoveIntervalTicks === 0) {
     const liveAliens = aliens.filter((a) => a.alive)
 
     // Check if we need to change direction
     let hitWall = false
     for (const alien of liveAliens) {
-      const nextX = alien.x + next.alienDirection * ALIEN_MOVE_STEP
+      const nextX = (alien.flight?.homeX ?? alien.x) + next.alienDirection * ALIEN_MOVE_STEP
       if (nextX <= LAYOUT.ALIEN_MIN_X || nextX >= LAYOUT.ALIEN_MAX_X) {
         hitWall = true
         break
@@ -568,17 +599,20 @@ function tickReducer(state: GameState): ReducerResult {
     if (hitWall) {
       next.alienDirection = (next.alienDirection * -1) as 1 | -1
       for (const alien of liveAliens) {
-        alien.y += ALIEN_DROP_STEP
+        if (alien.flight) alien.flight.homeY += ALIEN_DROP_STEP
+        else alien.y += ALIEN_DROP_STEP
       }
     } else {
       for (const alien of liveAliens) {
-        alien.x += next.alienDirection * ALIEN_MOVE_STEP
+        if (alien.flight) alien.flight.homeX += next.alienDirection * ALIEN_MOVE_STEP
+        else alien.x += next.alienDirection * ALIEN_MOVE_STEP
       }
     }
 
     // Alien-barrier collision: aliens destroy barrier segments on contact
     // Uses HITBOX constants consistently for collision detection
     for (const alien of liveAliens) {
+      if (alien.flight) continue
       let hitBarrier = false
       for (const barrier of barriers) {
         if (hitBarrier) break
@@ -609,7 +643,7 @@ function tickReducer(state: GameState): ReducerResult {
 
     // Game over if aliens reach player level (invasion)
     for (const alien of liveAliens) {
-      if (alien.y + HITBOX.ALIEN_HEIGHT >= LAYOUT.PLAYER_Y) {
+      if (!alien.flight && alien.y + HITBOX.ALIEN_HEIGHT >= LAYOUT.PLAYER_Y) {
         // Invasion! Game over regardless of lives
         next.status = 'game_over'
         next.result = 'defeat'
@@ -619,6 +653,8 @@ function tickReducer(state: GameState): ReducerResult {
       }
     }
   }
+
+  if (next.chapter) moveRaid(next, aliens)
 
   // 3. Move bullets
   const bullets = getBullets(next.entities)
@@ -638,36 +674,37 @@ function tickReducer(state: GameState): ReducerResult {
   let lastAlienHitBy: string | null = null
   for (const bullet of bullets) {
     if (bullet.dy !== -1) continue // Only player bullets hit aliens
+    const alien = shotTarget(bullet, aliens, !!next.chapter)
+    if (!alien) continue
 
-    for (const alien of aliens) {
-      if (!alien.alive) continue
-
-      if (checkAlienHit(bullet.x, bullet.y, alien.x, alien.y)) {
-        alien.alive = false
-        lastAlienHitBy = bullet.ownerId
-        bullet.y = -100 // Mark for removal
-        consumedBullets.add(bullet.id)
-
-        // Award points and track kill
-        next.score += alien.points
-        if (bullet.ownerId && next.players[bullet.ownerId]) {
-          next.players[bullet.ownerId].kills++
-          if (next.teamStats) next.teamStats.hits++
-        }
-
-        events.push({
-          type: 'event',
-          name: 'alien_killed',
-          data: { alienId: alien.id, playerId: bullet.ownerId },
-        })
-        events.push({
-          type: 'event',
-          name: 'score_awarded',
-          data: { playerId: bullet.ownerId, points: alien.points, source: 'alien' },
-        })
-        break
-      }
+    bullet.y = -100
+    consumedBullets.add(bullet.id)
+    const shooter = bullet.ownerId ? next.players[bullet.ownerId] : undefined
+    if (shooter) {
+      shooter.hits = (shooter.hits ?? 0) + 1
+      if (next.teamStats) next.teamStats.hits++
     }
+    if (alien.hp && alien.hp > 1) {
+      alien.hp--
+      alien.hitTick = next.tick
+      continue
+    }
+    alien.alive = false
+    lastAlienHitBy = bullet.ownerId
+    const points = alien.points + onDestroyed(next, alien, shooter, aliens)
+    next.score += points
+    if (shooter) shooter.kills++
+
+    events.push({
+      type: 'event',
+      name: 'alien_killed',
+      data: { alienId: alien.id, playerId: bullet.ownerId },
+    })
+    events.push({
+      type: 'event',
+      name: 'score_awarded',
+      data: { playerId: bullet.ownerId, points, source: 'alien' },
+    })
   }
 
   // Bullet-UFO collisions
@@ -687,7 +724,9 @@ function tickReducer(state: GameState): ReducerResult {
         // Award mystery points
         next.score += ufo.points
         if (bullet.ownerId && next.players[bullet.ownerId]) {
-          next.players[bullet.ownerId].kills++
+          const shooter = next.players[bullet.ownerId]
+          shooter.kills++
+          shooter.hits = (shooter.hits ?? 0) + 1
           if (next.teamStats) next.teamStats.hits++
         }
 
@@ -713,23 +752,13 @@ function tickReducer(state: GameState): ReducerResult {
       if (checkPlayerHit(bullet.x, bullet.y, player.x, LAYOUT.PLAYER_Y)) {
         bullet.y = 100 // Mark for removal
         consumedBullets.add(bullet.id)
-        player.alive = false
-        player.lives--
-        if (next.teamStats) next.teamStats.deathsThisWave++
-
-        // Stop movement immediately on death
-        player.inputState = { left: false, right: false }
-
-        // Set respawn if player has lives remaining (respawn at death position)
-        if (player.lives > 0) {
-          player.respawnAtTick = next.tick + next.config.respawnDelayTicks
-        }
-
-        events.push({ type: 'event', name: 'player_died', data: { playerId: player.id } })
+        loseLife(next, player, events)
         break
       }
     }
   }
+
+  if (next.chapter && !gallery) resolveRaid(next, aliens, events)
 
   // Bullet-barrier collisions
   // Segments are rendered at 2x spacing to match visual position
@@ -765,11 +794,19 @@ function tickReducer(state: GameState): ReducerResult {
   const aliensEntering = liveAliens.some((a) => a.entering)
   const allPlayersDead = Object.values(next.players).every((p) => !p.alive)
 
-  if (!aliensEntering && !next.alienShootingDisabled && !allPlayersDead) {
+  const canFire =
+    !gallery &&
+    !aliensEntering &&
+    !next.alienShootingDisabled &&
+    !allPlayersDead &&
+    next.tick >= (next.chapter?.disruptedUntil ?? 0)
+  if (stage === 8) fireFlagship(next, liveAliens, canFire)
+  if (canFire) {
     // Find bottom-row aliens (can shoot)
     const bottomAliens: AlienEntity[] = []
     const colToBottomAlien = new Map<number, AlienEntity>()
     for (const alien of liveAliens) {
+      if (alien.flight || alien.role === 'wing' || alien.role === 'core') continue
       const existing = colToBottomAlien.get(alien.col)
       if (!existing || alien.row > existing.row) {
         colToBottomAlien.set(alien.col, alien)
@@ -812,7 +849,7 @@ function tickReducer(state: GameState): ReducerResult {
   }
 
   // Spawn new UFO (only if none active, ~0.5% chance per tick = roughly every 6-7 seconds)
-  if (!activeUfo && seededRandom(next) < UFO_SPAWN_PROBABILITY) {
+  if (!gallery && stage !== 8 && !activeUfo && seededRandom(next) < UFO_SPAWN_PROBABILITY) {
     const direction = seededRandom(next) < 0.5 ? 1 : (-1 as 1 | -1)
     const startX = direction === 1 ? -3 : next.config.width + 3
     const mysteryPoints = [50, 100, 150, 200, 300][Math.floor(seededRandom(next) * 5)]
@@ -857,17 +894,25 @@ function tickReducer(state: GameState): ReducerResult {
 
   // 7. Check end conditions
   // Note: invasion game-over is checked in step 2 (alien movement)
-  const allLiveAliens = getAliens(next.entities).filter((a) => a.alive)
-  const allAliensKilled = allLiveAliens.length === 0
+  // Include shards born during collision resolution, absent from liveAliens.
+  const allAliensKilled = !next.entities.some((e) => e.kind === 'alien' && e.alive)
 
   // Check if any enemy reached bottom
-  const aliensReachedBottom = allLiveAliens.some((a) => a.y >= LAYOUT.GAME_OVER_Y)
+  const aliensReachedBottom = next.entities.some(
+    (a) => a.kind === 'alien' && a.alive && !a.flight && a.y >= LAYOUT.GAME_OVER_Y,
+  )
   // Game over when all players are dead AND have no lives remaining
   const allPlayersOutOfLives = Object.values(next.players).every((p) => !p.alive && p.lives <= 0)
 
   let waveCompleted = false
   // A final hit still scores, but a team with no respawns cannot advance.
-  if (allAliensKilled && !allPlayersOutOfLives) {
+  // If a captor was the last kill, let its prisoner land before the wipe.
+  const rescuing = Object.values(next.players).some((p) => p.rescueY != null)
+  if (allAliensKilled && rescuing) {
+    // Do not leave enemy shots live on an already-cleared board during
+    // the short descent, or an ally can die solely because of a rescue.
+    next.entities = getBarriers(next.entities)
+  } else if (allAliensKilled && !allPlayersOutOfLives) {
     recordWaveClear(next, lastAlienHitBy)
     events.push({ type: 'event', name: 'wave_complete', data: { wave: next.wave } })
     // Advance to the next wave in the same tick. Keep only barriers (drop

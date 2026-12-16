@@ -1,12 +1,14 @@
 // client/src/audio/MusicManager.ts
 // Background music manager with looping support
 
-import { spawn, type Subprocess } from 'bun'
+import type { Subprocess } from 'bun'
 import { join, dirname } from 'path'
 import { existsSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { getUserConfig, setUserConfig } from '../config/userConfig'
-import { resolveMusicPlayer, isPlayerAvailable } from './audioPlayers'
+import type { MusicTrack } from '../../../client-core/src/audio/chapter'
+import { resolveMusicPlayer, resolveWavPlayer, isPlayerAvailable } from './audioPlayers'
+import { chapterAudioPath } from './chapterAudio'
 
 // Get the directory of this file (works in both Bun and Node ESM)
 const __filename = fileURLToPath(import.meta.url)
@@ -22,9 +24,7 @@ class MusicManager {
   private static instance: MusicManager
   private process: Subprocess | null = null
   private muted: boolean
-  private isPlaying = false
-  private shouldLoop = true
-  private stopping = false
+  private track: MusicTrack = 'normal'
   private lastError_: string | null = null
 
   private constructor() {
@@ -44,78 +44,64 @@ class MusicManager {
     return MusicManager.instance
   }
 
-  /**
-   * Start playing background music (loops continuously)
-   */
-  async start(): Promise<void> {
-    if (this.isPlaying || this.muted) return
-    if (!existsSync(MUSIC_PATH)) {
+  /** A parameterless start (the N key) resumes the track selected while muted. */
+  async start(track: MusicTrack = this.track): Promise<void> {
+    if (track !== this.track) {
+      this.stopPlayback()
+      this.track = track
+    }
+    if (this.process || this.muted) return
+    const path = track === 'last_stand' ? chapterAudioPath(track) : MUSIC_PATH
+    if (!existsSync(path)) {
       this.lastError_ = 'Music file not found'
       return
     }
-
-    // Pre-flight: resolve an audio player that is ACTUALLY present on this
-    // system (same resolver the startup check uses). If none exist, degrade
-    // gracefully — set an error and no-op, exactly as SFX fall back to the bell.
-    const resolved = resolveMusicPlayer()
-    if (!resolved) {
-      this.lastError_ = 'Audio player not found for background music (tried mpv/ffplay/...)'
-      return
-    }
-
     this.lastError_ = null
-    this.stopping = false
-    this.isPlaying = true
-    this.shouldLoop = true
-    this.playLoop()
+    void this.playLoop(track, path)
   }
 
-  private async playLoop(): Promise<void> {
-    while (this.shouldLoop && this.isPlaying && !this.muted) {
+  private async playLoop(track: MusicTrack, path: string): Promise<void> {
+    while (!this.muted) {
       try {
-        // Resolve the player+args from the shared source of truth every loop
-        // (cheap, and tolerant of a player being installed/removed mid-session).
-        const resolved = resolveMusicPlayer()
+        const resolved = track === 'last_stand' ? resolveWavPlayer() : resolveMusicPlayer()
         if (!resolved) {
           this.lastError_ = 'Audio player not found for background music (tried mpv/ffplay/...)'
           break
         }
         const { player, args } = resolved
-
-        this.process = spawn({
-          cmd: [player, ...args, MUSIC_PATH],
+        const playing = Bun.spawn({
+          cmd: [player, ...args, path],
           stdout: 'ignore',
           stderr: 'pipe',
         })
+        this.process = playing
+        const exitCode = await playing.exited
 
-        // Wait for playback to complete
-        const exitCode = await this.process.exited
-
-        // Non-zero exit code means playback failed (unless we intentionally stopped)
-        if (exitCode !== 0 && !this.stopping) {
+        // A switch, mute or stop can replace the process before its exit
+        // callback runs. Only the current process owns the next iteration.
+        if (this.process !== playing) return
+        if (exitCode !== 0) {
           this.lastError_ = `${player} exited with code ${exitCode}`
           break
         }
-
-        // Small delay before looping
-        if (this.shouldLoop && this.isPlaying) {
+        if (track === 'normal') {
           await new Promise((r) => setTimeout(r, 100))
+          if (this.process !== playing) return
         }
       } catch (err) {
         this.lastError_ = `Music playback failed: ${err instanceof Error ? err.message : String(err)}`
         break
       }
     }
-    this.isPlaying = false
+    this.process = null
   }
 
-  /**
-   * Stop background music
-   */
   stop(): void {
-    this.stopping = true
-    this.shouldLoop = false
-    this.isPlaying = false
+    this.stopPlayback()
+    this.track = 'normal'
+  }
+
+  private stopPlayback(): void {
     this.lastError_ = null
     if (this.process) {
       try {
@@ -134,7 +120,7 @@ class MusicManager {
     this.muted = muted
     setUserConfig({ musicMuted: muted })
     if (muted) {
-      this.stop()
+      this.stopPlayback()
     }
   }
 
@@ -146,7 +132,7 @@ class MusicManager {
     this.muted = !this.muted
     setUserConfig({ musicMuted: this.muted })
     if (this.muted) {
-      this.stop()
+      this.stopPlayback()
     }
     return this.muted
   }
@@ -162,7 +148,7 @@ class MusicManager {
    * Check if music is currently playing
    */
   isCurrentlyPlaying(): boolean {
-    return this.isPlaying && !this.muted
+    return this.process !== null && !this.muted
   }
 
   /**

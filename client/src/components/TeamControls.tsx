@@ -1,4 +1,5 @@
 import { useReservedSeats } from '../../../client-core/src/connection/useReservedSeats'
+import { chapterBanner } from '../../../shared/chapter'
 import type { GameState } from '../../../shared/types'
 import { COLORS } from '../sprites'
 import { supportsBraille } from '../terminal'
@@ -18,13 +19,31 @@ export function useSeatNotice(state: GameState, playerId: string) {
 // Use the top border and footer, leaving every live row visible during a decision.
 export function TeamControls({ state, playerId, confirmForfeit }: TeamControlsProps) {
   const notice = useSeatNotice(state, playerId)
+  const callout = state.status === 'playing' ? chapterBanner(state) : ''
   return (
     <>
-      {notice && (
-        <box position="absolute" width="100%" height={1} top={1} alignItems="center" zIndex={7}>
-          <text fg={COLORS.ui.warning} bg="#080d19">
-            {` ${notice} `}
-          </text>
+      {(callout || notice) && (
+        <box
+          position="absolute"
+          width="100%"
+          height={1}
+          top={1}
+          flexDirection="row"
+          justifyContent="center"
+          gap={2}
+          overflow="hidden"
+          zIndex={7}
+        >
+          {callout && (
+            <text fg={COLORS.ui.selectedText} bg="#262138" wrapMode="none">
+              <b>{` ${callout.replace(/\s/g, ' ')} `}</b>
+            </text>
+          )}
+          {notice && (
+            <text fg={COLORS.ui.warning} bg="#080d19" flexShrink={0}>
+              {` ${notice} `}
+            </text>
+          )}
         </box>
       )}
       {confirmForfeit && (

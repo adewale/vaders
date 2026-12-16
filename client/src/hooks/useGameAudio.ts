@@ -22,7 +22,7 @@ export function useGameAudio(currentState: GameState | null, playerId: string | 
     const prevState = prevStateRef.current
     prevStateRef.current = currentState
 
-    const { sounds, startMusic, stopMusic } = detectAudioTriggers(prevState, currentState, playerId)
+    const { sounds, startMusic, musicTrack, stopMusic } = detectAudioTriggers(prevState, currentState, playerId)
 
     // Play all triggered sounds
     for (const sound of sounds) {
@@ -30,9 +30,9 @@ export function useGameAudio(currentState: GameState | null, playerId: string | 
     }
 
     // Control music playback
-    // music.start() is idempotent - calling it when already playing is a no-op
+    // Switch tracks only when requested by the shared trigger detector.
     if (startMusic) {
-      music.start()
+      music.start(musicTrack)
     }
     if (stopMusic) {
       music.stop()

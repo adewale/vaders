@@ -1,7 +1,12 @@
-import { useEffectEvent, useLayoutEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
 import type { GameState } from '../../../shared/types'
+import { chapterBanner } from '../../../shared/chapter'
 import { waveAward } from '../../../shared/team'
 import { buildDrawCommands, executeDrawCommands, resetEffects, setReduceMotion } from '../renderer/canvasRenderer'
+import { preloadCelActors } from '../renderer/celActors'
+import { preloadCelBackdrop } from '../renderer/celBackdrop'
+import { useArtStyle } from './ArtStyle'
+import { preloadFleet } from '../renderer/fleet'
 import { useCanvasScale } from '../hooks/useCanvasScale'
 import { waitForFonts } from '../typography'
 import { useDevice } from './DeviceGate'
@@ -58,6 +63,8 @@ function animateWhileVisible(draw: () => void) {
 }
 
 export function GameScreen({ state, getRenderState, playerId, prevState = null }: GameScreenProps) {
+  const artStyle = useArtStyle()
+  const cel = artStyle === 'cel'
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const { touch, blocked } = useDevice()
   const stage = useRef<HTMLDivElement>(null)
@@ -81,6 +88,17 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
 
   useLayoutEffect(() => resetEffects, [])
 
+  useEffect(() => {
+    if (cel) {
+      void preloadCelActors()
+      void preloadCelBackdrop(state.wave)
+    } else if (state.wave >= 3) void preloadFleet()
+  }, [state.wave, cel])
+
+  // Preserve the shared 960×576 coordinate grid. Only allocate extra pixels
+  // when the monitor can show them, capped at twice the authored resolution.
+  const density = cel ? Math.min(2, Math.max(1, Math.ceil(scale * (window.devicePixelRatio || 1) * 4) / 4)) : 1
+
   // Read the latest committed props and sample held input on every frame.
   // Prediction and bullet drawing share the same interpolation clock.
   const draw = useEffectEvent((ctx: CanvasRenderingContext2D) => {
@@ -88,7 +106,8 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
     const { tickIntervalMs } = state.config
     const lerpT = tickIntervalMs > 0 ? Math.min(1, Math.max(0, elapsed / tickIntervalMs)) : 1
     const frame = getRenderState?.(lerpT) ?? state
-    const commands = buildDrawCommands(frame, playerId, prevState, scale, lerpT)
+    const commands = buildDrawCommands(frame, playerId, prevState, scale, lerpT, artStyle)
+    if (density !== 1) ctx.setTransform(density, 0, 0, density, 0, 0)
     executeDrawCommands(ctx, commands, frame.tick, scale)
   })
 
@@ -118,20 +137,39 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
   const displayWidth = CANVAS_WIDTH * scale
   const displayHeight = CANVAS_HEIGHT * scale
 
-  const award = waveAward(state)
+  const banner = chapterBanner(state)
+  // A named save replaces the generic award. Older snapshots still carry
+  // the original team award, including perfect waves.
+  const award = state.status === 'wipe_exit' ? banner || waveAward(state) : ''
+  const message = state.status === 'playing' ? banner : ''
+  const notice = state.chapter?.notice
+  const callout = (
+    <output className="chapter-banner" data-art={artStyle} aria-atomic="true">
+      {message && (
+        <span data-testid="chapter-banner" data-kind={notice?.text === message ? notice.kind : undefined}>
+          {message}
+        </span>
+      )}
+    </output>
+  )
   const seats = <ReservedSeats state={state} playerId={playerId} />
   const board = (
-    <div className="game-board" style={{ position: 'relative', width: displayWidth, height: displayHeight }}>
+    <div
+      className="game-board"
+      data-art={artStyle}
+      style={{ position: 'relative', width: displayWidth, height: displayHeight }}
+    >
       <canvas
         ref={canvasRef}
-        width={CANVAS_WIDTH}
-        height={CANVAS_HEIGHT}
+        width={CANVAS_WIDTH * density}
+        height={CANVAS_HEIGHT * density}
+        data-art={artStyle}
         data-testid="game-canvas"
         style={{
           display: 'block',
           width: displayWidth,
           height: displayHeight,
-          imageRendering: 'pixelated',
+          imageRendering: cel ? 'auto' : 'pixelated',
         }}
       />
       {/* HUD is rendered on canvas via buildDrawCommands */}
@@ -150,13 +188,23 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
       {board}
     </div>
   )
-  if (touch) return playfield
+  if (touch) {
+    return (
+      <div className="touch-playfield">
+        {playfield}
+        {callout}
+      </div>
+    )
+  }
 
   // The bottom of the canvas belongs to player numbers and respawn labels.
   return (
     <div className="desktop-game">
       {playfield}
-      {seats}
+      <div className="game-status">
+        {seats}
+        {callout}
+      </div>
       <HintsBar screen="game" hints={GAME_HINTS} />
     </div>
   )

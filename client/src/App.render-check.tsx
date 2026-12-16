@@ -16,11 +16,15 @@ import { describe, test, expect, mock, afterEach, spyOn } from 'bun:test'
 import { useEffect, useState } from 'react'
 import { KeyEvent, parseKeypress } from '@opentui/core'
 import { GAME_STATE_DEFAULTS } from '../../shared/state-defaults'
+import { matchHighlight, waveBrief, waveTitle } from '../../shared/chapter'
 import { createTeamStats } from '../../shared/team'
-import type { ClientMessage, GameState, GameStatus, Player } from '../../shared/types'
+import type { ClientMessage, GameState, GameStatus, Player, ServerEvent } from '../../shared/types'
+import { DissolveSystem } from './animation/dissolve'
+import { composeDigits } from './digitFont'
+import { supportsBraille } from './terminal'
 
 let initialState: GameState | null = null
-let pushState: ((s: GameState) => void) | null = null
+let pushState: ((s: GameState, event?: ServerEvent) => void) | null = null
 const sent: ClientMessage[] = []
 const shot = mock(() => {})
 const move = mock(() => {})
@@ -29,21 +33,27 @@ const disconnected = mock(() => {})
 mock.module('./hooks/useGameConnection', () => ({
   useGameConnection: () => {
     const [state, setState] = useState<GameState | null>(initialState)
+    const [prevState, setPrevState] = useState<GameState | null>(null)
+    const [lastEvent, setLastEvent] = useState<ServerEvent | null>(null)
     useEffect(
       () => () => {
         disconnected()
       },
       [],
     )
-    pushState = setState
+    pushState = (next, event) => {
+      setPrevState(state)
+      if (event) setLastEvent(event)
+      setState(next)
+    }
     return {
       getRenderState: () => state,
-      prevState: null,
+      prevState,
       playerId: 'p1',
       connected: true,
       reconnecting: false,
       error: null,
-      lastEvent: null,
+      lastEvent,
       send: (msg: ClientMessage) => sent.push(msg),
       updateInput: () => {},
       move,
@@ -130,7 +140,7 @@ async function mountApp(props: { roomCode?: string; solo?: boolean }) {
     act(() => {
       setup.renderer.keyInput.emit('keypress', new KeyEvent({ ...parseKeypress(key)!, repeated: true }))
     })
-  const sync = (state: GameState) => act(() => pushState?.(state))
+  const sync = (state: GameState, event?: ServerEvent) => act(() => pushState?.(state, event))
   return { frame, press, repeat, sync, renderer: setup.renderer }
 }
 
@@ -171,6 +181,26 @@ describe('TUI App renders one screen per GameStatus', () => {
     const lines = (await app.frame()).split('\n').map((l) => l.trim())
     const nextText = lines.slice(lines.indexOf(COUNTDOWN) + 1).find(Boolean)
     expect(nextText).toBe('3')
+  })
+
+  test('the wave card keeps the chapter title and hint clear of the digits and border', async () => {
+    initialState = stateFor('wipe_hold')
+    const app = await mountApp({ roomCode: 'TEST01' })
+    for (const wave of [1, 2, 3, 4, 5, 6, 7, 8, 17]) {
+      app.sync({ ...initialState, wipeWaveNumber: wave })
+      const frame = await app.frame()
+      checkAscii(frame)
+      expect(frame).toContain(WAVE_BANNER)
+      const lines = frame.split('\n')
+      const firstDigitRow = lines.findIndex((line) => line.includes(WAVE_BANNER)) + 2
+      const digits = composeDigits(wave, !supportsBraille())
+      for (const [i, row] of digits.text.split('\n').entries()) {
+        expect(lines[firstDigitRow + i]).toContain(row.trim())
+      }
+      expect(frame).toContain(` ${waveTitle(wave)} `)
+      expect(frame).toContain(` ${waveBrief(wave)} `)
+      expect(frame).not.toContain(GAME_HUD)
+    }
   })
 })
 
@@ -243,6 +273,63 @@ function checkAscii(frame: string) {
 }
 
 describe('TUI multiplayer navigation at 120x36', () => {
+  test('capture and rescue do not flash the damage border or explode the missing ship', async () => {
+    const game = teamGame('playing')
+    initialState = game
+    const app = await mountApp({ roomCode: game.roomCode })
+    const spawn = spyOn(DissolveSystem.prototype, 'spawn')
+    const borderRed = () => app.renderer.currentRenderBuffer.buffers.fg[4 * (120 + 1)]
+    try {
+      await app.frame()
+      const normal = borderRed()
+      const sync = async (tick: number, player: Player) => {
+        // Include a stale event to exercise the shrapnel guard independently of life loss.
+        app.sync(
+          { ...game, tick, players: { ...game.players, p1: player } },
+          { type: 'event', name: 'player_died', data: { playerId: 'p1' } },
+        )
+        await app.frame()
+      }
+      await sync(1, { ...alice, alive: false, captured: true })
+      expect(borderRed()).toBe(normal)
+      await sync(2, { ...alice, alive: false, rescueY: 30, respawnAtTick: 3 })
+      expect(borderRed()).toBe(normal)
+      expect(spawn).not.toHaveBeenCalled()
+      app.sync({ ...game, tick: 3 })
+      await sync(4, { ...alice, alive: false, lives: alice.lives - 1, respawnAtTick: 34 })
+      expect(borderRed()).toBeGreaterThan(normal)
+      expect(spawn).toHaveBeenCalledTimes(1)
+    } finally {
+      spawn.mockRestore()
+    }
+  })
+
+  test('four personal highlights stay with their ranked players and leave room for rematch controls', async () => {
+    const results = teamGame('game_over')
+    const { p1, p2, p3, p4 } = results.players
+    p1.savedWave = 7
+    p2.rescues = 2
+    p3.interceptions = 3
+    p4.shots = 12
+    p4.hits = 9
+    p4.rejoinUntil = Date.now() + 30_000
+    initialState = results
+    const app = await mountApp({ roomCode: results.roomCode })
+    const frame = await app.frame()
+    checkAscii(frame)
+    const lines = frame.split('\n')
+    for (const p of Object.values(results.players)) {
+      const rank = lines.findIndex((line) => line.includes(`P${p.slot} ${p.name}`))
+      expect(lines[rank]).toContain(`${p.kills} kills`)
+      expect(matchHighlight(p)).toBeTruthy()
+      expect(lines[rank + 1]).toContain(matchHighlight(p))
+    }
+    expect(frame).toContain('TEAM ACCURACY 40%')
+    expect(frame).toContain('Seats reserved: P4')
+    expect(frame).toContain('> [R] Vote for Rematch')
+    expect(frame).toContain('Enter Select')
+  })
+
   test('R and menu actions vote and withdraw in place until the server returns the team unready', async () => {
     const results = teamGame('game_over')
     initialState = { ...results, readyPlayerIds: ['p2'] }

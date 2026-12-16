@@ -17,6 +17,7 @@ import {
   createBarrierSegments,
   getBarriers,
 } from '../../../shared/types'
+import { createTeamStats } from '../../../shared/team'
 import { GAME_STATE_DEFAULTS } from '../../../shared/state-defaults'
 import { gameReducer } from '../game/reducer'
 import { getScaledConfig, getPlayerSpawnX } from '../game/scaling'
@@ -112,6 +113,7 @@ export function buildInitialSimState(difficulty: DifficultyConfig, playerCount: 
     ...GAME_STATE_DEFAULTS,
     roomCode: 'SIM000',
     mode: playerCount === 1 ? 'solo' : 'coop',
+    ...(playerCount > 1 && { teamStats: createTeamStats() }),
     status: 'wipe_hold',
     tick: 0,
     rngSeed: seed,

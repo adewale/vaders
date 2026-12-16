@@ -43,7 +43,7 @@ describe('audio triggers → web adapter wiring', () => {
     for (const sound of triggers.sounds) {
       fakeAudio.play(sound)
     }
-    if (triggers.startMusic && curr) fakeAudio.startMusic(curr.wave)
+    if (triggers.startMusic && curr) fakeAudio.startMusic(curr.wave, triggers.musicTrack)
     if (triggers.stopMusic) fakeAudio.stopMusic()
   }
 
@@ -74,7 +74,7 @@ describe('audio triggers → web adapter wiring', () => {
     const reveal = baseState({ status: 'wipe_reveal', wave: 2 })
     const playing = baseState({ status: 'playing', wave: 2 })
     playTriggers(reveal, playing, null)
-    expect(fakeAudio.startMusic).toHaveBeenCalledExactlyOnceWith(2)
+    expect(fakeAudio.startMusic).toHaveBeenCalledExactlyOnceWith(2, 'normal')
     expect(fakeAudio.stopMusic).not.toHaveBeenCalled()
 
     playTriggers(playing, baseState({ status: 'game_over', wave: 2 }), null)

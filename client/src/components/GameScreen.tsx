@@ -3,24 +3,27 @@
 
 import { useEffect, useRef } from 'react'
 import { TextAttributes } from '@opentui/core'
-import type { GameState, Player, BarrierEntity, ClassicAlienType, UFOEntity, AlienEntity } from '../../../shared/types'
+import type { GameState, Player, BarrierEntity, UFOEntity } from '../../../shared/types'
 import { LAYOUT, getAliens, getBullets, getBarriers, getUFOs } from '../../../shared/types'
 import type { ServerEvent } from '../../../shared/protocol'
 import { waveAward } from '../../../shared/team'
+import { chapterBanner, clearTitle, lastStand } from '../../../shared/chapter'
 import { getSprites, SPRITE_SIZE, COLORS, GRADIENT_COLORS, getPlayerColor, getAnimationFrame } from '../sprites'
+import { interpolateGradient } from '../gradient'
 import { isTeamGame, localStatus, shipMarkers, shipStatus, type ShipMarker } from '../gameReadability'
 import { MusicManager } from '../audio/MusicManager'
 import { ASCII_BORDER, ASCII_SYMBOLS, UNICODE_SYMBOLS } from '../capabilities'
 import { TeamControls } from './TeamControls'
+import { AlienSprite, DiveLock, TractorBeam } from './AlienSprite'
 import { useTerminalSize } from '../hooks/useTerminalSize'
-import { useEntranceAnimation } from '../hooks/useEntranceAnimation'
 import { useInterpolation } from '../hooks/useInterpolation'
 import { useDissolveEffects } from '../hooks/useDissolveEffects'
 import { isReduceMotionEnabled, useDamageFeedback } from '../hooks/useDamageFeedback'
 import { waveClearFrame } from '../../../client-core/src/animation/waveTheme'
 import { useStarfield } from '../hooks/useStarfield'
 import { starX } from '../animation/starfield'
-import { formationPose } from '../../../client-core/src/animation/formation'
+import { armourGlint, chargingSalvo } from '../../../client-core/src/animation/encounters'
+import { formationPose, formationY } from '../../../client-core/src/animation/formation'
 import { convertColorForTerminal, getTerminalCapabilities, supportsBraille } from '../terminal'
 
 // Terminal-compatible color cycling effects
@@ -28,6 +31,7 @@ import { getUFOColor } from '../effects'
 
 const MARKER_Y = LAYOUT.PLAYER_Y + SPRITE_SIZE.player.height
 const BACKGROUND = '#080d19'
+const STAND_PULSE = interpolateGradient(['#703b10', BACKGROUND, '#703b10'], 31)
 
 interface GameScreenProps {
   state: GameState
@@ -55,8 +59,7 @@ export function GameScreen({
   const shots = getSprites().bullet
 
   const { entities, players, score, wave, mode, status } = state
-  const aliens = getAliens(entities)
-  const pose = formationPose(aliens)
+  const aliens = getAliens(entities).filter((a) => a.alive)
   const bullets = getBullets(entities)
   const barriers = getBarriers(entities)
   const ufos = getUFOs(entities)
@@ -64,51 +67,6 @@ export function GameScreen({
   const currentPlayer = players[currentPlayerId]
   const myLives = currentPlayer?.lives ?? 0
   const maxLives = state.maxLives
-
-  // ─── Entrance Animation ─────────────────────────────────────────────────────
-  const { start: startEntrance, getPosition: getEntrancePosition, isRunning: entranceRunning } = useEntranceAnimation()
-  const entranceStartedForWaveRef = useRef<number | null>(null)
-
-  // Start entrance animation when in wipe_reveal status
-  // Note: GameScreen may mount directly into wipe_reveal (from App.tsx), so we
-  // track by wave number rather than status transitions
-  useEffect(() => {
-    if (status === 'wipe_reveal' && entranceStartedForWaveRef.current !== wave) {
-      entranceStartedForWaveRef.current = wave
-      const enteringAliens = aliens
-        .filter((a) => a.alive)
-        .map((a) => ({
-          id: a.id,
-          row: a.row,
-          col: a.col,
-          targetX: a.x,
-          targetY: a.y,
-        }))
-      if (enteringAliens.length > 0) {
-        startEntrance(enteringAliens)
-      }
-    }
-  }, [status, wave, aliens, startEntrance])
-
-  // Get visual position for an alien (uses entrance animation if running)
-  const getAlienVisualPosition = (alien: AlienEntity): { x: number; y: number } => {
-    // During entrance animation, use animated position
-    if (entranceRunning) {
-      const pos = getEntrancePosition(alien.id)
-      if (pos) {
-        return { x: pos.x, y: pos.y }
-      }
-    }
-
-    // During wipe_reveal before animation has started, hide aliens off-screen
-    // This prevents a flash of aliens at their final positions on the first render
-    if (status === 'wipe_reveal' && entranceStartedForWaveRef.current !== wave) {
-      return { x: alien.x, y: -5 }
-    }
-
-    // Default to server position
-    return { x: alien.x, y: alien.y }
-  }
 
   // ─── Movement Interpolation ───────────────────────────────────────────────────
   const { updateEntities, getPosition: getInterpolatedPosition, markTick } = useInterpolation()
@@ -163,10 +121,13 @@ export function GameScreen({
   // ─── Starfield Background ─────────────────────────────────────────────────
   const getStarCells = useStarfield({ unicode: caps.supportsUnicode })
   const reducedMotion = isReduceMotionEnabled()
-  const starTick = reducedMotion ? 0 : state.tick
-  const starCells = getStarCells(starTick, wave)
+  const motionTick = reducedMotion ? 0 : state.tick
+  const pose = formationPose(aliens, motionTick)
+  const salvo = chargingSalvo(state)
+  const starCells = getStarCells(motionTick, wave)
   const clear = status === 'wipe_exit' ? waveClearFrame(wave, state.wipeTicksRemaining, reducedMotion) : null
-  const award = clear && waveAward(state)
+  const award = clear && (chapterBanner(state) || waveAward(state))
+  const survivor = lastStand(state)
 
   // ─── Dissolve Effects ──────────────────────────────────────────────────────
   const { cells: dissolveCells } = useDissolveEffects(state, prevState, lastEvent)
@@ -260,7 +221,7 @@ export function GameScreen({
               key={`s-${star.x}-${star.y}`}
               position="absolute"
               top={star.y}
-              left={Math.floor(starX(star, starTick, gameWidth))}
+              left={Math.floor(starX(star, motionTick, gameWidth))}
               fg={convertColorForTerminal(star.color, caps)}
             >
               {star.char}
@@ -285,13 +246,26 @@ export function GameScreen({
               <UFOSprite key={`ufo-${ufo.id}`} ufo={ufo} tick={state.tick} />
             ))}
 
-          {/* Aliens - 2 line braille sprites (with entrance animation) */}
-          {aliens
-            .filter((a) => a.alive)
-            .map((alien) => {
-              const pos = getAlienVisualPosition(alien)
-              return <AlienSprite key={`alien-${alien.id}`} x={pos.x} y={pos.y} type={alien.type} pose={pose} />
-            })}
+          {status === 'playing' &&
+            aliens.map((alien) =>
+              alien.beamUntil !== undefined && state.tick < alien.beamUntil ? (
+                <TractorBeam key={`beam-${alien.id}`} alien={alien} motionTick={motionTick} tick={state.tick} />
+              ) : alien.flight ? (
+                <DiveLock key={`lock-${alien.id}`} alien={alien} tick={state.tick} />
+              ) : null,
+            )}
+
+          {aliens.map((alien) => (
+            <AlienSprite
+              key={`alien-${alien.id}`}
+              x={alien.x}
+              y={Math.round(formationY(alien, state))}
+              alien={alien}
+              pose={pose}
+              glint={armourGlint(alien, state.tick, reducedMotion)}
+              salvo={salvo}
+            />
+          ))}
 
           {/* Barriers - 2 line sprites */}
           {barriers.map((barrier) => (
@@ -335,7 +309,7 @@ export function GameScreen({
               zIndex={7}
             >
               <text bg={BACKGROUND} fg={caps.supportsTrueColor ? clear.color : '#ffffff'}>
-                <b>WAVE CLEARED!</b>
+                <b>{clearTitle(wave)}</b>
               </text>
               {award && (
                 <text bg={BACKGROUND} fg={COLORS.ui.score}>
@@ -345,8 +319,18 @@ export function GameScreen({
             </box>
           )}
 
+          {roster.map((player) =>
+            !player.alive && player.rescueY !== undefined ? (
+              <ReturningShip key={player.id} player={player} y={player.rescueY} />
+            ) : null,
+          )}
           {markers.map((marker) => (
-            <PlayerShip key={marker.player.id} marker={marker} tick={state.tick} />
+            <PlayerShip
+              key={marker.player.id}
+              marker={marker}
+              tick={state.tick}
+              glow={marker.player.id === survivor?.id ? STAND_PULSE[motionTick % STAND_PULSE.length] : undefined}
+            />
           ))}
 
           {/* A single solid cell for danger, above debris, ships and crossing friendly shots. */}
@@ -388,24 +372,29 @@ export function GameScreen({
 
 // ─── Game Sprites ──────────────────────────────────────────────────────────────
 
-// 2-line alien sprite with animation frames and gradient colors
-function AlienSprite({ x, y, type, pose }: { x: number; y: number; type: ClassicAlienType; pose: 'a' | 'b' }) {
-  const frame = getSprites().alien[type][pose]
-  const gradient = GRADIENT_COLORS.alien[type]
+// Rescues descend at server coordinates without a marker or respawn ghost on the ground.
+function ReturningShip({ player, y }: { player: Player; y: number }) {
+  const sprite = getSprites().player.a
   return (
-    <box position="absolute" top={y} left={x} flexDirection="column">
-      <text fg={gradient.bright}>{frame[0]}</text>
-      <text fg={getTerminalCapabilities().supportsTrueColor ? gradient.dark : gradient.bright}>{frame[1]}</text>
-    </box>
+    <text
+      position="absolute"
+      top={Math.round(y)}
+      left={player.x - Math.floor(SPRITE_SIZE.player.width / 2)}
+      fg={getPlayerColor(player.slot)}
+      zIndex={1}
+    >
+      {`v${sprite[0].slice(1, -1)}v\n${sprite[1]}`}
+    </text>
   )
 }
 
-function PlayerShip({ marker, tick }: { marker: ShipMarker; tick: number }) {
+function PlayerShip({ marker, tick, glow }: { marker: ShipMarker; tick: number; glow?: string }) {
   const { player, local, x, left, label } = marker
   const shield = shipStatus(player, tick) === 'SHIELD'
   const color = getPlayerColor(player.slot)
   const sprite = getSprites().player.a
-  const top = shield ? `[${sprite[0].slice(1, -1)}]` : sprite[0]
+  const nose = sprite[0].slice(1, -1)
+  const top = shield ? `[${nose}]` : glow ? `>${nose}<` : sprite[0]
 
   return (
     <>
@@ -420,10 +409,15 @@ function PlayerShip({ marker, tick }: { marker: ShipMarker; tick: number }) {
       >
         {player.alive ? (
           <>
-            <text fg={shield ? COLORS.ui.selectedText : GRADIENT_COLORS.player[player.slot].bright} bg={BACKGROUND}>
+            <text
+              fg={shield ? COLORS.ui.selectedText : GRADIENT_COLORS.player[player.slot].bright}
+              bg={glow ?? BACKGROUND}
+            >
               {top}
             </text>
-            <text fg={color}>{sprite[1]}</text>
+            <text fg={color} bg={glow}>
+              {sprite[1]}
+            </text>
           </>
         ) : (
           <text fg={COLORS.ui.label} top={1}>
@@ -467,7 +461,9 @@ function PlayerScores({
         const status = local ? '' : shipStatus(p, tick)
         const tag = `${local ? '^' : ''}P${p.slot} `
         const stats = `:${p.kills} ${heart}${p.lives}`
-        const name = status || p.name.replace(/\s/g, ' ')
+        // At four players there are seven cells beside a three-digit kill count.
+        const name =
+          status === 'CAPTURED' ? 'HELD' : status === 'RETURNING' ? 'RESCUED' : status || p.name.replace(/\s/g, ' ')
         return (
           <box key={p.id} flexDirection="row" width={width} height={1} paddingLeft={1} justifyContent="flex-end">
             <text fg={getPlayerColor(p.slot)}>{tag}</text>

@@ -1,0 +1,149 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { compactSync, decodeCompactSync, packSync } from '../../../shared/sync'
+import { createAlienFormation, createBarrierSegments, LAYOUT, type GameState } from '../../../shared/types'
+import { coopBullet, coopState } from '../testing/coopFixture'
+import { buildDrawCommands, CELL_H, CELL_W, resetEffects, setReduceMotion } from './canvasRenderer'
+import * as actors from './celActors'
+
+beforeEach(() => {
+  vi.spyOn(actors, 'celActorsReady').mockReturnValue(true)
+})
+afterEach(() => {
+  resetEffects()
+  setReduceMotion(false)
+  vi.restoreAllMocks()
+})
+
+const draw = (state: GameState, before?: GameState) => buildDrawCommands(state, 'player-2', before, 0.6, 0.25, 'cel')
+
+it('keeps authoritative ship footprints, the full beam lane, overlapping badges and shield timing in all wire formats', () => {
+  const [ship] = createAlienFormation(1, 1)
+  const state = coopState(4, {
+    tick: 133,
+    wave: 7,
+    entities: [
+      { ...ship, role: 'captor', x: 34, y: 21, beamUntil: 149 },
+      { kind: 'barrier', id: 'wall', x: 52, segments: createBarrierSegments() },
+      coopBullet(3, { id: 'p3' }),
+    ],
+  })
+  state.players['player-1'].x = state.players['player-2'].x
+  state.players['player-2'].invulnerableUntilTick = 153
+  const original = JSON.stringify(state)
+  const classic = buildDrawCommands(state, 'player-2', null, 0.6)
+  const bounds = (commands: typeof classic) =>
+    commands
+      .filter((c) => c.type === 'sprite' && !c.kind)
+      .map((c) => c.type === 'sprite' && [c.x, c.y, c.width, c.height])
+  const frame = draw(state)
+  expect(bounds(frame)).toEqual(bounds(classic))
+  expect(frame).toContainEqual({
+    type: 'cel',
+    kind: 'beam',
+    x: 34 * CELL_W,
+    y: 23 * CELL_H,
+    width: LAYOUT.ALIEN_WIDTH * CELL_W,
+    height: (LAYOUT.PLAYER_Y - 23) * CELL_H,
+    tick: state.tick,
+  })
+  expect(frame.filter((c) => 'kind' in c && c.kind === 'player-overlap-number')).toHaveLength(2)
+  for (const kind of ['player-local-marker', 'player-shield-label', 'tractor-time', 'bunkers']) {
+    expect(frame.some((c) => 'kind' in c && c.kind === kind)).toBe(true)
+  }
+  expect(frame).toContainEqual(expect.objectContaining({ type: 'cel', kind: 'hud', local: 'player-2', small: true }))
+  expect(JSON.stringify(state)).toBe(original)
+  for (const snapshot of [compactSync(state), packSync(compactSync(state))]) {
+    resetEffects()
+    const decoded = draw(decodeCompactSync(JSON.parse(JSON.stringify(snapshot)), state))
+    // Some fields that are omitted on the wire have defaults on decode.
+    const visual = (commands: typeof frame) =>
+      commands.map((c) => {
+        if (c.type === 'cel' && (c.kind === 'hud' || c.kind === 'bunkers')) {
+          return { ...c, state: [c.state.score, c.state.wave, c.state.entities, c.state.players] }
+        }
+        return c
+      })
+    expect(visual(decoded)).toEqual(visual(frame))
+  }
+})
+
+it('interpolates shots with the existing clock and keeps hostile heads above the explosion', () => {
+  const [target] = createAlienFormation(1, 1)
+  const shot = coopBullet(2, { id: 'ab_49_e_6_-3', ownerId: null, dy: 1, y: 16 })
+  const before = coopState(2, { wave: 8, tick: 50, entities: [{ ...target, role: 'core' }, shot] })
+  const state = {
+    ...before,
+    tick: 51,
+    entities: [{ ...shot, y: 18 }, { ...shot, id: 'ab_49_e_17', x: 23 }, coopBullet(2), coopBullet(1)],
+  }
+  const frame = draw(state, before)
+  const bursts = frame.filter((c) => c.type === 'cel' && c.kind === 'burst')
+  expect(bursts).toHaveLength(1)
+  const index = frame.findIndex((c) => c.type === 'cel' && c.kind === 'bolt' && c.tint === null)
+  expect(frame[index]).toMatchObject({ heavy: true, y: 17 * CELL_H, small: true })
+  expect(index).toBeGreaterThan(frame.indexOf(bursts[0]))
+  expect(frame).toContainEqual(expect.objectContaining({ kind: 'bolt', tint: null, heavy: false, x: 23.5 * CELL_W }))
+  const shots = frame.flatMap((c) => (c.type === 'cel' && c.kind === 'bolt' && c.tint ? [c.tint] : []))
+  expect(new Set(shots).size).toBe(2)
+  expect(draw(state, before).filter((c) => c.type === 'cel' && c.kind === 'burst')).toEqual(bursts)
+  expect(draw({ ...state, tick: 1 }).some((c) => c.type === 'cel' && c.kind === 'burst')).toBe(false)
+})
+
+it('keeps the old sky through wave exit and changes it behind the wipe, with a static reduced-motion version', () => {
+  const state = coopState(2, { status: 'wipe_exit', wave: 9, wipeWaveNumber: 9, wipeTicksRemaining: 4, tick: 201 })
+  const exit = draw(state)
+  expect(exit[1]).toMatchObject({ kind: 'sky', wave: 8 })
+  expect(exit.at(-1)).toMatchObject({ kind: 'wipe', progress: 0.5 })
+  const hold = draw({ ...state, status: 'wipe_hold', wipeTicksRemaining: 45, tick: 205 })
+  expect(hold[1]).toMatchObject({ kind: 'sky', wave: 9 })
+  expect(hold.at(-1)).toMatchObject({ kind: 'wipe', progress: 1 })
+  setReduceMotion(true)
+  const still = draw({ ...state, status: 'wipe_hold', wipeTicksRemaining: 45, tick: 205 })
+  expect(still[1]).toMatchObject({ kind: 'sky', tick: 0 })
+  expect(still.at(-1)).toMatchObject({ kind: 'announce', wave: 9, tick: 0 })
+})
+
+it('can play while the sheet is unavailable and upgrade on the next paint without a server update', () => {
+  const state = coopState(2, { wave: 1, entities: createAlienFormation(1, 1) })
+  const sprite = () => draw(state).find((c) => c.type === 'sprite')
+  vi.mocked(actors.celActorsReady).mockReturnValue(false)
+  expect(sprite()?.pixels).toBeDefined()
+  expect(sprite()?.celActor).toBeUndefined()
+  vi.mocked(actors.celActorsReady).mockReturnValue(true)
+  expect(sprite()?.celActor).toBeDefined()
+  expect(buildDrawCommands(state, null).some((c) => c.type === 'cel')).toBe(false)
+})
+
+it('only surrounds a shared hull with a shield if the local ship is protected', () => {
+  const state = coopState(2, { tick: 50 })
+  state.players['player-1'].invulnerableUntilTick = 100
+  state.players['player-2'].x = state.players['player-1'].x
+  const remote = draw(state)
+  expect(remote.some((c) => c.type === 'cel' && c.kind === 'bubble')).toBe(false)
+  expect(remote.some((c) => 'kind' in c && c.kind === 'player-shield-tab')).toBe(true)
+  state.players['player-2'].invulnerableUntilTick = 75
+  expect(draw(state).filter((c) => c.type === 'cel' && c.kind === 'bubble')).toHaveLength(1)
+})
+
+it('banks divers only before they commit to a lane and retains their lock in reduced motion', () => {
+  const [ship] = createAlienFormation(1, 1)
+  const state = coopState(2, {
+    wave: 5,
+    tick: 36,
+    entities: [
+      {
+        ...ship,
+        role: 'hunter',
+        flight: { phase: 'dive', start: 6, homeX: 15, homeY: 12, fromX: 15, fromY: 12, target: 2, aim: 62, bend: 8 },
+      },
+    ],
+  })
+  const enemy = () => draw(state).find((c) => c.type === 'sprite')
+  expect(enemy()?.bank).toBeGreaterThan(0)
+  state.tick = 50
+  expect(enemy()?.bank).toBe(0)
+  setReduceMotion(true)
+  const frame = draw(state)
+  expect(frame.some((c) => c.type === 'cel' && c.kind === 'wake')).toBe(false)
+  expect(frame.some((c) => 'kind' in c && c.kind === 'dive-lock')).toBe(true)
+})

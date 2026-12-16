@@ -1,0 +1,42 @@
+{
+  "tile": [
+    56,
+    32
+  ],
+  "poseRows": {
+    "a": 0,
+    "b": 3
+  },
+  "rows": [
+    [
+      "Pilot",
+      "Pilot-2",
+      "Pilot-3",
+      "Pilot-4",
+      "Squid",
+      "Crab",
+      "Octopus",
+      "Saucer"
+    ],
+    [
+      "Diver",
+      "Hunter",
+      "Escort",
+      "Weaver",
+      "Splitter",
+      "Shard",
+      "Commander",
+      "Captor"
+    ],
+    [
+      "Flagship"
+    ]
+  ],
+  "flagship": [
+    "leftTip",
+    "leftWing",
+    "core",
+    "rightWing",
+    "rightTip"
+  ]
+}

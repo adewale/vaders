@@ -5,19 +5,24 @@ export function isTeamGame(state: GameState): boolean {
 }
 
 function willRespawn(player: Player) {
-  return player.lives > 0 && player.respawnAtTick !== null
+  return !player.captured && player.rescueY === undefined && player.lives > 0 && player.respawnAtTick !== null
 }
 
 export function shipStatus(player: Player, tick: number) {
-  if (!player.alive) return willRespawn(player) ? 'RESPAWN' : 'OUT'
+  if (!player.alive) {
+    if (player.rescueY !== undefined) return 'RETURNING'
+    if (player.captured) return 'CAPTURED'
+    return willRespawn(player) ? 'RESPAWN' : 'OUT'
+  }
   if (player.invulnerableUntilTick !== null && tick < player.invulnerableUntilTick) return 'SHIELD'
   return ''
 }
 
 export function localStatus(player: Player, tick: number, tickIntervalMs: number): string {
   const status = shipStatus(player, tick)
+  if (status !== 'RESPAWN' && status !== 'SHIELD') return status
   const until = status === 'RESPAWN' ? player.respawnAtTick : player.invulnerableUntilTick
-  if (!status || status === 'OUT' || until === null || until <= tick) return status
+  if (until === null || until <= tick) return status
   // Round up so the final tick of protection never reads "0.0s".
   const tenths = Math.ceil(((until - tick) * tickIntervalMs) / 100)
   return `${status} ${(tenths / 10).toFixed(1)}s`

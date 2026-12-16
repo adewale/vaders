@@ -5,7 +5,62 @@
 // usage — there's only ever one instance. Each test saves and restores state
 // (e.g., wasMuted) to avoid cross-test pollution.
 
-import { describe, test, expect } from 'bun:test'
+import { afterAll, describe, test, expect, mock, spyOn } from 'bun:test'
+import type { Subprocess } from 'bun'
+import * as players from './audioPlayers'
+import { clearChapterAudio } from './chapterAudio'
+
+afterAll(clearChapterAudio)
+
+test('switches tracks once, ignores stale process exits and resumes the selected track after mute', async () => {
+  const { MusicManager } = await import('./MusicManager')
+  const manager = MusicManager.getInstance()
+  const muted = manager.isMuted()
+  const player = { player: 'test-player', args: [] }
+  const normal = spyOn(players, 'resolveMusicPlayer').mockReturnValue(player)
+  const wav = spyOn(players, 'resolveWavPlayer').mockReturnValue(player)
+  const children: { kill: ReturnType<typeof mock>; exit: (code: number) => void }[] = []
+  const spawn = spyOn(Bun, 'spawn').mockImplementation(() => {
+    const kill = mock()
+    const exited = new Promise<number>((exit) => children.push({ kill, exit }))
+    return { kill, exited } as unknown as Subprocess
+  })
+  try {
+    manager.stop()
+    manager.setMuted(false)
+    await manager.start()
+    await manager.start('last_stand')
+    await manager.start('last_stand')
+    expect(children).toHaveLength(2)
+    expect(children[0].kill).toHaveBeenCalledTimes(1)
+    expect(wav).toHaveBeenCalledTimes(1)
+    children[0].exit(1)
+    await Promise.resolve()
+    expect(manager.isCurrentlyPlaying()).toBe(true)
+    expect(manager.hasError()).toBe(false)
+
+    manager.setMuted(true)
+    expect(children[1].kill).toHaveBeenCalledTimes(1)
+    expect(manager.isCurrentlyPlaying()).toBe(false)
+    manager.setMuted(false)
+    await manager.start()
+    expect(wav).toHaveBeenCalledTimes(2)
+
+    manager.toggleMute()
+    await manager.start('normal')
+    expect(children).toHaveLength(3)
+    manager.toggleMute()
+    await manager.start()
+    expect(normal).toHaveBeenCalledTimes(2)
+    expect(children).toHaveLength(4)
+  } finally {
+    manager.stop()
+    manager.setMuted(muted)
+    spawn.mockRestore()
+    normal.mockRestore()
+    wav.mockRestore()
+  }
+})
 
 // ─── MusicManager Singleton Tests ────────────────────────────────────────────
 

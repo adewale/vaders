@@ -41,7 +41,7 @@ function bitmapToBraille(dots: boolean[][]): string {
 
 /** Convert a pixel grid (rows × cols) into braille character lines.
  *  Each braille char represents a 2×4 block of pixels. */
-function pixelsToBraille(pixels: number[][]): string[] {
+export function pixelsToBraille(pixels: number[][]): string[] {
   const rows = pixels.length
   const cols = pixels[0]?.length ?? 0
   const brailleRows = Math.ceil(rows / 4)

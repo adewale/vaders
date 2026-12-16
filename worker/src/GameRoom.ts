@@ -1107,7 +1107,8 @@ export class GameRoom extends DurableObject<Env> {
     // game is self-describing and the reducer reads it per tick.
     this.game.difficulty = this.resolveDifficultyConfig()
     this.game.mode = playerCount > 1 ? 'coop' : 'solo'
-    if (playerCount > 1) this.game.teamStats = createTeamStats()
+    this.game.chapter = undefined
+    this.game.teamStats = playerCount > 1 ? createTeamStats() : undefined
     const scaled = getScaledConfig(playerCount, 1, this.game.difficulty)
 
     debugLog('[GAME_START]', {
@@ -1136,12 +1137,15 @@ export class GameRoom extends DurableObject<Env> {
     this.game.result = null
     const roster = Object.values(this.game.players).sort((a, b) => a.slot - b.slot)
     for (const [index, player] of roster.entries()) {
-      player.x = getPlayerSpawnX(index + 1, playerCount, this.game.config.width)
-      player.lives = this.game.lives
-      player.kills = 0
-      player.alive = true
-      player.respawnAtTick = null
-      player.invulnerableUntilTick = null
+      const x = getPlayerSpawnX(index + 1, playerCount, this.game.config.width)
+      // Recreate the match fields together so no rescue, shot queue or
+      // personal highlight survives a rematch. Keep connection ownership.
+      this.game.players[player.id] = {
+        ...lobbyPlayer(player.id, player.name, player.slot, x),
+        lives: this.game.lives,
+        lastActiveTick: player.lastActiveTick,
+        rejoinUntil: player.rejoinUntil,
+      }
     }
     this.game.tick = 0
     this.game.wipeTicksRemaining = WIPE_TIMING.HOLD_TICKS

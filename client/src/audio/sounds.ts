@@ -3,24 +3,16 @@
 
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import type { SoundEvent } from '../../../client-core/src/audio/triggers'
+import { chapterAudioPath } from './chapterAudio'
 
 // Get the directory of this file (works in both Bun and Node ESM)
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
-export type SoundName =
-  | 'shoot'
-  | 'alien_killed'
-  | 'player_died'
-  | 'wave_complete'
-  | 'game_over'
-  | 'menu_select'
-  | 'menu_navigate'
-  | 'countdown_tick'
-  | 'game_start'
-  | 'ufo'
+export type SoundName = SoundEvent
 
-// Sound file paths relative to client/sounds/
+// Static samples and lazily rendered chapter effects.
 export const SOUND_FILES: Record<SoundName, string> = {
   shoot: join(__dirname, '../../sounds/shoot.wav'),
   alien_killed: join(__dirname, '../../sounds/alien_killed.wav'),
@@ -32,6 +24,24 @@ export const SOUND_FILES: Record<SoundName, string> = {
   countdown_tick: join(__dirname, '../../sounds/countdown_tick.wav'),
   game_start: join(__dirname, '../../sounds/game_start.wav'),
   ufo: join(__dirname, '../../sounds/ufo.wav'),
+  get dive_warning() {
+    return chapterAudioPath('dive_warning')
+  },
+  get beam_warning() {
+    return chapterAudioPath('beam_warning')
+  },
+  get armour_hit() {
+    return chapterAudioPath('armour_hit')
+  },
+  get capture() {
+    return chapterAudioPath('capture')
+  },
+  get rescue() {
+    return chapterAudioPath('rescue')
+  },
+  get intercept() {
+    return chapterAudioPath('intercept')
+  },
 }
 
 // Terminal bell patterns (number of beeps as fallback)
@@ -46,4 +56,10 @@ export const BELL_PATTERNS: Record<SoundName, number> = {
   countdown_tick: 1,
   game_start: 2,
   ufo: 1,
+  dive_warning: 2,
+  beam_warning: 3,
+  armour_hit: 1,
+  capture: 2,
+  rescue: 4,
+  intercept: 1,
 }

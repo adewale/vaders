@@ -61,11 +61,13 @@ export function useDissolveEffects(
     }
 
     if (lastEvent.name === 'player_died') {
-      const data = lastEvent.data as { playerId: string }
-      const player = prevState.players[data.playerId]
-      if (player) {
+      const { playerId } = lastEvent.data
+      // The connection retains the last event across syncs. Never explode a
+      // missing ground ship when joining during a capture or a rescue.
+      const current = state.players[playerId]
+      const player = prevState.players[playerId]
+      if (player && !current?.captured && current?.rescueY === undefined) {
         const color = getPlayerColor(player.slot)
-        // Player.x is CENTER, sprite is 5 wide, so left edge = x - 2
         const spriteX = player.x - Math.floor(SPRITE_SIZE.player.width / 2)
         system.spawn(
           spriteX,
@@ -78,7 +80,7 @@ export function useDissolveEffects(
         )
       }
     }
-  }, [lastEvent, prevState])
+  }, [lastEvent, prevState, state.players])
 
   // Handle barrier damage via state diffing
   const prevBarriersRef = useRef<string | null>(null)
