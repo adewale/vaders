@@ -95,7 +95,7 @@ export function PlayerDepartureNotice({ prevState, state }: PlayerDepartureNotic
         minWidth: 280,
         maxWidth: 640,
         padding: '8px 14px',
-        background: 'rgba(60, 40, 0, 0.92)',
+        background: 'var(--ink, rgba(60, 40, 0, 0.92))',
         border: `1px solid ${COLORS.ui.warning}`,
         borderRadius: 4,
         color: '#fff4cc',
@@ -104,10 +104,10 @@ export function PlayerDepartureNotice({ prevState, state }: PlayerDepartureNotic
         display: 'flex',
         alignItems: 'center',
         gap: 10,
-        boxShadow: '0 2px 10px rgba(255, 200, 0, 0.35)',
+        boxShadow: 'var(--notice-shadow, 0 2px 10px rgba(255, 200, 0, 0.35))',
       }}
     >
-      <span aria-hidden="true" style={{ color: COLORS.ui.warning, fontSize: 16 }}>
+      <span aria-hidden="true" style={{ color: `var(--gold, ${COLORS.ui.warning})`, fontSize: 16 }}>
         ⚡
       </span>
       <span style={{ flexGrow: 1 }}>{message}</span>

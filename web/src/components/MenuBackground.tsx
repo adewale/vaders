@@ -113,10 +113,11 @@ const MENU_STYLESHEET = `
 `
 
 interface MenuBackgroundProps {
+  wave?: number
   children: React.ReactNode
 }
 
-export function MenuBackground({ children }: MenuBackgroundProps) {
+export function MenuBackground({ children, wave = 1 }: MenuBackgroundProps) {
   const { touch } = useDevice()
   const cel = useArtStyle() === 'cel'
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -128,7 +129,35 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
     if (!ctx) return
 
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-    if (cel) void preloadCelBackdrop(1)
+    if (cel) {
+      let disposed = false
+      let raf = 0
+      const start = performance.now()
+      let previous = -1
+      const paint = (now: number) => {
+        const tick = motion?.matches ? 0 : Math.max(0, Math.floor((now - start) * 0.03))
+        if (previous !== tick) {
+          previous = tick
+          drawCelBackdrop(ctx, wave, tick)
+        }
+        if (!motion?.matches) raf = requestAnimationFrame(paint)
+      }
+      const refresh = () => {
+        cancelAnimationFrame(raf)
+        previous = -1
+        raf = requestAnimationFrame(paint)
+      }
+      refresh()
+      void preloadCelBackdrop(wave).then(() => {
+        if (!disposed) refresh()
+      })
+      motion?.addEventListener?.('change', refresh)
+      return () => {
+        disposed = true
+        cancelAnimationFrame(raf)
+        motion?.removeEventListener?.('change', refresh)
+      }
+    }
     const starfield = new StarfieldSystem({ width: GRID_W, height: GRID_H, density: 0.015, unicode: false })
 
     let rafId = 0
@@ -136,17 +165,6 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
     let lastTime = performance.now()
 
     const frame = (now: number) => {
-      if (cel) {
-        if (!tick || now - lastTime >= 33) {
-          tick++
-          lastTime = now
-          drawCelBackdrop(ctx, 1, motion?.matches ? 0 : tick)
-          ctx.fillStyle = '#03031547'
-          ctx.fillRect(0, 0, WIDTH, HEIGHT)
-        }
-        rafId = requestAnimationFrame(frame)
-        return
-      }
       // 30Hz game tick equivalent; RAF is ~60Hz so advance every other frame.
       const elapsed = now - lastTime
       if (elapsed >= 16) {
@@ -178,19 +196,19 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
 
     rafId = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(rafId)
-  }, [cel])
+  }, [cel, wave])
 
   return (
     <div
       style={{
         position: 'relative',
-        width: touch ? '100%' : WIDTH,
-        height: touch ? '100%' : HEIGHT,
+        width: touch || cel ? '100%' : WIDTH,
+        height: touch || cel ? '100%' : HEIGHT,
         background: '#000',
         overflow: 'hidden',
       }}
     >
-      <style>{MENU_STYLESHEET}</style>
+      {!cel && <style>{MENU_STYLESHEET}</style>}
       <canvas
         ref={canvasRef}
         width={WIDTH}
@@ -199,6 +217,7 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
         data-art={cel ? 'cel' : 'classic'}
         style={{
           position: 'absolute',
+          objectFit: cel ? 'cover' : undefined,
           top: 0,
           left: 0,
           width: '100%',
@@ -208,6 +227,7 @@ export function MenuBackground({ children }: MenuBackgroundProps) {
         }}
       />
       <div
+        className="menu-stage"
         style={{
           position: 'relative',
           zIndex: 1,

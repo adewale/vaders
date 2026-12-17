@@ -1,0 +1,512 @@
+/* Browser-only Cel lettering, hard ink edges and angled plates.
+   The Classic theme keeps its CRT styles, layout and bitmap art. */
+.cel-ui {
+  --ink: #100e25;
+  --paper: #fffef1;
+  --gold: #ffeb62;
+  --aqua: #70f6fb;
+  --pale: #d0d9ff;
+  --alert: #ff9b98;
+  --notice-shadow: inset 0 3px #554372, inset 0 -4px #241738, 0 3px var(--ink);
+  --font-body: "Liberation Sans", Arial, sans-serif;
+  --font-display: var(--font-body);
+  --font-hud: var(--font-body);
+  color: var(--paper);
+  font: 600 16px/1.25 var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+.cel-ui .menu-stage {
+  background: linear-gradient(#0b081722, transparent 45%, #0b082139 75%, #08071bd6);
+}
+.cel-ui .vaders-screen {
+  width: 100%;
+  height: 100%;
+  padding: max(16px, 3dvh) 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  align-items: center;
+  gap: clamp(10px, 2dvh, 22px);
+  text-align: center;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.cel-ui .vaders-screen > * { flex-shrink: 0; }
+.cel-ui .cel-heading {
+  display: block;
+  position: relative;
+  color: var(--gold);
+  font: italic 900 1em/1 var(--font-body);
+}
+.cel-heading canvas { display: none; }
+.cel-heading canvas[data-painted] { display: block; width: 100%; }
+.cel-heading canvas[data-painted] + span {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.cel-ui .vaders-screen :is(button, input), .cel-ui .device-prompt button,
+.cel-ui .connection-screen button, .cel-ui .game-options button,
+.cel-ui .forfeit-dialog button, .cel-ui .touch-menu {
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: #292554;
+  color: var(--paper);
+  font: italic 900 16px/1.1 var(--font-body);
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  box-shadow: inset 0 2px #675b94, inset 0 -4px #171437, 0 3px #0a071c;
+  min-height: 44px;
+  padding: 9px 20px 11px;
+  cursor: pointer;
+  transition: transform 110ms ease-out, background-color 110ms ease-out;
+}
+.cel-ui .vaders-screen input {
+  color: var(--paper);
+  background: #100e25ee;
+  box-shadow: inset 0 -2px #5dcddf;
+  text-transform: none;
+  font-style: normal;
+  min-width: 0;
+  padding: 6px 12px;
+  cursor: text;
+}
+.cel-ui .vaders-screen button.primary,
+.cel-ui .game-options button.primary,
+.cel-ui .device-prompt button,
+.cel-ui .connection-screen button {
+  color: var(--ink);
+  background: var(--gold);
+  box-shadow: inset 0 3px #fff8c5, inset 0 -5px #ff912c, 0 3px #a1313b;
+}
+.cel-ui :is(.vaders-screen, .device-prompt, .connection-screen, .game-options, .forfeit-dialog) button:enabled:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.16);
+}
+.cel-ui :is(.vaders-screen, .device-prompt, .connection-screen, .game-options, .forfeit-dialog) button:enabled:active {
+  transform: translateY(2px);
+  filter: brightness(.94);
+}
+.cel-ui :is(button, input, a):focus-visible {
+  outline: 3px solid var(--aqua);
+  outline-offset: 2px;
+}
+.cel-ui button:disabled { cursor: default; opacity: .6; }
+.cel-ui .pilot-icon { width: 56px; height: 32px; flex: none; }
+.cel-ui .parade canvas { width: min(450px, 100%); height: auto; }
+.cel-ui .parade { width: 100%; }
+
+/* Launch */
+.cel-ui .launch-screen { gap: clamp(7px, 1.45dvh, 17px); }
+.cel-ui .cel-title { width: min(100%, 86dvh, 830px); margin: 0; }
+.cel-ui .player-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-weight: 800;
+  font-style: italic;
+  text-transform: uppercase;
+  text-shadow: 1px 2px 2px var(--ink);
+}
+.cel-ui #player-name { width: 185px; }
+.cel-ui .art-switch strong { color: var(--gold); font-weight: 900; }
+.cel-ui .launch-options {
+  display: grid;
+  width: min(100%, 590px);
+  gap: clamp(6px, 1.1dvh, 13px);
+  margin-block: clamp(3px, 1dvh, 16px);
+}
+.cel-ui .launch-screen .launch-options .vaders-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  isolation: isolate;
+  border: 0;
+  text-align: left;
+  border-radius: 0;
+  color: var(--paper);
+  background: none;
+  box-shadow: none;
+  padding: 4px 30px 7px;
+  font: italic 900 clamp(17px, 2.6dvh, 22px)/1 var(--font-display);
+  min-height: clamp(48px, 8dvh, 68px);
+  text-transform: uppercase;
+}
+.cel-ui .launch-options .vaders-menu-item::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 10px;
+  border: 3px solid var(--ink);
+  background: linear-gradient(170deg, #303066 55%, #292555 55%);
+  box-shadow: inset 0 2px #736fad, inset 0 -4px #1d193e, 0 2px 0 var(--ink);
+  transform: skewX(-15deg);
+}
+.cel-ui .choice-number {
+  font: italic 900 1.1em/1 var(--font-display);
+  width: 32px;
+  text-align: center;
+  color: var(--aqua);
+}
+.cel-ui .launch-options strong {
+  flex: 0 0 8.6em;
+  font-weight: 900;
+  letter-spacing: -.025em;
+}
+.cel-ui .choice-explainer {
+  color: var(--pale);
+  font: 600 14px/1.2 var(--font-body);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.cel-ui .launch-options .vaders-menu-item[data-selected="true"] { color: var(--ink); }
+.cel-ui .launch-options [data-selected="true"]::before {
+  background: linear-gradient(170deg, #ffed62 55%, #ffd43f 55%);
+  box-shadow: inset 0 3px #fffbc1, inset 0 -5px #ff8b25, 0 3px #ac3038;
+}
+.cel-ui .launch-options [data-selected="true"] .choice-number { color: #981e34; }
+.cel-ui [data-selected="true"] .choice-explainer { color: #4c2635; }
+.cel-ui .launch-options .pilot-icon {
+  position: absolute;
+  left: -60px;
+  width: clamp(46px, 7dvh, 62px);
+  height: auto;
+  transform: rotate(90deg);
+}
+.cel-ui #room-code-input {
+  font: bold 18px/1 var(--font-body);
+  text-transform: uppercase;
+  width: 8em;
+  min-height: 36px;
+  letter-spacing: .16em;
+}
+.cel-ui .join-code label { flex: 1; }
+.cel-ui .join-code button.primary {
+  min-height: 36px;
+  padding: 6px 16px;
+  color: var(--ink);
+  background: var(--aqua);
+  box-shadow: inset 0 -3px #2bacc8;
+}
+.cel-ui .launch-hints, .cel-ui .key-hints, .cel-ui .desktop-game > .key-hints {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 18px;
+  font: bold 14px/1.4 var(--font-body);
+  color: var(--paper);
+  text-shadow: 0 2px 3px var(--ink), 0 1px 4px var(--ink);
+}
+.cel-ui .desktop-game > .key-hints { padding: 7px 0; font-size: 13px; }
+.cel-ui .launch-hints kbd, .cel-ui .key-hints > span > span:first-child {
+  margin-right: 2px;
+  font: italic 900 1em var(--font-body);
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.cel-ui .launch-meta, .cel-ui .launch-credit {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 18px;
+  color: #d1d2e9;
+  font: 500 12px/1.3 var(--font-body);
+  text-shadow: 0 1px 3px #060415;
+}
+.cel-ui .launch-credit a:hover { color: var(--aqua); }
+.cel-ui .launch-screen > p {
+  color: #ffadac;
+  background: var(--ink);
+  padding: 6px 14px;
+}
+
+/* Lobby and results */
+.cel-ui :is(.lobby-title, .vaders-headline) {
+  width: min(100%, 82dvh, 780px);
+  transform: rotate(-3deg);
+  margin-block-end: 1dvh;
+}
+.cel-ui .room-share, .cel-ui .lobby-actions, .cel-ui .match-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-top: 0;
+}
+.cel-ui .room-share p {
+  color: var(--gold);
+  font: italic 900 27px/1 var(--font-display);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  text-shadow: 0 3px #902941, 0 5px var(--ink);
+}
+.cel-ui .room-qr canvas { display: block; border: 4px solid white; image-rendering: pixelated; }
+.cel-ui .lobby-seats, .cel-ui .scoreboard {
+  width: min(100%, 570px);
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  background: #0b0822e8;
+  border: 3px solid var(--ink);
+  box-shadow: inset 0 2px #585086, inset 0 -3px #231d44, 0 3px 0 var(--ink);
+}
+.cel-ui .lobby-seats p, .cel-ui .scoreboard > :first-child {
+  font: italic 900 16px/1.4 var(--font-display);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  padding-bottom: 4px;
+  color: var(--gold);
+}
+.cel-ui .seat, .cel-ui .score-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 14px;
+  text-align: left;
+  color: var(--paper);
+  background: #26244c;
+  font-size: 17px;
+  min-width: 0;
+}
+.cel-ui [data-slot="1"] { --pilot: #56eeef; }
+.cel-ui [data-slot="2"] { --pilot: #ffbe39; }
+.cel-ui [data-slot="3"] { --pilot: #ff83d8; }
+.cel-ui [data-slot="4"] { --pilot: #b6fb66; }
+.cel-ui .pilot-tag {
+  color: var(--ink);
+  background: var(--pilot, var(--aqua));
+  font: italic 900 16px/1 var(--font-display);
+  padding: 4px 9px;
+  clip-path: polygon(12% 0,100% 0,88% 100%,0 100%);
+  flex: none;
+}
+.cel-ui [data-is-you="true"] .pilot-tag { box-shadow: inset 0 0 0 2px var(--paper); }
+.cel-ui .player-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.cel-ui .seat:not(.open-seat) > :last-child {
+  margin-left: auto;
+  font: italic 900 14px/1 var(--font-body);
+  text-transform: uppercase;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.cel-ui .seat[data-ready="true"] > :last-child { color: #b6fb66; }
+.cel-ui .open-seat { color: #b0b5d7; background: #1b1838; padding-left: 82px; }
+.cel-ui .open-seat .pilot-tag { opacity: .55; }
+.cel-ui .lobby-actions > p, .cel-ui .rematch-status {
+  flex-basis: 100%;
+  color: var(--paper);
+  font: bold 16px/1.3 var(--font-body);
+  text-shadow: 0 2px 3px var(--ink), 0 0 6px var(--ink);
+}
+.cel-ui .lobby-countdown { color: var(--gold); font: italic 900 44px/1 var(--font-body); }
+.cel-ui .match-score { text-shadow: 0 2px 4px var(--ink); }
+.cel-ui .match-score > p:first-child {
+  color: var(--gold);
+  font: italic 900 24px/1 var(--font-display);
+  text-transform: uppercase;
+}
+.cel-ui .match-score strong {
+  color: var(--paper);
+  font: italic 900 clamp(34px, 6dvh, 60px)/1 var(--font-display);
+  letter-spacing: .02em;
+  text-shadow: 0 3px #912941, 0 5px var(--ink);
+  padding-left: .1em;
+}
+.cel-ui .score-pilot { flex: 1; min-width: 0; }
+.cel-ui .score-row > :first-child { color: var(--gold); width: 1.4em; text-align: center; }
+.cel-ui .score-row > :last-child { font: italic 900 1.25em/1 var(--font-display); }
+.cel-ui .match-highlight { font-size: .8em; }
+.cel-ui .match-stats { margin-top: 10px; }
+.cel-ui .team-summary, .cel-ui .rematch-status output { color: var(--aqua); }
+.cel-ui .rematch-status { flex: none; margin: 0; }
+.cel-ui .rematch-status p { font-size: 14px; margin-top: 4px; }
+@media (max-height: 740px) {
+  .cel-ui .lobby-screen { gap: 8px; }
+  .cel-ui .lobby-title { width: min(100%, 480px); }
+  .cel-ui .lobby-screen .seat { min-height: 34px; padding-block: 1px; }
+  .cel-ui .parade { width: min(100%, 350px); }
+  .cel-ui .launch-credit, .cel-ui .launch-meta { line-height: 1; }
+}
+@media (max-width: 735px) {
+  .cel-ui .launch-options .pilot-icon { display: none; }
+}
+
+
+/* Temporary screens and dialogs */
+.cel-ui .device-prompt, .cel-ui .connection-screen {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 420px);
+  place-content: center;
+  align-content: safe center;
+  gap: 14px;
+  justify-items: center;
+  text-align: center;
+  overflow: auto;
+  padding: 20px;
+  color: var(--paper);
+  background: linear-gradient(#100e2544, #100e2599), url("../../art/cel/sky-blue.webp") center/cover;
+  font: 700 19px/1.4 var(--font-body);
+  text-shadow: 1px 2px var(--ink);
+}
+.cel-ui .connection-screen h1, .cel-ui .device-prompt h1 { width: 100%; }
+.cel-ui .device-prompt > canvas { width: 100%; height: auto; }
+.cel-ui .vaders-spinner-dot { background: var(--gold); border-radius: 0; }
+.cel-ui .controls, .cel-ui .game-options {
+  position: fixed;
+  inset: 0;
+  background: #080622d6;
+  z-index: 10001;
+  display: grid;
+  justify-content: center;
+  align-content: safe center;
+  overflow: auto;
+}
+.cel-ui .controls-backdrop { position: fixed; inset: 0; border: 0; background: none; cursor: pointer; }
+.cel-ui .controls-sheet, .cel-ui .forfeit-dialog {
+  background: #151232;
+  color: var(--paper);
+  border: 3px solid var(--ink);
+  box-shadow: inset 0 3px #827ab9, inset 0 -5px #4c417c, 0 4px var(--ink);
+  font: 600 16px/1.3 var(--font-body);
+}
+.cel-ui .controls-sheet {
+  position: relative;
+  width: min(94vw, 800px);
+  padding: 20px min(4vw,32px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 34px;
+}
+.cel-ui .controls-sheet :is(h2, p) { grid-column: 1 / -1; text-align: center; }
+.cel-ui .controls-sheet h2 { width: min(100%, 500px); margin: auto; }
+.cel-ui .controls-sheet h3, .cel-ui .forfeit-dialog h2, .cel-ui .game-options p {
+  font: italic 900 20px/1.3 var(--font-body);
+  color: var(--gold);
+  margin-bottom: 5px;
+}
+.cel-ui .controls-sheet p { color: var(--pale); }
+.cel-ui .controls-sheet td { padding: 2px 0; }
+.cel-ui .controls-sheet td:first-child { color: var(--aqua); white-space: nowrap; padding-right: 14px; }
+.cel-ui .game-options h2 { width: min(100%, 350px); margin: auto; }
+.cel-ui .game-options button.danger, .cel-ui .forfeit-dialog button.danger {
+  background: #bd3047;
+  box-shadow: inset 0 2px #ff8779, inset 0 -4px #84263f, 0 3px var(--ink);
+}
+.cel-ui [data-testid="pause-overlay"] span {
+  color: var(--gold);
+  font: italic 900 26px/1.2 var(--font-body);
+  background: var(--ink);
+  padding: 12px 30px;
+  transform: skewX(-10deg);
+}
+@media (max-width: 700px) {
+  .cel-ui .controls-sheet { grid-template-columns: 1fr; gap: 8px; }
+}
+
+/* Preserve room for the software keyboard and both orientations. */
+.cel-ui .touch-layout .vaders-screen {
+  display: grid;
+  place-content: center;
+  align-content: safe center;
+  padding: var(--safe-y) max(var(--safe-x), 12px) var(--bottom);
+  column-gap: 4vw;
+  row-gap: clamp(6px, 2dvh, 16px);
+}
+.cel-ui .touch-layout .vaders-screen button {
+  font-size: clamp(13px, 2vw, 16px);
+  padding-inline: 10px;
+}
+.cel-ui .touch-layout .vaders-screen .touch-row button { font-size: 13px; padding-inline: 8px; }
+.cel-ui .touch-layout .launch-options { margin: 0; }
+.cel-ui .touch-layout .launch-options .vaders-menu-item {
+  justify-content: center;
+  font-size: clamp(17px, 3vw, 22px);
+  min-height: clamp(46px, 14dvh, 66px);
+}
+.cel-ui .touch-layout #player-name { width: min(62%, 200px); }
+.cel-ui .touch-layout .launch-options .vaders-menu-item.join-code { padding-inline: 20px; gap: 6px; }
+.cel-ui .touch-layout #room-code-input { flex: 1; font-size: 16px; min-height: 44px; }
+.cel-ui .touch-layout :is(.lobby-seats, .scoreboard) { padding: 6px; gap: 2px; }
+.cel-ui .touch-layout :is(.seat, .score-row) {
+  padding: 3px 6px;
+  gap: 6px;
+  min-height: 30px;
+  font-size: 15px;
+}
+.cel-ui .touch-layout .open-seat { padding-left: 54px; }
+.cel-ui .touch-layout .pilot-icon { width: 42px; height: 24px; }
+.cel-ui .touch-layout .pilot-tag { font-size: 14px; }
+.cel-ui .touch-layout .score-row .pilot-icon { display: none; }
+.cel-ui .touch-layout .lobby-actions { display: grid; gap: 6px; }
+.cel-ui .touch-layout .room-share p { font-size: 22px; }
+.cel-ui .touch-layout .match-actions { gap: 6px; }
+.cel-ui .touch-layout .match-score > p:first-child { font-size: 18px; }
+.cel-ui .touch-layout .match-stats { font-size: 15px; }
+@media (orientation: landscape) and (min-width: 600px) {
+  .cel-ui .touch-layout .lobby-title {
+    position: absolute;
+    width: clamp(170px, 50dvh, 340px);
+    right: calc(25% - clamp(85px, 25dvh, 170px));
+    top: 6dvh;
+  }
+  .cel-ui .touch-layout .lobby-actions { padding-top: 40px; }
+  .cel-ui .touch-layout .results-screen .vaders-headline { width: 100%; }
+  .cel-ui .touch-layout .lobby-countdown { display: none; }
+  .cel-ui .touch-layout .lobby-actions { grid-column: 2; grid-row: 1 / 3; }
+}
+@media (orientation: portrait), (max-width: 599px) {
+  .cel-ui canvas[data-art="cel"] { object-position: 87% center; }
+  .cel-ui .touch-layout .vaders-screen { row-gap: clamp(10px, 2.4dvh, 24px); }
+  .cel-ui .touch-layout .launch-options .vaders-menu-item { min-height: clamp(46px, 8dvh, 63px); }
+  .cel-ui .touch-layout .seat, .cel-ui .touch-layout .score-row { min-height: 42px; }
+  .cel-ui .touch-layout .match-actions button.vaders-menu-item { flex: 1 1 100%; font-size: 16px; }
+}
+@media (max-height: 320px) {
+  .cel-ui .touch-layout .vaders-screen { row-gap: 4px; font-size: 14px; }
+  .cel-ui .touch-layout .game-options { gap: 5px; }
+  .cel-ui .touch-layout .game-options h2 { display: none; }
+  .cel-ui .touch-layout .lobby-title { position: static; display: none; }
+  .cel-ui .touch-layout .lobby-actions { padding-top: 0; }
+  .cel-ui .touch-layout .lobby-actions p, .cel-ui .touch-layout .rematch-status { font-size: 13px; }
+  .cel-ui .touch-layout .match-stats { margin-top: 4px; }
+}
+@media (orientation: landscape) and (min-width: 600px) and (max-height: 340px) {
+  .cel-ui .touch-layout .results-screen .score-row { min-height: 27px; line-height: 1.05; font-size: 13px; }
+  .cel-ui .touch-layout .results-screen .match-highlight { display: inline; margin-left: 6px; flex: none; }
+  .cel-ui .touch-layout .results-screen .score-pilot { display: flex; align-items: baseline; }
+  .cel-ui .touch-layout .results-screen .score-pilot > span:first-child { min-width: 0; }
+  .cel-ui .touch-layout .results-screen .rematch-status p { margin-top: 0; font-size: 12px; }
+  .cel-ui .touch-layout .results-screen .scoreboard { padding: 2px; }
+  .cel-ui .touch-layout .scoreboard > :first-child { font-size: 13px; padding-bottom: 0; }
+  .cel-ui .touch-layout .results-screen .match-score strong { font-size: 27px; }
+}
+@media (max-height: 650px) {
+  .cel-ui .results-screen, .cel-ui .lobby-screen {
+    gap: 7px;
+    padding-block: 8px;
+  }
+  .cel-ui .vaders-headline, .cel-ui .lobby-title { width: min(100%, 440px); margin: 0; }
+  .cel-ui .score-row { min-height: 32px; padding-block: 1px; }
+  .cel-ui .scoreboard, .cel-ui .lobby-seats { padding-block: 6px; }
+  .cel-ui .match-stats { margin-top: 5px; }
+  .cel-ui .touch-layout .results-screen { row-gap: 4px; }
+  .cel-ui .touch-layout .results-screen .score-row { padding-block: 1px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cel-ui .cel-heading { animation: cel-arrival 220ms cubic-bezier(.2,.85,.26,1.14) both; }
+  @keyframes cel-arrival {
+    from { transform: translateY(-9px) scale(.86); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cel-ui .vaders-screen button { transition: none; }
+  .cel-ui .vaders-spinner-dot { animation: none; }
+}

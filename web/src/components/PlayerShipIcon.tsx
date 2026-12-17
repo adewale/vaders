@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import { celActorsReady, celPilot, drawCelActor, preloadCelActors } from '../renderer/celActors'
+import { useArtStyle } from './ArtStyle'
 import type { PlayerSlot } from '../../../shared/types'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { PIXEL_ART } from '../../../client-core/src/sprites/bitmaps'
@@ -16,6 +18,7 @@ export interface PlayerShipIconProps {
  */
 export function PlayerShipIcon({ slot, pixelSize = 3 }: PlayerShipIconProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const cel = useArtStyle() === 'cel'
   const sprite = PIXEL_ART.player
   const rows = sprite.length
   const cols = sprite[0]?.length ?? 14
@@ -27,31 +30,49 @@ export function PlayerShipIcon({ slot, pixelSize = 3 }: PlayerShipIconProps) {
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return // jsdom returns null — fail silently
-    ctx.clearRect(0, 0, width, height)
+    let disposed = false
+    const paintPilot = () => {
+      if (disposed || !celActorsReady()) return
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      drawCelActor(ctx, celPilot(slot, 0), 0, 0, canvas.width, canvas.height)
+    }
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    if (cel && celActorsReady()) return paintPilot()
+    if (cel) void preloadCelActors().then(paintPilot)
+    const cellWidth = canvas.width / cols
+    const cellHeight = canvas.height / rows
     ctx.fillStyle = COLORS.player[slot] ?? COLORS.player[1]
     for (let y = 0; y < rows; y++) {
       const row = sprite[y]
       for (let x = 0; x < cols; x++) {
         if (row[x]) {
-          ctx.fillRect(x * pixelSize, y * pixelSize, pixelSize, pixelSize)
+          ctx.fillRect(x * cellWidth, y * cellHeight, cellWidth, cellHeight)
         }
       }
     }
-  }, [slot, pixelSize, cols, rows, sprite, width, height])
+    return () => {
+      disposed = true
+    }
+  }, [cel, slot, pixelSize, cols, rows, sprite, width, height])
 
   return (
     <canvas
       ref={canvasRef}
+      className="pilot-icon"
       data-testid="player-ship-icon"
       data-slot={slot}
-      width={width}
-      height={height}
-      style={{
-        width,
-        height,
-        imageRendering: 'pixelated',
-        verticalAlign: 'middle',
-      }}
+      width={cel ? 112 : width}
+      height={cel ? 64 : height}
+      style={
+        cel
+          ? undefined
+          : {
+              width,
+              height,
+              imageRendering: 'pixelated',
+              verticalAlign: 'middle',
+            }
+      }
     />
   )
 }

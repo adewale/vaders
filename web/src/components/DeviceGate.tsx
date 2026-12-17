@@ -1,4 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react'
+import { CelHeading } from './CelHeading'
+import { useArtStyle } from './ArtStyle'
 import { AlienParade } from './AlienParade'
 
 const Device = createContext({ touch: false, portrait: false, blocked: false })
@@ -13,9 +15,10 @@ function getDevice() {
 
 export function PlayPrompt({ children }: { children?: ReactNode }) {
   const { touch, portrait } = useDevice()
+  const cel = useArtStyle() === 'cel'
   return (
     <div className="device-prompt" data-testid="device-prompt">
-      <h1>VADERS</h1>
+      <h1 aria-label="Vaders">{cel ? <CelHeading /> : 'VADERS'}</h1>
       <AlienParade />
       <p>
         {portrait

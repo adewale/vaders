@@ -4,7 +4,8 @@ import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
 import { ArtStyleButton, useArtStyle } from './ArtStyle'
-import { drawCelLogo } from '../renderer/celHudArt'
+import { CelHeading } from './CelHeading'
+import { PlayerShipIcon } from './PlayerShipIcon'
 import { AlienParade } from './AlienParade'
 import { BUILD_INFO } from '../buildInfo'
 
@@ -113,13 +114,6 @@ export function LaunchScreen({
 }: LaunchScreenProps) {
   const { touch } = useDevice()
   const cel = useArtStyle() === 'cel'
-  const titleRef = useRef<HTMLCanvasElement>(null)
-  useLayoutEffect(() => {
-    const ctx = titleRef.current?.getContext('2d')
-    if (!ctx || typeof Path2D === 'undefined') return
-    ctx.clearRect(0, 0, 1100, 160)
-    drawCelLogo(ctx, 550, 80, 1060)
-  }, [cel])
   const [joinMode, setJoinMode] = useState(false)
   const [roomCode, setRoomCode] = useState('')
   const [playerName, setPlayerName] = useState<string>(() => loadPlayerName())
@@ -181,7 +175,8 @@ export function LaunchScreen({
       // Exception: when the room-code input is focused we still honour
       // Escape / Enter as navigation actions.
       const t = e.target as HTMLElement | null
-      if (t instanceof Element && t.closest('.art-switch') && (e.key === 'Enter' || e.key === ' ')) return
+      if (t instanceof Element && t.closest('.art-switch, .join-code button') && (e.key === 'Enter' || e.key === ' '))
+        return
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) {
         if (joinMode && t === roomInputRef.current) {
           if (e.key === 'Escape') {
@@ -310,24 +305,26 @@ export function LaunchScreen({
 
   return (
     <MenuBackground>
-      <style>{STYLESHEET}</style>
+      {!cel && <style>{STYLESHEET}</style>}
       <div
         className="vaders-screen launch-screen"
-        style={{
-          width: '100%',
-          height: '100%',
-          padding: touch ? undefined : 40,
-          fontFamily: 'var(--font-body)',
-          fontSize: 18,
-          boxSizing: 'border-box',
-          position: 'relative',
-        }}
+        style={
+          cel
+            ? undefined
+            : {
+                width: '100%',
+                height: '100%',
+                padding: touch ? undefined : 40,
+                fontFamily: 'var(--font-body)',
+                fontSize: 18,
+                boxSizing: 'border-box',
+                position: 'relative',
+              }
+        }
       >
         {cel ? (
           <h1 className="cel-title" data-testid="vaders-logo" aria-label="Vaders">
-            <canvas width={1100} height={160} ref={titleRef}>
-              V A D E R S
-            </canvas>
+            <CelHeading />
           </h1>
         ) : (
           <h1
@@ -349,31 +346,39 @@ export function LaunchScreen({
           </h1>
         )}
 
-        <div className="parade" style={{ marginTop: touch ? 0 : 16 }}>
+        <div className="parade" style={cel ? undefined : { marginTop: touch ? 0 : 16 }}>
           <AlienParade />
         </div>
 
         <div
           className="player-name"
-          style={{ marginTop: touch ? 0 : 12, display: 'flex', justifyContent: 'center', gap: 8, alignItems: 'center' }}
+          style={
+            cel
+              ? undefined
+              : { marginTop: touch ? 0 : 12, display: 'flex', justifyContent: 'center', gap: 8, alignItems: 'center' }
+          }
         >
-          <label htmlFor="player-name" style={{ color: COLORS.ui.label, fontSize: 16 }}>
-            Name:
+          <label htmlFor="player-name" style={cel ? undefined : { color: COLORS.ui.label, fontSize: 16 }}>
+            {cel ? 'Name' : 'Name:'}
           </label>
           <input
             id="player-name"
             aria-label="Name"
             value={playerName}
             onChange={(e) => setPlayerName(e.target.value.slice(0, 24))}
-            style={{
-              background: 'rgba(0, 0, 0, 0.45)',
-              color: COLORS.ui.success,
-              border: `1px solid ${COLORS.ui.border}`,
-              padding: '4px 8px',
-              fontFamily: 'var(--font-body)',
-              fontSize: 16,
-              width: 160,
-            }}
+            style={
+              cel
+                ? undefined
+                : {
+                    background: 'rgba(0, 0, 0, 0.45)',
+                    color: COLORS.ui.success,
+                    border: `1px solid ${COLORS.ui.border}`,
+                    padding: '4px 8px',
+                    fontFamily: 'var(--font-body)',
+                    fontSize: 16,
+                    width: 160,
+                  }
+            }
           />
           {!touch && <ArtStyleButton />}
         </div>
@@ -382,7 +387,7 @@ export function LaunchScreen({
         <div
           className="launch-options"
           style={
-            touch
+            touch || cel
               ? undefined
               : {
                   marginTop: 24,
@@ -418,13 +423,23 @@ export function LaunchScreen({
               className="vaders-menu-item join-code"
               data-testid="menu-item"
               data-selected={selectedIndex === 2 ? 'true' : 'false'}
-              style={{
-                cursor: 'default',
-                alignItems: 'center',
-                ...(!touch && selectedIndex === 2 ? SELECTED_STYLE : {}),
-              }}
+              style={
+                cel
+                  ? undefined
+                  : {
+                      cursor: 'default',
+                      alignItems: 'center',
+                      ...(!touch && selectedIndex === 2 ? SELECTED_STYLE : {}),
+                    }
+              }
             >
-              {!touch && (
+              {cel && !touch && (
+                <>
+                  <span className="choice-number">3</span>
+                  <label htmlFor="room-code-input">Join room</label>
+                </>
+              )}
+              {!touch && !cel && (
                 <>
                   <span style={{ color: COLORS.ui.hotkey, width: 16, display: 'inline-block' }}>
                     {selectedIndex === 2 ? '\u25B6' : ' '}
@@ -448,19 +463,23 @@ export function LaunchScreen({
                 onChange={handleRoomChange}
                 onPaste={handleRoomPaste}
                 maxLength={6}
-                style={{
-                  background: 'rgba(0, 0, 0, 0.65)',
-                  color: COLORS.ui.success,
-                  border: `1px solid ${COLORS.ui.border}`,
-                  padding: '4px 8px',
-                  fontFamily: 'var(--font-body)',
-                  fontSize: 18,
-                  width: touch ? '100%' : 110,
-                  textTransform: 'uppercase',
-                  letterSpacing: 2,
-                }}
+                style={
+                  cel
+                    ? undefined
+                    : {
+                        background: 'rgba(0, 0, 0, 0.65)',
+                        color: COLORS.ui.success,
+                        border: `1px solid ${COLORS.ui.border}`,
+                        padding: '4px 8px',
+                        fontFamily: 'var(--font-body)',
+                        fontSize: 18,
+                        width: touch ? '100%' : 110,
+                        textTransform: 'uppercase',
+                        letterSpacing: 2,
+                      }
+                }
               />
-              {touch && (
+              {(touch || cel) && (
                 <button
                   type="button"
                   className="primary"
@@ -499,27 +518,57 @@ export function LaunchScreen({
 
         {!touch && (
           <>
-            <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 24, fontSize: 16 }}>
-              MENU &nbsp; ↑/↓ Navigate &nbsp; ENTER Select &nbsp; 1-4 Quick select
-            </p>
-            <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 4, fontSize: 16 }}>
-              AUDIO &nbsp; M Mute SFX &nbsp; N Mute Music &nbsp; ? Help
-            </p>
+            {cel ? (
+              <div className="launch-hints">
+                <span>
+                  <kbd>↑ ↓</kbd> Navigate
+                </span>
+                <span>
+                  <kbd>Enter</kbd> Select
+                </span>
+                <span>
+                  <kbd>M</kbd> SFX
+                </span>
+                <span>
+                  <kbd>N</kbd> Music
+                </span>
+                <span>
+                  <kbd>?</kbd> Help
+                </span>
+              </div>
+            ) : (
+              <>
+                <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 24, fontSize: 16 }}>
+                  MENU &nbsp; ↑/↓ Navigate &nbsp; ENTER Select &nbsp; 1-4 Quick select
+                </p>
+                <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 4, fontSize: 16 }}>
+                  AUDIO &nbsp; M Mute SFX &nbsp; N Mute Music &nbsp; ? Help
+                </p>
+              </>
+            )}
 
             <div
-              style={{
-                position: 'absolute',
-                bottom: 40,
-                left: 40,
-                right: 40,
-                display: 'flex',
-                justifyContent: 'space-between',
-              }}
+              className="launch-meta"
+              style={
+                cel
+                  ? undefined
+                  : {
+                      position: 'absolute',
+                      bottom: 40,
+                      left: 40,
+                      right: 40,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                    }
+              }
             >
-              <span style={{ color: COLORS.ui.dim, fontSize: 14 }} title={`Built ${BUILD_INFO.buildTime}`}>
+              <span
+                style={cel ? undefined : { color: COLORS.ui.dim, fontSize: 14 }}
+                title={`Built ${BUILD_INFO.buildTime}`}
+              >
                 v{BUILD_INFO.version} · {BUILD_INFO.commitHash}
               </span>
-              <span style={{ color: COLORS.ui.dim, fontSize: 14 }}>1-4 Players</span>
+              <span style={cel ? undefined : { color: COLORS.ui.dim, fontSize: 14 }}>1-4 Players</span>
             </div>
 
             {/*
@@ -535,17 +584,22 @@ export function LaunchScreen({
         */}
             <div
               data-testid="homepage-footer"
-              style={{
-                position: 'absolute',
-                bottom: 8,
-                left: 0,
-                right: 0,
-                textAlign: 'center',
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: 11,
-                color: 'rgba(255, 255, 255, 0.45)',
-                letterSpacing: 0,
-              }}
+              className="launch-credit"
+              style={
+                cel
+                  ? undefined
+                  : {
+                      position: 'absolute',
+                      bottom: 8,
+                      left: 0,
+                      right: 0,
+                      textAlign: 'center',
+                      fontFamily: 'system-ui, -apple-system, sans-serif',
+                      fontSize: 11,
+                      color: 'rgba(255, 255, 255, 0.45)',
+                      letterSpacing: 0,
+                    }
+              }
             >
               <a
                 href="https://github.com/adewale/vaders"
@@ -592,6 +646,7 @@ function MenuItem({
   selected?: boolean
 }) {
   const { touch } = useDevice()
+  const cel = useArtStyle() === 'cel'
   return (
     <button
       type="button"
@@ -599,9 +654,16 @@ function MenuItem({
       data-testid="menu-item"
       data-selected={selected ? 'true' : 'false'}
       onClick={onClick}
-      style={!touch && selected ? SELECTED_STYLE : undefined}
+      style={!cel && !touch && selected ? SELECTED_STYLE : undefined}
     >
-      {touch ? (
+      {cel ? (
+        <>
+          {!touch && <span className="choice-number">{hotkey}</span>}
+          <strong>{label}</strong>
+          {!touch && <span className="choice-explainer">{desc}</span>}
+          {selected && !touch && <PlayerShipIcon slot={1} />}
+        </>
+      ) : touch ? (
         label
       ) : (
         <>

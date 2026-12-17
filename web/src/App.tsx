@@ -1,9 +1,10 @@
 import { type ReactNode, useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { ArtStyleProvider, ArtStyleButton, useArtStyle } from './components/ArtStyle'
+import { CelHeading } from './components/CelHeading'
 import { LaunchScreen, PLAYER_NAME_STORAGE_KEY } from './components/LaunchScreen'
 import { LobbyScreen } from './components/LobbyScreen'
 import { TouchGame } from './components/TouchGame'
-import { PlayPrompt, useDevice } from './components/DeviceGate'
+import { DeviceGate, PlayPrompt, useDevice } from './components/DeviceGate'
 import { GameScreen } from './components/GameScreen'
 import { ForfeitDialog } from './components/ForfeitDialog'
 import { GameOverScreen } from './components/GameOverScreen'
@@ -38,7 +39,9 @@ export function App() {
   return (
     <ErrorBoundary name="App">
       <ArtStyleProvider>
-        <AppInner />
+        <DeviceGate>
+          <AppInner />
+        </DeviceGate>
       </ArtStyleProvider>
     </ErrorBoundary>
   )
@@ -618,21 +621,31 @@ function GameContainer({
   if (!serverState) {
     return (
       <div
-        style={{
-          width: 'min(960px, 100%)',
-          height: 'min(576px, 100%)',
-          padding: 16,
-          textAlign: 'center',
-          background: '#000',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontFamily: 'var(--font-body)',
-          fontSize: 18,
-          color: '#fff',
-        }}
+        className="connection-screen"
+        style={
+          artStyle === 'cel'
+            ? undefined
+            : {
+                width: 'min(960px, 100%)',
+                height: 'min(576px, 100%)',
+                padding: 16,
+                textAlign: 'center',
+                background: '#000',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: 'var(--font-body)',
+                fontSize: 18,
+                color: '#fff',
+              }
+        }
       >
+        {artStyle === 'cel' && (
+          <h1 aria-label="Vaders">
+            <CelHeading />
+          </h1>
+        )}
         {error ? (
           <>
             <p style={{ color: '#f44' }}>{error}</p>
@@ -664,21 +677,31 @@ function GameContainer({
   if (!connected && serverState) {
     return (
       <div
-        style={{
-          width: 'min(960px, 100%)',
-          height: 'min(576px, 100%)',
-          padding: 16,
-          textAlign: 'center',
-          background: '#000',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontFamily: 'var(--font-body)',
-          fontSize: 18,
-          color: '#fff',
-        }}
+        className="connection-screen"
+        style={
+          artStyle === 'cel'
+            ? undefined
+            : {
+                width: 'min(960px, 100%)',
+                height: 'min(576px, 100%)',
+                padding: 16,
+                textAlign: 'center',
+                background: '#000',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: 'var(--font-body)',
+                fontSize: 18,
+                color: '#fff',
+              }
+        }
       >
+        {artStyle === 'cel' && (
+          <h1 aria-label="Vaders">
+            <CelHeading />
+          </h1>
+        )}
         {reconnecting ? (
           <LoadingSpinner label="Connection lost. Reconnecting..." />
         ) : (

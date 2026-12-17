@@ -24,7 +24,13 @@ export function ArtStyleProvider({ children }: { children: ReactNode }) {
       // Storage is optional. Room links and the wire format never carry a style.
     }
   }
-  return <ArtContext value={{ style, toggle }}>{children}</ArtContext>
+  return (
+    <ArtContext value={{ style, toggle }}>
+      <div className={style === 'cel' ? 'cel-ui' : undefined} style={{ display: 'contents' }}>
+        {children}
+      </div>
+    </ArtContext>
+  )
 }
 
 export function useArtStyle() {

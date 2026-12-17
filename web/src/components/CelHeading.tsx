@@ -1,0 +1,29 @@
+import { useLayoutEffect, useRef } from 'react'
+import { drawCelLogo } from '../renderer/celHudArt'
+import { drawCelTitle } from '../renderer/celHudAnnouncement'
+
+/** The same hand-lettered mark and title flashes seen in the playfield.
+ * Keep the name as ordinary text for screen readers and canvas fallback. */
+export function CelHeading({ title }: { title?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const canvas = ref.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx || typeof Path2D === 'undefined') return
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    if (title) {
+      ctx.save()
+      ctx.translate(850, 116)
+      drawCelTitle(ctx, title, 0)
+      ctx.restore()
+    } else drawCelLogo(ctx, 800, 120, 1550)
+    canvas.dataset.painted = 'true'
+  }, [title])
+
+  return (
+    <span className="cel-heading">
+      <canvas ref={ref} width={title ? 1700 : 1600} height={240} />
+      <span>{title ?? 'V A D E R S'}</span>
+    </span>
+  )
+}

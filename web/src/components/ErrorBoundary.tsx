@@ -86,15 +86,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           fontFamily: 'var(--font-body)',
           fontSize: 16,
           color: '#ffdddd',
-          background: 'rgba(40, 0, 0, 0.92)',
+          background: 'var(--ink, rgba(40, 0, 0, 0.92))',
           border: `1px solid ${COLORS.ui.error}`,
           borderRadius: 6,
-          boxShadow: '0 4px 24px rgba(255, 0, 0, 0.3)',
+          boxShadow: 'var(--notice-shadow, 0 4px 24px rgba(255, 0, 0, 0.3))',
         }}
       >
         <h2
           style={{
-            color: COLORS.ui.error,
+            color: `var(--alert, ${COLORS.ui.error})`,
             margin: 0,
             fontFamily: 'var(--font-display)',
             fontSize: 22,

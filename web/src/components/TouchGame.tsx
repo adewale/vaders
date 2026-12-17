@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { InputState } from '../../../shared/types'
 import { WebTouchInputAdapter } from '../adapters/WebTouchInputAdapter'
+import { useArtStyle } from './ArtStyle'
+import { CelHeading } from './CelHeading'
 import { PlayPrompt, useDevice } from './DeviceGate'
 
 interface TouchGameProps {
@@ -32,6 +34,7 @@ export function TouchGame({
   onForfeit,
   onLeave,
 }: TouchGameProps) {
+  const cel = useArtStyle() === 'cel'
   const [menu, setMenu] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const { blocked } = useDevice()
@@ -82,6 +85,11 @@ export function TouchGame({
       )}
       {menu && (
         <div className="game-options" inert={confirming}>
+          {cel && (
+            <h2>
+              <CelHeading title="MENU" />
+            </h2>
+          )}
           <p>Game still in progress</p>
           {audio}
           <div className="touch-row">

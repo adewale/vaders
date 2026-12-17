@@ -44,11 +44,12 @@ export function AlienParade() {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    if (cel) void preloadCelActors()
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     let rafId = 0
     let tick = 0
     let lastTime = performance.now()
+    let painted = -1
+    let disposed = false
 
     const frame = (now: number) => {
       if (!motion?.matches && now - lastTime >= 33) {
@@ -56,6 +57,12 @@ export function AlienParade() {
         tick++
       }
 
+      if (painted === tick) {
+        if (!motion?.matches) rafId = requestAnimationFrame(frame)
+        return
+      }
+      painted = tick
+      if (cel) ctx.setTransform(2, 0, 0, 2, 0, 0)
       ctx.clearRect(0, 0, WIDTH, HEIGHT)
 
       const spriteW = 14 * PIXEL
@@ -75,18 +82,30 @@ export function AlienParade() {
         } else drawPixels(ctx, bitmap, ox, oy, color)
       }
 
-      rafId = requestAnimationFrame(frame)
+      if (!motion?.matches) rafId = requestAnimationFrame(frame)
     }
 
+    const refresh = () => {
+      if (disposed) return
+      cancelAnimationFrame(rafId)
+      painted = -1
+      rafId = requestAnimationFrame(frame)
+    }
     rafId = requestAnimationFrame(frame)
-    return () => cancelAnimationFrame(rafId)
+    if (cel) void preloadCelActors().then(refresh)
+    motion?.addEventListener?.('change', refresh)
+    return () => {
+      disposed = true
+      motion?.removeEventListener?.('change', refresh)
+      cancelAnimationFrame(rafId)
+    }
   }, [cel])
 
   return (
     <canvas
       ref={canvasRef}
-      width={WIDTH}
-      height={HEIGHT}
+      width={cel ? WIDTH * 2 : WIDTH}
+      height={cel ? HEIGHT * 2 : HEIGHT}
       data-testid="alien-parade"
       data-aliens={ALIENS.map((a) => a.type).join(',')}
       style={{ display: 'block', margin: '0 auto' }}

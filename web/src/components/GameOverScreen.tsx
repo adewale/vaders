@@ -5,6 +5,9 @@ import { matchHighlight } from '../../../shared/chapter'
 import { teamSummary } from '../../../shared/team'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
+import { CelHeading } from './CelHeading'
+import { useArtStyle } from './ArtStyle'
+import { PlayerShipIcon } from './PlayerShipIcon'
 import { HintsBar } from './HintsBar'
 import { ReservedSeats } from './ReservedSeats'
 
@@ -49,6 +52,7 @@ interface GameOverScreenProps {
 
 export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }: GameOverScreenProps) {
   const { touch } = useDevice()
+  const cel = useArtStyle() === 'cel'
   const isVictory = state.result === 'victory'
   const player = playerId ? state.players[playerId] : null
   const leaderboard = useMemo(() => rankPlayers(state.players), [state.players])
@@ -114,11 +118,11 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
   }, [handleReplay, onQuit, handleShare])
 
   return (
-    <MenuBackground>
+    <MenuBackground wave={state.wave}>
       <div
         className="vaders-screen results-screen"
         style={
-          touch
+          touch || cel
             ? undefined
             : {
                 width: '100%',
@@ -144,42 +148,52 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
           aria-describedby="match-score"
           data-testid="game-over-headline"
           className={`vaders-headline ${isVictory ? 'vaders-headline--victory' : 'vaders-headline--defeat'}`}
-          style={{
-            color: isVictory ? COLORS.ui.success : COLORS.ui.error,
-            fontFamily: 'var(--font-display)',
-            fontSize: touch ? undefined : 'min(8vw, 56px)',
-            letterSpacing: '0.18em',
-            fontWeight: 'bold',
-            textShadow: isVictory
-              ? '0 0 28px rgba(0, 255, 0, 0.7), 0 0 56px rgba(0, 255, 0, 0.35)'
-              : '0 0 28px rgba(255, 0, 0, 0.7), 0 0 56px rgba(255, 0, 0, 0.35)',
-            margin: 0,
-          }}
+          style={
+            cel
+              ? undefined
+              : {
+                  color: isVictory ? COLORS.ui.success : COLORS.ui.error,
+                  fontFamily: 'var(--font-display)',
+                  fontSize: touch ? undefined : 'min(8vw, 56px)',
+                  letterSpacing: '0.18em',
+                  fontWeight: 'bold',
+                  textShadow: isVictory
+                    ? '0 0 28px rgba(0, 255, 0, 0.7), 0 0 56px rgba(0, 255, 0, 0.35)'
+                    : '0 0 28px rgba(255, 0, 0, 0.7), 0 0 56px rgba(255, 0, 0, 0.35)',
+                  margin: 0,
+                }
+          }
         >
-          {isVictory ? 'VICTORY' : 'GAME OVER'}
+          {cel ? <CelHeading title={isVictory ? 'VICTORY' : 'GAME OVER'} /> : isVictory ? 'VICTORY' : 'GAME OVER'}
         </h1>
 
         <div
           id="match-score"
           className="match-score"
-          style={{
-            marginTop: touch ? 0 : 12,
-            color: COLORS.ui.selectedText,
-            textAlign: 'center',
-            border: `1px solid ${COLORS.ui.border}`,
-            padding: touch ? 8 : '10px 24px',
-            background: 'rgba(0, 0, 0, 0.45)',
-            borderRadius: 4,
-          }}
+          style={
+            cel
+              ? undefined
+              : {
+                  marginTop: touch ? 0 : 12,
+                  color: COLORS.ui.selectedText,
+                  textAlign: 'center',
+                  border: `1px solid ${COLORS.ui.border}`,
+                  padding: touch ? 8 : '10px 24px',
+                  background: 'rgba(0, 0, 0, 0.45)',
+                  borderRadius: 4,
+                }
+          }
         >
-          <p style={{ color: COLORS.ui.score, fontSize: 24, margin: 0 }}>Score: {state.score}</p>
-          <div className="match-stats" style={{ color: COLORS.ui.label }}>
+          <p style={cel ? undefined : { color: COLORS.ui.score, fontSize: 24, margin: 0 }}>
+            Score: {cel ? <strong>{state.score}</strong> : state.score}
+          </p>
+          <div className="match-stats" style={cel ? undefined : { color: COLORS.ui.label }}>
             <span>
-              {touch ? 'Wave' : 'Wave reached:'} {state.wave}
+              {touch || cel ? 'Wave' : 'Wave reached:'} {state.wave}
             </span>
             {player && (
               <span>
-                {touch ? 'Your kills' : 'Aliens destroyed this run:'} {player.kills}
+                {touch || cel ? 'Your kills' : 'Aliens destroyed this run:'} {player.kills}
               </span>
             )}
           </div>
@@ -192,27 +206,36 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
 
         {leaderboard.length > 0 && (
           <div
+            className="scoreboard"
             data-testid="leaderboard"
-            style={{
-              marginTop: touch ? 0 : 12,
-              minWidth: touch ? 0 : 360,
-              border: `1px solid ${COLORS.ui.border}`,
-              padding: touch ? 8 : '12px 20px',
-              background: 'rgba(0, 0, 0, 0.45)',
-              borderRadius: 4,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4,
-            }}
+            style={
+              cel
+                ? undefined
+                : {
+                    marginTop: touch ? 0 : 12,
+                    minWidth: touch ? 0 : 360,
+                    border: `1px solid ${COLORS.ui.border}`,
+                    padding: touch ? 8 : '12px 20px',
+                    background: 'rgba(0, 0, 0, 0.45)',
+                    borderRadius: 4,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }
+            }
           >
             <div
-              style={{
-                color: COLORS.ui.selectedText,
-                fontWeight: 'bold',
-                marginBottom: 4,
-                textAlign: 'center',
-                letterSpacing: '0.08em',
-              }}
+              style={
+                cel
+                  ? undefined
+                  : {
+                      color: COLORS.ui.selectedText,
+                      fontWeight: 'bold',
+                      marginBottom: 4,
+                      textAlign: 'center',
+                      letterSpacing: '0.08em',
+                    }
+              }
             >
               MATCH SCOREBOARD
             </div>
@@ -220,35 +243,52 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
               const slotColor = COLORS.player[p.slot as PlayerSlot]
               const isYou = p.id === playerId
               const highlight = matchHighlight(p)
-              const rankGlyph = isTopScorer ? '🏆' : `${rank}.`
+              const rankGlyph = isTopScorer ? (cel ? '★' : '🏆') : `${rank}.`
               return (
                 <div
                   key={p.id}
+                  className="score-row"
                   data-testid="leaderboard-row"
                   data-slot={p.slot}
                   data-rank={rank}
                   data-is-you={isYou ? 'true' : 'false'}
                   data-kills={p.kills}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    fontFamily: 'var(--font-body)',
-                  }}
+                  style={
+                    cel
+                      ? undefined
+                      : {
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          fontFamily: 'var(--font-body)',
+                        }
+                  }
                 >
                   <span
-                    style={{
-                      minWidth: 32,
-                      textAlign: 'center',
-                      color: isTopScorer ? COLORS.ui.score : COLORS.ui.label,
-                    }}
+                    style={
+                      cel
+                        ? undefined
+                        : {
+                            minWidth: 32,
+                            textAlign: 'center',
+                            color: isTopScorer ? COLORS.ui.score : COLORS.ui.label,
+                          }
+                    }
                   >
                     {rankGlyph}
                   </span>
-                  <span data-testid="slot-badge" style={{ color: slotColor, fontWeight: 'bold' }}>
-                    [{p.slot}]
+                  {cel && p.slot && <PlayerShipIcon slot={p.slot} />}
+                  <span
+                    className="pilot-tag"
+                    data-testid="slot-badge"
+                    style={cel ? undefined : { color: slotColor, fontWeight: 'bold' }}
+                  >
+                    {cel ? `P${p.slot}` : `[${p.slot}]`}
                   </span>
-                  <span style={{ color: slotColor, flexGrow: 1, minWidth: 0 }}>
+                  <span
+                    className="score-pilot"
+                    style={cel ? undefined : { color: slotColor, flexGrow: 1, minWidth: 0 }}
+                  >
                     <span style={{ display: 'flex' }}>
                       <span className="player-label">{p.name}</span>
                       {isYou && <span style={{ whiteSpace: 'pre' }}> (you)</span>}
@@ -260,11 +300,15 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
                     )}
                   </span>
                   <span
-                    style={{
-                      color: COLORS.ui.selectedText,
-                      textAlign: 'right',
-                      minWidth: 48,
-                    }}
+                    style={
+                      cel
+                        ? undefined
+                        : {
+                            color: COLORS.ui.selectedText,
+                            textAlign: 'right',
+                            minWidth: 48,
+                          }
+                    }
                   >
                     {p.kills}
                   </span>
@@ -291,7 +335,7 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
             data-testid={rematch ? 'rematch-button' : 'replay-button'}
             disabled={rematch && !canVote}
             aria-describedby={rematch ? 'rematch-rule' : undefined}
-            className="vaders-menu-item"
+            className={cel ? 'vaders-menu-item primary' : 'vaders-menu-item'}
           >
             {replayLabel}
           </button>

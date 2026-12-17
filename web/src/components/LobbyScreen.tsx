@@ -5,6 +5,8 @@ import type { GameState, Player, PlayerSlot } from '../../../shared/types'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
 import { PlayerShipIcon } from './PlayerShipIcon'
+import { useArtStyle } from './ArtStyle'
+import { CelHeading } from './CelHeading'
 import { HintsBar } from './HintsBar'
 
 interface LobbyScreenProps {
@@ -48,6 +50,7 @@ export function LobbyScreen({
   audioControls,
 }: LobbyScreenProps) {
   const { touch } = useDevice()
+  const cel = useArtStyle() === 'cel'
   const players = Object.values(state.players) as Player[]
   const isReady = playerId ? state.readyPlayerIds.includes(playerId) : false
 
@@ -120,63 +123,87 @@ export function LobbyScreen({
     <MenuBackground>
       <div
         className="vaders-screen lobby-screen"
-        style={{
-          width: '100%',
-          height: '100%',
-          padding: touch ? undefined : 40,
-          fontFamily: 'var(--font-body)',
-          fontSize: 18,
-          boxSizing: 'border-box',
-        }}
+        style={
+          cel
+            ? undefined
+            : {
+                width: '100%',
+                height: '100%',
+                padding: touch ? undefined : 40,
+                fontFamily: 'var(--font-body)',
+                fontSize: 18,
+                boxSizing: 'border-box',
+              }
+        }
       >
-        {!touch && <h2 style={{ color: COLORS.ui.title, textAlign: 'center', fontSize: 28 }}>LOBBY</h2>}
+        {cel && (
+          <h2 className="lobby-title">
+            <CelHeading title="LOBBY" />
+          </h2>
+        )}
+        {!touch && !cel && (
+          <h2 style={cel ? undefined : { color: COLORS.ui.title, textAlign: 'center', fontSize: 28 }}>LOBBY</h2>
+        )}
         <div
           className="room-share"
-          style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 8 }}
+          style={
+            cel ? undefined : { display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 8 }
+          }
         >
-          <p style={{ color: COLORS.ui.wave, fontSize: touch ? 20 : 24, margin: 0 }}>
+          <p style={cel ? undefined : { color: COLORS.ui.wave, fontSize: touch ? 20 : 24, margin: 0 }}>
             {touch ? state.roomCode : `Room: ${state.roomCode}`}
           </p>
           <button
             type="button"
             onClick={handleCopyLink}
             className="vaders-menu-item"
-            style={{
-              padding: '4px 12px',
-              fontSize: 16,
-              cursor: 'pointer',
-              width: 'auto',
-              display: 'inline-block',
-              color: COLORS.ui.selectedText,
-              background: 'rgba(0, 0, 0, 0.55)',
-              margin: 0,
-            }}
+            style={
+              cel
+                ? undefined
+                : {
+                    padding: '4px 12px',
+                    fontSize: 16,
+                    cursor: 'pointer',
+                    width: 'auto',
+                    display: 'inline-block',
+                    color: COLORS.ui.selectedText,
+                    background: 'rgba(0, 0, 0, 0.55)',
+                    margin: 0,
+                  }
+            }
           >
             {copyStatus ?? 'Copy Link'}
           </button>
         </div>
         {!touch && (
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+          <div
+            className="room-qr"
+            style={cel ? undefined : { display: 'flex', justifyContent: 'center', marginTop: 12 }}
+          >
             <canvas
               ref={qrCanvasRef}
               data-testid="room-qr"
               width={96}
               height={96}
-              style={{ background: '#fff', borderRadius: 4, imageRendering: 'pixelated' }}
+              style={cel ? undefined : { background: '#fff', borderRadius: 4, imageRendering: 'pixelated' }}
             />
           </div>
         )}
         <div
           className="lobby-seats"
-          style={{
-            marginTop: touch ? 0 : 24,
-            border: `1px solid ${COLORS.ui.border}`,
-            padding: touch ? 10 : 16,
-            background: 'rgba(0, 0, 0, 0.45)',
-            borderRadius: 4,
-          }}
+          style={
+            cel
+              ? undefined
+              : {
+                  marginTop: touch ? 0 : 24,
+                  border: `1px solid ${COLORS.ui.border}`,
+                  padding: touch ? 10 : 16,
+                  background: 'rgba(0, 0, 0, 0.45)',
+                  borderRadius: 4,
+                }
+          }
         >
-          <p style={{ color: COLORS.ui.label, margin: '0 0 8px 0' }}>
+          <p style={cel ? undefined : { color: COLORS.ui.label, margin: '0 0 8px 0' }}>
             Players ({occupied.length}/{maxPlayers}):
           </p>
 
@@ -187,27 +214,35 @@ export function LobbyScreen({
             return (
               <div
                 key={p.id}
+                className="seat"
+                data-ready={ready}
                 data-testid="lobby-player-row"
                 data-slot={slot}
-                style={{
-                  color: slotColor,
-                  padding: '4px 0',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
-                }}
+                style={
+                  cel
+                    ? undefined
+                    : {
+                        color: slotColor,
+                        padding: '4px 0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                      }
+                }
               >
                 <PlayerShipIcon slot={slot} />
-                <span style={{ color: slotColor, fontWeight: 700 }}>[{slot}]</span>
-                <span className="player-label" style={{ color: slotColor }}>
+                <span className="pilot-tag" style={cel ? undefined : { color: slotColor, fontWeight: 700 }}>
+                  {cel ? `P${slot}` : `[${slot}]`}
+                </span>
+                <span className="player-label" style={cel ? undefined : { color: slotColor }}>
                   {p.name}
                   {isYou ? ' (you)' : ''}
                 </span>
-                <span style={{ marginLeft: 'auto' }}>
+                <span style={cel ? undefined : { marginLeft: 'auto' }}>
                   {ready ? (
-                    <span style={{ color: COLORS.ui.success }}>✓ Ready</span>
+                    <span style={cel ? undefined : { color: COLORS.ui.success }}>✓ Ready</span>
                   ) : (
-                    <span style={{ color: COLORS.ui.warning, opacity: 0.7 }}>WAITING</span>
+                    <span style={cel ? undefined : { color: COLORS.ui.warning, opacity: 0.7 }}>WAITING</span>
                   )}
                 </span>
               </div>
@@ -217,52 +252,78 @@ export function LobbyScreen({
           {emptySlots.map((slot) => (
             <div
               key={`empty-${slot}`}
+              className="seat open-seat"
               data-testid="lobby-empty-seat"
               data-slot={slot}
-              style={{
-                color: COLORS.ui.dim,
-                padding: '4px 0',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                opacity: 0.6,
-              }}
+              style={
+                cel
+                  ? undefined
+                  : {
+                      color: COLORS.ui.dim,
+                      padding: '4px 0',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      opacity: 0.6,
+                    }
+              }
             >
-              <span>[—]</span>
-              <span>─────</span>
-              <span>(open seat)</span>
-              <span style={{ marginLeft: 'auto' }}>[ ]</span>
+              {cel ? (
+                <>
+                  <span className="pilot-tag">P{slot}</span>
+                  <span>Open seat</span>
+                </>
+              ) : (
+                <>
+                  <span>[—]</span>
+                  <span>─────</span>
+                  <span>(open seat)</span>
+                  <span style={cel ? undefined : { marginLeft: 'auto' }}>[ ]</span>
+                </>
+              )}
             </div>
           ))}
         </div>
 
         {state.status === 'countdown' && state.countdownRemaining != null && (
-          <p style={{ color: COLORS.ui.warning, textAlign: 'center', fontSize: 40, marginTop: 24 }}>
+          <p
+            className="lobby-countdown"
+            style={cel ? undefined : { color: COLORS.ui.warning, textAlign: 'center', fontSize: 40, marginTop: 24 }}
+          >
             {state.countdownRemaining}
           </p>
         )}
 
-        <div className="lobby-actions" style={{ textAlign: 'center', marginTop: touch ? 0 : 24 }}>
-          <p data-testid="lobby-ready-ticker" style={{ color: tickerColor, margin: '0 0 12px 0', fontSize: 16 }}>
+        <div className="lobby-actions" style={cel ? undefined : { textAlign: 'center', marginTop: touch ? 0 : 24 }}>
+          <p
+            data-testid="lobby-ready-ticker"
+            style={cel ? undefined : { color: tickerColor, margin: '0 0 12px 0', fontSize: 16 }}
+          >
             {tickerText}
           </p>
           <button
             type="button"
+            className={cel ? 'vaders-menu-item primary' : 'vaders-menu-item'}
             onClick={isReady ? onUnready : onReady}
-            className="vaders-menu-item"
-            style={{
-              padding: '8px 24px',
-              cursor: 'pointer',
-              fontSize: 18,
-              width: 'auto',
-              display: 'inline-block',
-              color: COLORS.ui.selectedText,
-              background: 'rgba(0, 0, 0, 0.55)',
-            }}
+            style={
+              cel
+                ? undefined
+                : {
+                    padding: '8px 24px',
+                    cursor: 'pointer',
+                    fontSize: 18,
+                    width: 'auto',
+                    display: 'inline-block',
+                    color: COLORS.ui.selectedText,
+                    background: 'rgba(0, 0, 0, 0.55)',
+                  }
+            }
           >
             {isReady ? 'Unready' : 'Ready'}
-            {isAlone && !isReady && !touch && (
-              <span style={{ fontSize: 13, color: COLORS.ui.label, marginLeft: 8 }}>(wait for others)</span>
+            {isAlone && !isReady && !touch && !cel && (
+              <span style={cel ? undefined : { fontSize: 13, color: COLORS.ui.label, marginLeft: 8 }}>
+                (wait for others)
+              </span>
             )}
           </button>
           {/* Start Solo button: shown when playerCount === 1 regardless of
@@ -275,16 +336,20 @@ export function LobbyScreen({
               type="button"
               onClick={onStartSolo}
               className="vaders-menu-item"
-              style={{
-                padding: '8px 24px',
-                cursor: 'pointer',
-                fontSize: touch ? 18 : 14,
-                marginLeft: touch ? 0 : 16,
-                width: 'auto',
-                display: 'inline-block',
-                color: COLORS.ui.selectedText,
-                background: 'rgba(0, 0, 0, 0.55)',
-              }}
+              style={
+                cel
+                  ? undefined
+                  : {
+                      padding: '8px 24px',
+                      cursor: 'pointer',
+                      fontSize: touch ? 18 : 14,
+                      marginLeft: touch ? 0 : 16,
+                      width: 'auto',
+                      display: 'inline-block',
+                      color: COLORS.ui.selectedText,
+                      background: 'rgba(0, 0, 0, 0.55)',
+                    }
+              }
             >
               Start Solo
             </button>

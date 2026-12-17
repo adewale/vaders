@@ -113,7 +113,8 @@ and a white chevron marks your ship.
 Select **Art** on the launch screen to switch to **Classic**. The first three
 waves then use the original pixel art. The divers in Wave 4 introduce the
 [Blender models](art/fleet/README.md). More ships change each wave until
-the flagship arrives in Wave 8. Your browser remembers the choice.
+the flagship arrives in Wave 8. Classic also restores the previous music and
+sound effects. Your browser remembers the choice.
 
 Cel, Classic and terminal players can join the same room. The terminal keeps
 its Braille and ASCII sprites. All three share the same hitboxes, formation

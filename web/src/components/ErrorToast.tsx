@@ -75,7 +75,7 @@ export function ErrorToast({ message, messageKey }: ErrorToastProps) {
         minWidth: 320,
         maxWidth: 640,
         padding: '10px 14px',
-        background: 'rgba(60, 0, 0, 0.92)',
+        background: 'var(--ink, rgba(60, 0, 0, 0.92))',
         borderColor: COLORS.ui.error,
         borderStyle: 'solid',
         borderWidth: 1,
@@ -86,16 +86,16 @@ export function ErrorToast({ message, messageKey }: ErrorToastProps) {
         display: 'flex',
         alignItems: 'center',
         gap: 12,
-        boxShadow: '0 2px 12px rgba(255, 0, 0, 0.4)',
+        boxShadow: 'var(--notice-shadow, 0 2px 12px rgba(255, 0, 0, 0.4))',
       }}
     >
-      <span aria-hidden="true" style={{ color: COLORS.ui.error, fontSize: 18 }}>
+      <span aria-hidden="true" style={{ color: `var(--alert, ${COLORS.ui.error})`, fontSize: 18 }}>
         ⚠
       </span>
       <div style={{ flexGrow: 1, minWidth: 0 }}>
         <div
           data-testid="in-game-error-toast-title"
-          style={{ color: COLORS.ui.error, fontWeight: 'bold', letterSpacing: '0.04em' }}
+          style={{ color: `var(--alert, ${COLORS.ui.error})`, fontWeight: 'bold', letterSpacing: '0.04em' }}
         >
           {title}
         </div>
