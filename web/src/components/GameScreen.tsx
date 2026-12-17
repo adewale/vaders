@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { GameState } from '../../../shared/types'
 import { chapterBanner } from '../../../shared/chapter'
 import { waveAward } from '../../../shared/team'
 import { buildDrawCommands, executeDrawCommands, resetEffects, setReduceMotion } from '../renderer/canvasRenderer'
+import { createFramePacer } from '../renderer/framePacer'
 import { preloadCelActors } from '../renderer/celActors'
 import { preloadCelBackdrop } from '../renderer/celBackdrop'
 import { useArtStyle } from './ArtStyle'
@@ -39,15 +40,15 @@ interface GameScreenProps {
   prevState?: GameState | null
 }
 
-function animateWhileVisible(draw: () => void) {
+function animateWhileVisible(draw: FrameRequestCallback) {
   let raf: number | null = null
   const stop = () => {
     if (raf !== null) cancelAnimationFrame(raf)
     raf = null
   }
-  const render = () => {
+  const render = (time: number) => {
     if (raf === null) return
-    draw()
+    draw(time)
     raf = requestAnimationFrame(render)
   }
   const syncVisibility = () => {
@@ -97,16 +98,25 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
 
   // Preserve the shared 960×576 coordinate grid. Only allocate extra pixels
   // when the monitor can show them, capped at twice the authored resolution.
-  const density = cel ? Math.min(2, Math.max(1, Math.ceil(scale * (window.devicePixelRatio || 1) * 4) / 4)) : 1
+  const [paceFrame] = useState(createFramePacer)
+  const requestedDensity = cel ? Math.min(2, Math.max(1, Math.ceil(scale * (window.devicePixelRatio || 1) * 4) / 4)) : 1
 
   // Read the latest committed props and sample held input on every frame.
   // Prediction and bullet drawing share the same interpolation clock.
-  const draw = useEffectEvent((ctx: CanvasRenderingContext2D) => {
+  const draw = useEffectEvent((ctx: CanvasRenderingContext2D, time: number) => {
+    const density = paceFrame(requestedDensity, time, state.status === 'playing')
+    if (density === null) return
     const elapsed = performance.now() - lastStateTimeRef.current
     const { tickIntervalMs } = state.config
     const lerpT = tickIntervalMs > 0 ? Math.min(1, Math.max(0, elapsed / tickIntervalMs)) : 1
     const frame = getRenderState?.(lerpT) ?? state
     const commands = buildDrawCommands(frame, playerId, prevState, scale, lerpT, artStyle)
+    // Change the backing store immediately before paint. This resets the
+    // transform to identity. CSS size and input coordinates never change.
+    if (ctx.canvas && ctx.canvas.width !== CANVAS_WIDTH * density) {
+      ctx.canvas.width = CANVAS_WIDTH * density
+      ctx.canvas.height = CANVAS_HEIGHT * density
+    }
     if (density !== 1) ctx.setTransform(density, 0, 0, density, 0, 0)
     executeDrawCommands(ctx, commands, frame.tick, scale)
   })
@@ -122,7 +132,7 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
     fontsReady.current.then(() => {
       if (disposed) return
       const ctx = canvasRef.current?.getContext('2d')
-      if (ctx) stop = animateWhileVisible(() => draw(ctx))
+      if (ctx) stop = animateWhileVisible((time) => draw(ctx, time))
     })
     return () => {
       disposed = true
@@ -161,8 +171,8 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
     >
       <canvas
         ref={canvasRef}
-        width={CANVAS_WIDTH * density}
-        height={CANVAS_HEIGHT * density}
+        width={CANVAS_WIDTH}
+        height={CANVAS_HEIGHT}
         data-art={artStyle}
         data-testid="game-canvas"
         style={{

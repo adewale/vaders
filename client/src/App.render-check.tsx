@@ -47,7 +47,12 @@ mock.module('./hooks/useGameConnection', () => ({
       setState(next)
     }
     return {
-      getRenderState: () => state,
+      getRenderState: (progress?: number) => {
+        // Terminal cells use the completed step. Only the canvas samples
+        // fractional local steering between packets.
+        expect(progress).toBe(1)
+        return state
+      },
       prevState,
       playerId: 'p1',
       connected: true,

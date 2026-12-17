@@ -147,3 +147,11 @@ it('banks divers only before they commit to a lane and retains their lock in red
   expect(frame.some((c) => c.type === 'cel' && c.kind === 'wake')).toBe(false)
   expect(frame.some((c) => 'kind' in c && c.kind === 'dive-lock')).toBe(true)
 })
+
+it('drifts the painted sky between snapshots and freezes it for reduced motion', () => {
+  const state = coopState(2, { tick: 42, wave: 5 })
+  const sky = () => draw(state).find((c) => c.type === 'cel' && c.kind === 'sky')
+  expect(sky()).toMatchObject({ tick: 42.25 })
+  setReduceMotion(true)
+  expect(sky()).toMatchObject({ tick: 0 })
+})

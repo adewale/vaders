@@ -23,7 +23,10 @@ beforeEach(() => {
   now = 0
   let nextId = 0
   vi.spyOn(performance, 'now').mockImplementation(() => now)
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
+  // Decorative menu canvases can mount briefly before a room link resolves.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+    return this.dataset.testid === 'game-canvas' ? ctx : null
+  })
   vi.mocked(waitForFonts).mockResolvedValue(undefined)
   vi.stubGlobal('innerWidth', CANVAS_WIDTH)
   vi.stubGlobal('innerHeight', CANVAS_HEIGHT)
@@ -151,6 +154,21 @@ it('shows key presses and releases through App on the next frame without another
     [predictedX, 1],
     [x, 1],
   ])
+})
+
+it('keeps listening between paced paints and samples the newest state once without catching up', async () => {
+  const screen = (tick: number) => <GameScreen state={coopState(2, { tick })} playerId="player-1" />
+  const { rerender } = render(screen(10))
+  await Promise.resolve()
+  for (let t = 0; t <= 2000; t += 50) runFrame(t)
+  vi.mocked(executeDrawCommands).mockClear()
+  rerender(screen(11))
+  runFrame(2017)
+  expect(executeDrawCommands).not.toHaveBeenCalled()
+  rerender(screen(12))
+  runFrame(2033)
+  expect(executeDrawCommands).toHaveBeenCalledExactlyOnceWith(ctx, [], 12, 1)
+  expect(cancelAnimationFrame).not.toHaveBeenCalled()
 })
 
 it('waits for fonts once and ignores a late resolution after unmount', async () => {

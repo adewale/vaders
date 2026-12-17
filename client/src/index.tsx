@@ -109,6 +109,10 @@ async function main() {
   // shouldEnableKittyKeyboard() is determined by terminal compatibility layer
   const renderer = await createCliRenderer({
     exitOnCtrlC: false,
+    // A cell usually changes once per game tick. Allow faster on-demand
+    // redraws for input without making the terminal paint continuously at 60.
+    targetFps: 30,
+    maxFps: 60,
     useKittyKeyboard: shouldEnableKittyKeyboard() ? { events: true } : undefined,
   })
   const root = createRoot(renderer)

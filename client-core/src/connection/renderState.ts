@@ -55,7 +55,18 @@ export function createRenderSampler(current: GameState, previous: GameState | nu
     // one tick must never accumulate extra steps, even on a 120 Hz screen.
     const local = localId ? current.players[localId] : undefined
     if (local?.alive && (input.left || input.right)) {
-      const x = applyPlayerInput(local.x, input, current.config.playerMoveSpeed)
+      const speed = current.config.playerMoveSpeed
+      const target = applyPlayerInput(local.x, input, speed)
+      const prior = interpolate ? previous.players[local.id] : undefined
+      // A press or reversal gets a full step immediately. Once the server
+      // confirms steady movement, travel that step over the display frames
+      // between ticks. The terminal always samples at t=1.
+      const steady =
+        prior?.alive &&
+        local.x - prior.x === target - local.x &&
+        local.inputState?.left === input.left &&
+        local.inputState?.right === input.right
+      const x = steady ? local.x + (target - local.x) * t : target
       if (x !== local.x) {
         if (players === current.players) players = { ...players }
         players[local.id] = { ...local, x }

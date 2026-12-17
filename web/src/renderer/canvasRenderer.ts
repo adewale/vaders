@@ -491,7 +491,9 @@ export function buildDrawCommands(
   })
 
   if (cel) {
-    commands.push({ type: 'cel', kind: 'sky', wave: visibleWave, tick: effectTick })
+    // Drift between snapshots even though the actual drawings change on twos.
+    const skyTick = reduceMotion ? 0 : state.tick + (lerpT ?? 0)
+    commands.push({ type: 'cel', kind: 'sky', wave: visibleWave, tick: skyTick })
   } else {
     // 1a. Nebula parallax clouds (drawn under stars)
     for (const call of nebula.getDrawCalls(state.tick)) {

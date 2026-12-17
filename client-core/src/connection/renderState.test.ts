@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { createDefaultGameState } from '../../../shared/state-defaults'
+import { compactSync, decodeCompactSync, packSync } from '../../../shared/sync'
 import { LAYOUT, type AlienEntity, type Player } from '../../../shared/types'
 import { createRenderSampler } from './renderState'
 
@@ -62,6 +63,48 @@ describe('render sampler', () => {
     expect(sample({ ...still, right: true }, 0.5).players.me.x).toBe(52)
     expect(sample(still, 0.75).players.me.x).toBe(51)
     expect(sample(left, 1).entities).toBe(next.entities)
+  })
+  it('spreads confirmed steering across frames without accumulating prediction or delaying a reversal', () => {
+    const { prev, next } = pair()
+    const right = { ...still, right: true }
+    next.players.me.inputState = right
+    const sample = createRenderSampler(next, prev, 'me')
+    expect([0, 0.25, 0.5, 0.75, 1, 2].map((t) => sample(right, t).players.me.x)).toEqual([
+      51, 51.25, 51.5, 51.75, 52, 52,
+    ])
+    expect(sample(left, 0.25).players.me.x).toBe(50)
+    expect(sample(still, 0.5).players.me.x).toBe(51)
+    expect(next.players.me.x).toBe(51)
+    for (const before of [null, { ...prev, tick: prev.tick - 1 }, { ...prev, wave: 9 }]) {
+      expect(createRenderSampler(next, before, 'me')(right, 0.5).players.me.x).toBe(52)
+    }
+    prev.players.me.alive = false
+    expect(createRenderSampler(next, prev, 'me')(right, 0.5).players.me.x).toBe(52)
+  })
+  it('agrees with the terminal at the end of every step, independent of redraw count or packet format', () => {
+    const { prev, next } = pair()
+    const right = { ...still, right: true }
+    next.players.me.inputState = right
+    const original = structuredClone(next)
+    const compact = compactSync(next)
+    const terminal = createRenderSampler(next, prev, 'me')(right, 1)
+    expect(terminal.players.me.x).toBe(52)
+    expect(terminal.players.friend.x).toBe(next.players.friend.x)
+    expect(terminal.entities).toBe(next.entities)
+    for (const packet of [compact, packSync(compact)]) {
+      const state = decodeCompactSync(JSON.parse(JSON.stringify(packet)), next)
+      const browser = createRenderSampler(state, prev, 'me')
+      for (const draws of [1, 2, 4]) {
+        for (let i = 0; i < draws; i++) {
+          const frame = browser(right, i / draws)
+          expect(frame.players.me.x).toBe(51 + i / draws)
+          expect(frame.players.friend.x).toBe(10 + i / draws)
+        }
+        expect(browser(right, 1)).toEqual(terminal)
+      }
+      expect(state).toEqual(original)
+    }
+    expect(next).toEqual(original)
   })
   it('snaps across reconnects, deaths and wave changes, and respects the edge', () => {
     const { prev, next } = pair()

@@ -6,6 +6,7 @@ All notable changes to Vaders are documented in this file.
 
 ### Cel animation in the browser
 
+- Held steering moves between server updates. Cel lowers resolution under load. Both styles fall back to 30 FPS if rendering stays slow. See [browser frame pacing](docs/browser-frame-pacing.md) for measurements and the replay benchmark.
 - Cel is the new browser default. The **Art** button on the launch screen switches between Cel and Classic, including the soundtrack. The choice stays on this device.
 - Three painted skies, an animated fleet, destructible shelters and chapter-specific music follow the existing eight-wave encounters. Both styles can play in the same room as the terminal client.
 

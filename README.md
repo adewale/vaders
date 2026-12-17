@@ -117,7 +117,8 @@ the flagship arrives in Wave 8. Your browser remembers the choice.
 
 Cel, Classic and terminal players can join the same room. The terminal keeps
 its Braille and ASCII sprites. All three share the same hitboxes, formation
-timing and attack warnings.
+timing and attack warnings. [Browser frame pacing](docs/browser-frame-pacing.md)
+explains how to compare Cel and Classic on the same device.
 
 - **Rescue** — Shoot the alien carrying your teammate within ten seconds. The
   rescued ship descends with its lives intact and gets a brief shield on landing.
