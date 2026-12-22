@@ -219,6 +219,18 @@ it('counts reserved seats but removes their votes, even while the results have n
   expect(send).toHaveBeenCalledWith({ type: 'rematch', want: true })
 })
 
+it('counts down in the lobby, where Enter can still call it off, and opens the board with the first wave', () => {
+  const sync = mount(
+    coopState(2, { status: 'countdown', countdownRemaining: 3, readyPlayerIds: ['player-1', 'player-2'] }),
+  )
+  expect(screen.getByTestId('lobby-ready-ticker').textContent).toBe('Starting in 3…')
+  expect(screen.queryByTestId('game-canvas')).toBeNull()
+  key('Enter')
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: 'unready' })
+  sync(coopState(2, { status: 'wipe_hold' }))
+  expect(screen.getByTestId('game-canvas')).toBeTruthy()
+})
+
 it('scopes X to sharing on scores and lets help and focused buttons consume their own keys', () => {
   const open = vi.spyOn(window, 'open').mockReturnValue(null)
   const sync = mount(coopState(2, { status: 'countdown' }))

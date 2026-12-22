@@ -337,10 +337,10 @@ export function useGameConnection(roomUrl: string, playerName: string) {
   // The browser supplies the same animation clock it uses for projectiles.
   // Terminal renders sample on demand when their React tree updates.
   const getRenderState = useCallback(
-    (progress?: number) => {
+    (progress?: number, curved?: boolean) => {
       if (!sample || !serverState) return null
       const t = progress ?? (Date.now() - lastSyncTime) / serverState.config.tickIntervalMs
-      return sample(localInputRef.current, t)
+      return sample(localInputRef.current, t, curved)
     },
     [sample, serverState, lastSyncTime],
   )

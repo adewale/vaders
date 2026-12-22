@@ -13,13 +13,35 @@ const GOLD = '#ffdf67'
 
 // Brackets show exactly where the hull will cross the player row. They
 // close into a solid bar once the alien is on its final straight approach.
-export function emitDiveLock(commands: DrawCommand[], alien: AlienEntity, tick: number, cellW: number, cellH: number) {
+export function emitDiveLock(
+  commands: DrawCommand[],
+  alien: AlienEntity,
+  tick: number,
+  motionTick: number,
+  cellW: number,
+  cellH: number,
+  cel = false,
+) {
   const lock = diveLock(alien, tick)
   if (!lock) return
   const x = lock.x * cellW
   const y = LOCK_Y * cellH
   const width = LAYOUT.ALIEN_WIDTH * cellW
   const fill = alien.role === 'captor' ? BEAM : lock.committed ? '#ff573e' : GOLD
+  if (cel) {
+    const { committed } = lock
+    commands.push({
+      type: 'cel',
+      kind: 'dive-lock',
+      x: x + width / 2,
+      y: y + cellH / 2,
+      width,
+      tint: fill,
+      committed,
+      tick: motionTick,
+    })
+    return
+  }
   for (const edge of [x, x + width - 5]) {
     commands.push({ type: 'rect', kind: 'dive-bracket', x: edge, y, width: 5, height: cellH, fill })
   }
@@ -77,6 +99,18 @@ export function emitTractorBeam(
   }
   const left = beamRemaining(alien.beamUntil, tick)
   const row = LOCK_Y * cellH
+  if (cel) {
+    commands.push({
+      type: 'cel',
+      kind: 'tractor-time',
+      x: x + width / 2,
+      y: row + cellH / 2,
+      width: width - 2,
+      left,
+      tint: left > 2 ? '#ffd9ff' : GOLD,
+    })
+    return
+  }
   commands.push({
     type: 'rect',
     kind: 'tractor-meter',
@@ -132,7 +166,11 @@ export function emitAlienSignals(
   if (alien.hp != null && (alien.role === 'core' || alien.role === 'wing')) {
     // One pip per remaining hit. Even the six-hit core fits its own section.
     const count = Math.min(alien.hp, Math.floor(sprite.width / 8))
-    for (let i = 0; i < count; i++) {
+    const tint = alien.hp === 1 ? '#ff7559' : alien.role === 'core' ? GOLD : '#b1d7ff'
+    if (sprite.celActor) {
+      commands.push({ type: 'cel', kind: 'flagship-hp', x: cx, y: bottom + 7, count, tint })
+    }
+    for (let i = 0; i < count && !sprite.celActor; i++) {
       commands.push({
         type: 'rect',
         kind: 'flagship-hp',
@@ -140,7 +178,7 @@ export function emitAlienSignals(
         y: bottom + 4,
         width: 6,
         height: 6,
-        fill: alien.hp === 1 ? '#ff7559' : alien.role === 'core' ? GOLD : '#b1d7ff',
+        fill: tint,
       })
     }
     // The flagship has an extra gap above the escorts. Put one hot
@@ -170,23 +208,23 @@ export function emitAlienSignals(
 
   if (alien.captive != null) {
     if (captiveActor) {
-      commands.push({ type: 'cel', kind: 'bubble', x: cx, y: bottom + 13, radius: 18, tint: BEAM })
+      commands.push({ type: 'cel', kind: 'snare', x: cx, y: bottom, tint: BEAM, tick })
     }
     // Half-size silhouette and short tether, separate from live ship hulls.
-    commands.push(
-      { type: 'rect', kind: 'captive-tether', x: cx - 2, y: bottom, width: 4, height: 5, fill: BEAM },
-      {
-        type: 'sprite',
-        kind: 'player-captive',
-        celActor: captiveActor,
-        x: cx - 14,
-        y: bottom + 5,
-        width: 28,
-        height: 16,
-        pixels: PIXEL_ART.player,
-        color: COLORS.player[alien.captive],
-      },
-    )
+    if (!captiveActor) {
+      commands.push({ type: 'rect', kind: 'captive-tether', x: cx - 2, y: bottom, width: 4, height: 5, fill: BEAM })
+    }
+    commands.push({
+      type: 'sprite',
+      kind: 'player-captive',
+      celActor: captiveActor,
+      x: cx - 14,
+      y: bottom + 5,
+      width: 28,
+      height: 16,
+      pixels: PIXEL_ART.player,
+      color: COLORS.player[alien.captive],
+    })
   }
 }
 
@@ -204,9 +242,12 @@ export function emitRescue(
   const top = y * cellH
   const color = COLORS.player[player.slot]
   if (celActor) {
-    commands.push({ type: 'cel', kind: 'bubble', x: cx, y: top + cellH, radius: 34, tint: color })
+    commands.push(
+      { type: 'cel', kind: 'rescue-trail', x: cx, y: top, tint: color },
+      { type: 'cel', kind: 'bubble', x: cx, y: top + cellH, radius: 34, tint: color },
+    )
   }
-  for (const offset of [-12, 0, 12]) {
+  for (const offset of celActor ? [] : [-12, 0, 12]) {
     commands.push({
       type: 'rect',
       kind: 'rescue-trail',

@@ -5,30 +5,33 @@ import { drawCelBackdrop } from './celBackdrop'
 import { drawCelBarriers } from './celBarriers'
 import { drawCelBeam, drawCelBolt, drawCelExplosion } from './celEffects'
 import { glow } from './celEffectsInk'
+import { drawCelFireworks } from './celFireworks'
 import { drawCelAnnouncement, drawCelHud } from './celHud'
 import { drawCelTitle } from './celHudAnnouncement'
 import { paint, spark } from './celHudArt'
+import { type CelSignal, drawCelSignal } from './celSignals'
 
 export type ArtStyle = 'classic' | 'cel'
 
 // Only the paint instructions differ. The shared builder still positions the
 // ships, interpolates shots, tracks kills and decides when to show warnings.
 export type CelCommand = { type: 'cel' } & (
-  | { kind: 'sky'; wave: number; tick: number }
+  | { kind: 'sky'; wave: number; tick: number; lean: number }
   | { kind: 'bunkers'; state: GameState }
-  | { kind: 'bolt'; x: number; y: number; tint: string | null; heavy: boolean; small: boolean }
-  | { kind: 'burst'; x: number; y: number; progress: number; radius: number; seed: number }
+  | { kind: 'bolt'; x: number; y: number; tint: string | null; heavy: boolean; small: boolean; tick: number }
+  | { kind: 'burst'; x: number; y: number; progress: number; radius: number; seed: number; tint: string }
   | { kind: 'beam'; x: number; y: number; width: number; height: number; tick: number }
   | { kind: 'wake'; x: number; y: number; tilt: number; tint: string; returning: boolean }
-  | { kind: 'thrusters'; x: number; y: number; tick: number; tint: string; firing: boolean }
+  | { kind: 'thrusters'; x: number; y: number; tick: number; tint: string; firing: boolean; bank: number }
   | { kind: 'player-local-marker'; x: number; y: number; small: boolean }
   | { kind: 'bubble'; x: number; y: number; radius: number; tint: string }
   | { kind: 'flagship-charge' | 'dive-warning'; x: number; y: number; tick: number }
   | { kind: 'impact'; x: number; y: number; tint: string }
   | { kind: 'hud'; state: GameState; local: string | null; compact: boolean; small: boolean; bump: boolean }
-  | { kind: 'announce'; wave: number; tick: number; small: boolean }
+  | { kind: 'announce'; wave: number; tick: number; small: boolean; away: number; reduced: boolean }
   | { kind: 'clear'; wave: number; remaining: number | null; reduced: boolean }
   | { kind: 'wipe'; wave: number; progress: number }
+  | CelSignal
 )
 
 // The worker promises a straight approach once committed. Ease the bank
@@ -44,11 +47,8 @@ export function diveBank(a: AlienEntity, tick: number): number {
 
 function drawClear(ctx: CanvasRenderingContext2D, wave: number, remaining: number | null, reduced: boolean) {
   const clear = waveClearFrame(wave, remaining, reduced)
-  for (const p of clear.sparks) {
-    ctx.globalAlpha = p.alpha
-    spark(ctx, p.x * 960, p.y * 576, p.id % 2 ? 4 : 7, p.color)
-  }
   const age = WIPE_TIMING.EXIT_TICKS - (remaining ?? WIPE_TIMING.EXIT_TICKS)
+  if (!reduced) drawCelFireworks(ctx, age)
   const size = reduced ? 1 : 1 - 0.65 * Math.max(0, 1 - age / 6) ** 2
   ctx.globalAlpha = clear.alpha
   ctx.translate(480, 270)
@@ -86,7 +86,7 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
   ctx.save()
   switch (c.kind) {
     case 'sky':
-      drawCelBackdrop(ctx, c.wave, c.tick)
+      drawCelBackdrop(ctx, c.wave, c.tick, c.lean)
       break
     case 'bunkers':
       drawCelBarriers(ctx, c.state)
@@ -95,10 +95,12 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
       drawCelBeam(ctx, c.x, c.y, c.width, c.height, c.tick)
       break
     case 'bolt':
-      drawCelBolt(ctx, c.x, c.y, c.tint, c.heavy, c.small)
+      // Pass out of sight under the score line, not through it.
+      ctx.globalAlpha = Math.max(0, Math.min(1, (c.y - 14) / 26))
+      drawCelBolt(ctx, c.x, c.y, c.tint, c.heavy, c.small, c.tick)
       break
     case 'burst':
-      drawCelExplosion(ctx, c.x, c.y, c.progress, c.radius, c.seed)
+      drawCelExplosion(ctx, c.x, c.y, c.progress, c.radius, c.seed, c.tint)
       break
     case 'impact':
       spark(ctx, c.x, c.y, 13, c.tint)
@@ -156,6 +158,7 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
       break
     case 'thrusters': {
       ctx.translate(c.x, c.y)
+      ctx.rotate(c.bank)
       for (const x of [-10, 10]) {
         const length = 13 + 3 * Math.cos(Math.floor(c.tick / 2) * 2.1 + x)
         ctx.fillStyle = c.tint
@@ -176,7 +179,7 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
       drawCelHud(ctx, c.state, c.local, c.compact, c.small, c.bump)
       break
     case 'announce':
-      drawCelAnnouncement(ctx, c.wave, c.tick, c.small)
+      drawCelAnnouncement(ctx, c.wave, c.tick, c.small, c.away, c.reduced)
       break
     case 'clear':
       drawClear(ctx, c.wave, c.remaining, c.reduced)
@@ -184,6 +187,8 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
     case 'wipe':
       drawWipe(ctx, c.wave, c.progress)
       break
+    default:
+      drawCelSignal(ctx, c)
   }
   ctx.restore()
 }

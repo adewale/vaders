@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import layout from '../../../art/cel/layers.json'
 import blue from '../../../art/cel/sky-blue.webp'
 import red from '../../../art/cel/sky-red.webp'
 import station from '../../../art/cel/sky-station.webp'
@@ -93,21 +94,80 @@ it('falls back if the canvas rejects a decoded image and warms the new chapter o
   expect(frame(9).image[0].src).toBe(blue)
 })
 
-it('holds at tick zero, varies the hue by wave and keeps long-running drift within the margins', async () => {
+it('holds at tick zero, varies the hue by wave, and twinkles without sliding the sky', async () => {
   const { preloadCelBackdrop, frame } = await setup()
   await preloadCelBackdrop(1)
   const still = frame(1)
   expect(frame(2).colors).not.toEqual(still.colors)
   for (const tick of [157, 471, 1_000_000]) {
     const moving = frame(1, tick)
-    expect(moving.sparks).not.toEqual(still.sparks)
-    expect(moving.image).not.toEqual(still.image)
-    const [, x, y, w, h] = moving.image
-    expect(x).toBeLessThanOrEqual(0)
-    expect(y).toBeLessThanOrEqual(0)
-    expect(x + w).toBeGreaterThanOrEqual(960)
-    expect(y + h).toBeGreaterThanOrEqual(576)
+    // A flat picture that sways looks flat. Only its light may change.
+    expect(moving.image).toEqual(still.image)
+    expect(moving.sparks).toEqual(still.sparks)
+    expect(moving.colors).not.toEqual(still.colors)
   }
   expect(frame(1)).toEqual(still)
   expect(frame(9)).toEqual(still)
+})
+
+it('fills the board with every painting and never seats a star on a planet or a rock', async () => {
+  const { SKY_VIEW } = await import('./celSky')
+  for (const name of ['blue', 'red', 'station'] as const) {
+    const [x, y, w, h] = SKY_VIEW[name]
+    expect(Math.min(x, y)).toBeGreaterThanOrEqual(0)
+    expect(x + w).toBeLessThanOrEqual(layout.width)
+    expect(y + h).toBeLessThanOrEqual(layout.height)
+    // Squash is invisible under 3%. More would make the moons eggs.
+    expect(Math.abs(w / h / (960 / 576) - 1)).toBeLessThan(0.03)
+    const planet = name === 'red' ? undefined : layout.planets[name]
+    const pieces = name === 'blue' ? [] : layout.sprites[name].filter((s) => s[2] - s[0] < 200)
+    for (const [sx, sy] of layout.stars[name]) {
+      if (planet) expect(Math.hypot(sx - planet.cx, sy - planet.cy)).toBeGreaterThan(planet.r)
+      for (const [x0, y0, x1, y1] of pieces) expect(sx > x0 && sx < x1 && sy > y0 && sy < y1).toBe(false)
+    }
+  }
+})
+
+it('floats rocks gently, holds the ground and leans the foreground within a few pixels', async () => {
+  const { spritePose } = await import('./celSky')
+  const rocks = layout.sprites.red
+  for (let seconds = 0; seconds < 600; seconds += 7.3) {
+    rocks.forEach((rock, i) => {
+      const [dx, dy, turn] = spritePose('red', i, rock, seconds, 0)
+      expect(Math.hypot(dx, dy)).toBeLessThan(9)
+      expect(Math.abs(turn)).toBeLessThan(0.17)
+      const [leaned] = spritePose('red', i, rock, seconds, 1)
+      expect(leaned - dx).toBeGreaterThan(0)
+      expect(leaned - dx).toBeLessThan(15)
+    })
+    expect(spritePose('red', rocks.length - 1, rocks[rocks.length - 1], seconds, 0)).toEqual([0, 0, 0, 0])
+  }
+})
+
+it('fetches the painting when a graphics reset takes the moving sky away', async () => {
+  let alive = true
+  vi.doMock('./celSky', async (original) => ({
+    ...(await original<typeof import('./celSky')>()),
+    preloadSky: async () => alive,
+    skyAlive: () => alive,
+    drawSky: () => (alive ? 'living' : undefined),
+  }))
+  try {
+    const { decode, preloadCelBackdrop, frame } = await setup()
+    await preloadCelBackdrop(1)
+    expect(frame(1).image[0]).toBe('living')
+    expect(decode).not.toHaveBeenCalled()
+
+    alive = false
+    expect(frame(1).image).toBeUndefined()
+    frame(1)
+    await preloadCelBackdrop(1)
+    expect(decode.mock.calls).toEqual([[blue]])
+    expect(frame(1).image[0].src).toBe(blue)
+
+    alive = true
+    expect(frame(1).image[0]).toBe('living')
+  } finally {
+    vi.doUnmock('./celSky')
+  }
 })

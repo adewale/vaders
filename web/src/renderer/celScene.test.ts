@@ -4,6 +4,8 @@ import { createAlienFormation, createBarrierSegments, LAYOUT, type GameState } f
 import { coopBullet, coopState } from '../testing/coopFixture'
 import { buildDrawCommands, CELL_H, CELL_W, resetEffects, setReduceMotion } from './canvasRenderer'
 import * as actors from './celActors'
+import { CEL_CHIPS } from './celHudArt'
+import { PIXEL_ART } from '../../../client-core/src/sprites/bitmaps'
 
 beforeEach(() => {
   vi.spyOn(actors, 'celActorsReady').mockReturnValue(true)
@@ -80,13 +82,32 @@ it('interpolates shots with the existing clock and keeps hostile heads above the
   const bursts = frame.filter((c) => c.type === 'cel' && c.kind === 'burst')
   expect(bursts).toHaveLength(1)
   const index = frame.findIndex((c) => c.type === 'cel' && c.kind === 'bolt' && c.tint === null)
-  expect(frame[index]).toMatchObject({ heavy: true, y: 17 * CELL_H, small: true })
+  expect(frame[index]).toMatchObject({ heavy: true, y: expect.closeTo(17.35 * CELL_H), small: true })
   expect(index).toBeGreaterThan(frame.indexOf(bursts[0]))
   expect(frame).toContainEqual(expect.objectContaining({ kind: 'bolt', tint: null, heavy: false, x: 23.5 * CELL_W }))
   const shots = frame.flatMap((c) => (c.type === 'cel' && c.kind === 'bolt' && c.tint ? [c.tint] : []))
   expect(new Set(shots).size).toBe(2)
   expect(draw(state, before).filter((c) => c.type === 'cel' && c.kind === 'burst')).toEqual(bursts)
   expect(draw({ ...state, tick: 1 }).some((c) => c.type === 'cel' && c.kind === 'burst')).toBe(false)
+})
+
+it('draws enemy fire at one speed although the server rests it one tick in five', () => {
+  let y = 10
+  let previous: GameState | undefined
+  const seen: number[] = []
+  for (let tick = 100; tick < 115; tick++) {
+    if (tick % 5) y++
+    const shot = coopBullet(2, { id: 'ab_7', ownerId: null, dy: 1, y })
+    const state = coopState(2, { tick, entities: [shot] })
+    if (previous) {
+      const bolt = draw(state, previous).find((c) => c.type === 'cel' && c.kind === 'bolt') as { y: number }
+      seen.push(bolt.y)
+      // Never more than half a cell from the shot that hits.
+      expect(Math.abs(bolt.y / CELL_H - 0.5 - y)).toBeLessThan(1.21)
+    }
+    previous = state
+  }
+  for (const [i, at] of seen.slice(1).entries()) expect(at - seen[i]).toBeCloseTo(0.8 * CELL_H)
 })
 
 it('keeps the old sky through wave exit and changes it behind the wipe, with a static reduced-motion version', () => {
@@ -101,6 +122,19 @@ it('keeps the old sky through wave exit and changes it behind the wipe, with a s
   const still = draw({ ...state, status: 'wipe_hold', wipeTicksRemaining: 45, tick: 205 })
   expect(still[1]).toMatchObject({ kind: 'sky', tick: 0 })
   expect(still.at(-1)).toMatchObject({ kind: 'announce', wave: 9, tick: 0 })
+})
+
+it('sweeps the wave title in and has it off the board before play starts', () => {
+  const state = coopState(2, { wave: 2, wipeWaveNumber: 2, tick: 205 })
+  const away = (status: GameState['status'], wipeTicksRemaining: number, t: number) =>
+    buildDrawCommands({ ...state, status, wipeTicksRemaining }, 'player-2', undefined, 1, t, 'cel').find(
+      (c) => c.type === 'cel' && c.kind === 'announce',
+    )
+  expect(away('wipe_hold', 45, 0)).toMatchObject({ away: -1 })
+  expect(away('wipe_hold', 20, 0.5)).toMatchObject({ away: -0 })
+  expect(away('wipe_reveal', 45, 0)).toMatchObject({ away: 0 })
+  expect(away('wipe_reveal', 5, 1)).toMatchObject({ away: 0.5 })
+  expect(away('wipe_reveal', 1, 1)).toMatchObject({ away: 1 })
 })
 
 it('can play while the sheet is unavailable and upgrade on the next paint without a server update', () => {
@@ -120,7 +154,7 @@ it('only surrounds a shared hull with a shield if the local ship is protected', 
   state.players['player-2'].x = state.players['player-1'].x
   const remote = draw(state)
   expect(remote.some((c) => c.type === 'cel' && c.kind === 'bubble')).toBe(false)
-  expect(remote.some((c) => 'kind' in c && c.kind === 'player-shield-tab')).toBe(true)
+  expect(remote).toContainEqual(expect.objectContaining({ kind: 'player-overlap-number', rim: '#abfaff' }))
   state.players['player-2'].invulnerableUntilTick = 75
   expect(draw(state).filter((c) => c.type === 'cel' && c.kind === 'bubble')).toHaveLength(1)
 })
@@ -154,4 +188,65 @@ it('drifts the painted sky between snapshots and freezes it for reduced motion',
   expect(sky()).toMatchObject({ tick: 42.25 })
   setReduceMotion(true)
   expect(sky()).toMatchObject({ tick: 0 })
+})
+
+it('keeps one steady score line on desktop, and lets the saucer cross in front of the larger phone figures', () => {
+  const saucer = { kind: 'ufo' as const, id: 'u', x: 30, y: 1, alive: true, direction: 1 as const, points: 100 }
+  const state = coopState(2, { entities: [] })
+  const hud = (s: GameState, scale: number) => {
+    const frame = buildDrawCommands(s, 'player-1', null, scale, 0, 'cel')
+    const at = frame.findIndex((c) => c.type === 'cel' && c.kind === 'hud')
+    return {
+      command: { ...frame[at], state: null },
+      at,
+      ship: frame.findIndex((c) => c.type === 'sprite' && c.y === 16),
+    }
+  }
+  for (const scale of [1.5, 0.5]) {
+    const clear = hud(state, scale)
+    const passing = hud({ ...state, entities: [saucer] }, scale)
+    expect(passing.command).toEqual(clear.command)
+    expect(passing.ship).toBeGreaterThan(-1)
+    expect(passing.at > passing.ship).toBe(scale > 1)
+  }
+})
+
+it('rings each covered ship in its own colour and never moves a hull to do it', () => {
+  const state = coopState(4)
+  const pilots = Object.values(state.players)
+  const halos = (xs: number[]) => {
+    pilots.forEach((p, i) => {
+      p.x = xs[i]
+    })
+    const hulls = draw(state).filter((c) => c.type === 'sprite' && c.pixels === PIXEL_ART.player)
+    expect(hulls).toHaveLength(4)
+    return hulls.map((c) => (c.type === 'sprite' ? { x: c.x / CELL_W + 3, ...c.halo } : undefined))
+  }
+  expect(halos([10, 30, 50, 70]).every((h) => h?.width === undefined)).toBe(true)
+  // Drawn 1, 3, 4, then the local ship 2 on top. The deeper the wider.
+  const pile = halos([40, 40, 40, 40])
+  expect(pile.map((h) => h?.x)).toEqual([40, 40, 40, 40])
+  expect(pile.map((h) => h?.color)).toEqual([CEL_CHIPS[1][0], CEL_CHIPS[3][0], CEL_CHIPS[4][0], undefined])
+  const widths = pile.slice(0, 3).map((h) => h?.width ?? 0)
+  expect(widths[0]).toBeGreaterThan(widths[1])
+  expect(widths[1]).toBeGreaterThan(widths[2])
+  // Contact starts thin, so a ship passing by doesn't flash.
+  expect(halos([46.9, 40, 80, 100])[0]?.width).toBeLessThan(0.3)
+})
+
+it('shares the top hull between ships parked together, but not with one flying through', () => {
+  const at = (xs: number[]) => {
+    const state = coopState(4)
+    Object.values(state.players).forEach((p, i) => {
+      p.x = xs[i]
+    })
+    return state
+  }
+  const crews = (now: number[], before: number[]) =>
+    buildDrawCommands(at(now), 'player-2', at(before), 1, 0.5, 'cel').flatMap((c) =>
+      c.type === 'sprite' && c.pixels === PIXEL_ART.player ? [c.crew?.length ?? 0] : [],
+    )
+  expect(crews([40, 40, 40, 40], [40, 40, 40, 40])).toEqual([0, 0, 0, 4])
+  expect(crews([20, 40, 40, 80], [20, 40, 40, 80])).toEqual([0, 0, 0, 2])
+  expect(crews([20, 40, 40, 80], [20, 39, 41, 80])).toEqual([0, 0, 0, 0])
 })

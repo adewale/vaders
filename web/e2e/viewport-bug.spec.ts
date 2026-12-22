@@ -64,7 +64,7 @@ test.describe('Viewport fit', () => {
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.goto('/')
     await page.locator('text=SOLO GAME').waitFor({ state: 'visible' })
-    await page.click('body')
+    await page.click('body', { position: { x: 5, y: 5 } })
     await page.keyboard.press('1')
 
     const canvas = page.locator('[data-testid="game-canvas"]')
@@ -86,7 +86,7 @@ test.describe('Viewport fit', () => {
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.goto('/')
     await page.locator('text=SOLO GAME').waitFor({ state: 'visible' })
-    await page.click('body')
+    await page.click('body', { position: { x: 5, y: 5 } })
     await page.keyboard.press('1')
 
     const canvas = page.locator('[data-testid="game-canvas"]')
@@ -103,7 +103,7 @@ test.describe('Viewport fit', () => {
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.goto('/')
     await page.locator('text=SOLO GAME').waitFor({ state: 'visible' })
-    await page.click('body')
+    await page.click('body', { position: { x: 5, y: 5 } })
     await page.keyboard.press('1')
 
     const canvas = page.locator('[data-testid="game-canvas"]')

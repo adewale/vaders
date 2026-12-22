@@ -32,6 +32,26 @@ export function celAlien(
   return tiles[aliens[rank][frame]]
 }
 
+const hulls: Record<string, string> = {
+  octopus: '#4fd873',
+  crab: '#ffe03a',
+  squid: '#f2503c',
+  diver: '#f0563a',
+  hunter: '#fb417d',
+  escort: '#6f6cf5',
+  weaver: '#ffd83d',
+  splitter: '#a77bf0',
+  commander: '#ffc52e',
+  captor: '#a77bf0',
+  core: '#ffc52e',
+  wing: '#dfe6f5',
+}
+
+/** The main colour of an alien's plating, for its debris. */
+export function celHull({ role, type }: Pick<AlienEntity, 'role' | 'type'>): string {
+  return (role && hulls[role]) ?? hulls[type]
+}
+
 export function celPilot(slot: PlayerSlot, tick: number): CelActor {
   return tiles[pilots[slot - 1][Math.floor(tick / 3) % 2]]
 }
@@ -40,7 +60,11 @@ export function celSaucer(tick: number): CelActor {
   return tiles[saucer[Math.floor(tick / 3) % saucer.length]]
 }
 
-let sheet: HTMLImageElement | undefined
+let sheet: HTMLImageElement | HTMLCanvasElement | OffscreenCanvas | undefined
+const joined = new Set([...flagship, ...reactor])
+const seamless = new Set([...joined].map((index) => tiles[index]))
+// The drawings before their rim, which is cut flat at the edge of a tile.
+let bare: HTMLImageElement | undefined
 let loading: Promise<void> | undefined
 
 /** Keep the bitmap paint path active until the complete sheet is usable. */
@@ -61,10 +85,51 @@ async function decodeSheet(): Promise<void> {
     const image = new Image()
     image.src = sheetUrl
     await image.decode()
-    if (image.naturalWidth === columns * tileWidth && image.naturalHeight === rows * tileHeight) sheet = image
+    if (image.naturalWidth === columns * tileWidth && image.naturalHeight === rows * tileHeight) {
+      bare = image
+      sheet = image
+      sheet = rimmed(image) ?? image
+    }
   } catch {
     // A later preload can retry after a failed or interrupted download.
   }
+}
+
+// Ink the colour of the sky would let a crab's claws float free of its body.
+// A thin cool rim holds every hull together, as a key light would on film.
+const RIM = '#5b63b4'
+const RIM_WIDTH = 1.7
+
+function rimmed(image: HTMLImageElement): OffscreenCanvas | undefined {
+  if (typeof OffscreenCanvas !== 'function') return
+  const { naturalWidth: width, naturalHeight: height } = image
+  const shadow = new OffscreenCanvas(width, height).getContext('2d')
+  const out = new OffscreenCanvas(width, height).getContext('2d')
+  if (!shadow || !out || !('drawImage' in out)) return
+  shadow.drawImage(image, 0, 0)
+  shadow.globalCompositeOperation = 'source-in'
+  shadow.fillStyle = RIM
+  shadow.fillRect(0, 0, width, height)
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
+      // The flagship's sections meet edge to edge, so a rim would draw seams.
+      const [x, y] = [col * tileWidth, row * tileHeight]
+      out.save()
+      out.beginPath()
+      out.rect(x, y, tileWidth, tileHeight)
+      out.clip()
+      if (!joined.has(row * columns + col)) {
+        for (let i = 0; i < 12; i++) {
+          const turn = (i * Math.PI) / 6
+          const [dx, dy] = [Math.cos(turn) * RIM_WIDTH, Math.sin(turn) * RIM_WIDTH]
+          out.drawImage(shadow.canvas, x, y, tileWidth, tileHeight, x + dx, y + dy, tileWidth, tileHeight)
+        }
+      }
+      out.drawImage(image, x, y, tileWidth, tileHeight, x, y, tileWidth, tileHeight)
+      out.restore()
+    }
+  }
+  return out.canvas
 }
 
 type TileCanvas = OffscreenCanvas | HTMLCanvasElement
@@ -80,7 +145,7 @@ function makeCanvas(): TileCanvas {
 
 // Source-atop preserves antialiased edges and applies the caller's alpha
 // just once. Cache both alternating shield strengths for each pilot pose.
-function flashed(image: HTMLImageElement, actor: CelActor, strength: number) {
+function flashed(image: CanvasImageSource, actor: CelActor, strength: number) {
   const variants = tints.get(actor) ?? new Map<number, TileCanvas>()
   const cached = variants.get(strength)
   if (cached) return cached
@@ -120,9 +185,100 @@ export function drawCelActor(
     }
   }
   try {
-    ctx.drawImage(sheet, actor.sx, actor.sy, tileWidth, tileHeight, x, y, width, height)
+    // Sample just inside the tile, or its neighbour leaves a hairline along the
+    // edge. The flagship's sections run to their edges, so they need all of it.
+    const inset = seamless.has(actor) ? 0 : 0.5
+    ctx.drawImage(
+      sheet,
+      actor.sx + inset,
+      actor.sy + inset,
+      tileWidth - 2 * inset,
+      tileHeight - 2 * inset,
+      x,
+      y,
+      width,
+      height,
+    )
   } catch {
     // An unusable image must not break the game loop. Revert to bitmaps next frame.
     sheet = undefined
+  }
+}
+
+/** One hull in several liveries, cut on the same slant as the number plates. */
+export function drawCelCrew(
+  ctx: CanvasRenderingContext2D,
+  crew: CelActor[],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  flash = 0,
+): void {
+  const slice = width / crew.length
+  const slant = height * 0.12
+  for (const [i, actor] of crew.entries()) {
+    // The outer slices keep the whole wing tip.
+    const left = i ? x + i * slice : x - slant
+    const right = i < crew.length - 1 ? x + (i + 1) * slice : x + width + slant
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(left + slant, y)
+    ctx.lineTo(right + slant, y)
+    ctx.lineTo(right - slant, y + height)
+    ctx.lineTo(left - slant, y + height)
+    ctx.closePath()
+    ctx.clip()
+    drawCelActor(ctx, actor, x, y, width, height, flash)
+    ctx.restore()
+  }
+}
+
+const shapes = new Map<string, TileCanvas>()
+
+/** The actor's outline filled with one flat colour. There are only a few players, so keep them all. */
+function shape(image: CanvasImageSource, actor: CelActor, color: string) {
+  const key = `${actor.sx},${actor.sy},${color}`
+  const cached = shapes.get(key)
+  if (cached) return cached
+  const canvas = makeCanvas()
+  const ctx = canvas.getContext('2d')
+  if (!ctx || !('drawImage' in ctx)) return
+  ctx.drawImage(image, actor.sx, actor.sy, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, tileWidth, tileHeight)
+  shapes.set(key, canvas)
+  return canvas
+}
+
+/** A flat band of colour around an actor, with an ink edge. Draw it before the actor itself. */
+export function drawCelHalo(
+  ctx: CanvasRenderingContext2D,
+  actor: CelActor,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: string,
+  reach: number,
+): void {
+  if (!bare) return
+  try {
+    for (const [tint, r] of [
+      ['#100e25', reach + RIM_WIDTH / 2 + 1.4],
+      [color, reach + RIM_WIDTH / 2],
+    ] as const) {
+      const solid = shape(bare, actor, tint)
+      if (!solid) return
+      // Wide rings need closer steps, or their edge scallops.
+      const steps = r > 6 ? 48 : 24
+      for (let i = 0; i < steps; i++) {
+        const turn = (i * 2 * Math.PI) / steps
+        ctx.drawImage(solid, x + Math.cos(turn) * r, y + Math.sin(turn) * r, width, height)
+      }
+    }
+  } catch {
+    // The number plates still tell the ships apart.
   }
 }

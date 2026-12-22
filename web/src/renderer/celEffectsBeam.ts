@@ -47,7 +47,10 @@ function drawMotes(ctx: CanvasRenderingContext2D, radius: number, height: number
   paint(ctx, glints, CREAM)
 }
 
-/** The whole lane is fatal. Keep the film's tapered light inside fixed, bright boundaries. */
+/**
+ * The whole lane is fatal, so its walls stay bright and upright. Only the hood
+ * at the top narrows, to join the light to the lens that throws it.
+ */
 export function drawCelBeam(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -66,27 +69,36 @@ export function drawCelBeam(
     lane.rect(-r, 0, w, h)
     ctx.clip(lane)
 
+    const inset = r - 1.5
+    const wall = `L${inset} ${h}`
+    const hood = `C${r * 0.42} 9 ${inset} 6 ${inset} 25`
+    const column = new Path2D(
+      `M${r * 0.3} -4 ${hood} ${wall} H${-inset} L${-inset} 25 C${-inset} 6 ${-r * 0.42} 9 ${-r * 0.3} -4Z`,
+    )
     const light = ctx.createLinearGradient(-r, 0, r, 0)
-    light.addColorStop(0, '#ffd9ffbc')
-    light.addColorStop(0.25, '#ca4dffc2')
-    light.addColorStop(0.5, '#6a24b065')
-    light.addColorStop(0.75, '#c748ffb8')
-    light.addColorStop(1, '#ffe0ffce')
+    light.addColorStop(0, '#f3a6ffa8')
+    light.addColorStop(0.2, '#a63df094')
+    light.addColorStop(0.5, '#6a24b04a')
+    light.addColorStop(0.8, '#a63df094')
+    light.addColorStop(1, '#f3a6ffa8')
     ctx.fillStyle = light
-    ctx.fill(lane)
-    stroke(ctx, lane, '#ff95ff', 3)
+    ctx.fill(column)
 
-    const funnel = new Path2D()
-    for (const side of [-1, 1]) {
-      funnel.moveTo(side * r * 0.22, 0)
-      funnel.lineTo(side * r * 0.86, h)
+    // Shafts from the lens, crossing slowly like a lighthouse seen from below.
+    for (let i = 0; i < 3; i++) {
+      const sway = Math.sin(seconds * 1.3 + i * 2.1) * r * 0.55
+      ctx.fillStyle = '#ffd6ff2e'
+      ctx.fill(new Path2D(`M${-r * 0.1} 0 H${r * 0.1} L${sway + r * 0.3} ${h} H${sway - r * 0.3}Z`))
     }
-    stroke(ctx, funnel, '#ed72ff', 2.6)
-    stroke(ctx, funnel, MILK, 1.1)
+    const walls = new Path2D(
+      `M${r * 0.3} -4 ${hood} ${wall} M${-r * 0.3} -4 C${-r * 0.42} 9 ${-inset} 6 ${-inset} 25 V${h}`,
+    )
+    stroke(ctx, walls, '#e85cff', 3.4)
+    stroke(ctx, walls, MILK, 1.2)
     drawMotes(ctx, r, h, seconds)
     drawRings(ctx, r, h, seconds)
-    glow(ctx, 0, 0, r * 1.1, '#ee56fe', 0.8, 0.8)
-    glow(ctx, 0, h, r * 1.6, '#c540ff', 0.8, 0.3)
+    glow(ctx, 0, 0, r * 0.8, '#ee56fe', 0.8, 1)
+    glow(ctx, 0, h, r * 1.6, '#e07bff', 0.9, 0.3)
   } finally {
     ctx.restore()
   }

@@ -24,6 +24,75 @@ module.exports = function cast(brush) {
     gold,
   } = brush
 
+  // Faces. Each crew has its own, readable at the size of a thumbnail.
+  const socket = '#141328'
+
+  // The front row: one slit, with a light that sweeps from side to side.
+  function scanner(pose) {
+    outline('M-47 -8 Q0 -14 47 -8 L40 11 Q0 19 -40 11Z', socket, 3)
+    paint('M-41 -4 L41 -4 35 8 Q0 14 -35 8Z', '#a3163a')
+    oval(pose * 17, 3, 18, 7, '#ff7a2c')
+    oval(pose * 17, 3, 13, 5.6, yellow)
+    oval(pose * 17, 3, 7, 3.8, white)
+    outline('M-50 -14 L-14 -10 0 -5 14 -10 50 -14 L46 -6 L15 -3 0 2 -15 -3 -46 -6Z', '#ff6a55', 2.4)
+  }
+
+  // The crabs: two round eyes, looking where they march, under heavy lids.
+  function goggles(pose) {
+    for (const side of [-1, 1]) {
+      oval(side * 18, -1, 17, 14.5, socket, 3)
+      oval(side * 18, 0, 13, 11, milk)
+      oval(side * 18 + pose * 4.5, 2, 5.6, 6.6, ink)
+      oval(side * 18 + pose * 4.5 - 2, -0.5, 2, 2.2, white)
+    }
+    mirror(() => {
+      outline('M1 1 L2 -12 32 -20 39 -10 20 -7Z', '#b9860f', 2.8)
+      paint('M4 -10 L31 -18 34 -14 8 -7Z', '#fff58c')
+    })
+  }
+
+  // The octopuses: one great eye.
+  function cyclops(pose) {
+    oval(0, -3, 29, 17.5, socket, 3)
+    oval(0, -2, 24, 13.5, milk)
+    oval(pose * 8, -2, 11.5, 12.5, '#ff7a2c')
+    oval(pose * 8, -2, 6, 8, ink)
+    oval(pose * 8 - 4, -7, 3.4, 3, white)
+    outline('M-31 -7 Q0 -33 31 -7 Q0 -17 -31 -7Z', '#2fb56b', 2.6)
+    paint('M-22 -12 Q-8 -21 6 -20 Q-8 -17 -20 -11Z', '#b6ff85')
+  }
+
+  function snarl() {
+    outline('M-42 -13 L-15 -9 0 -2 15 -9 42 -13 L34 9 13 13 0 9 -13 13 -34 9Z', socket, 3)
+    mirror(() => {
+      paint('M7 3 Q18 -8 38 -9 Q34 6 19 8 Q11 8 7 3Z', yellow)
+      paint('M24 -8 L28 -1 24 7 20 -1Z', ink)
+      outline('M4 12 L22 9 14 29Z', milk, 2.4)
+    })
+  }
+
+  function helm() {
+    outline('M0 -38 L8 -22 0 -12 -8 -22Z', '#ffcf4a', 3)
+    paint('M0 -32 L3 -22 0 -17Z', white)
+    outline('M-38 -11 Q0 -23 38 -11 L34 9 15 22 0 32 -15 22 -34 9Z', '#cbc8ff', 3)
+    paint('M4 -15 L35 -9 31 8 14 20 0 29 0 -4Z', '#8f8be0')
+    outline('M-31 -7 Q0 -13 31 -7 L27 4 6 6 5 21 0 25 -5 21 -6 6 -27 4Z', socket, 2)
+    mirror(() => polygon([9, -5, 26, -5, 23, 1, 10, 2], '#ff6b7d'))
+    mirror(() => line('M13 11 L20 9 M12 16 L17 14', 2, '#3a2fa0'))
+  }
+
+  // The captor: a pair of rings that open and close as it hums.
+  function trance(pose) {
+    outline('M-42 -19 Q0 -27 42 -19 L36 1 Q0 7 -36 1Z', socket, 3)
+    mirror(() => {
+      const r = 1 + 0.12 * pose
+      oval(19, -10, 13.5, 10, milk)
+      oval(19, -10, 9.6 * r, 7.2 * r, '#8a3fd6')
+      oval(19, -10, 6 * r, 4.6 * r, milk)
+      oval(19, -10, 2.8, 2.3, ink)
+    })
+  }
+
   function squid(pose) {
     mirror(() => {
       place(15, 12, 1, 0.12 + 0.24 * pose)
@@ -41,7 +110,7 @@ module.exports = function cast(brush) {
     paint('M-53 -1 Q-42 -18 -8 -35 L6 -35 Q-3 -33 -13 -18 L-8 -21 L-13 -14 L-36 -12Z', '#ff9071')
     paint('M-46 -9 Q-30 -25 -6 -34 L-18 -25 -15 -25 -30 -16Z', milk)
     paint('M-3 -37 L7 -31 12 -15 -2 -17Z', '#ffce79')
-    visor(0, 3, 1.02, true)
+    scanner(pose)
     mirror(() => {
       line('M46 -4 L52 3 M43 -2 L48 5', 1.9, '#681e37')
       paint('M-46 9 L-53 11 -54 5Z', '#ff7e42')
@@ -56,27 +125,27 @@ module.exports = function cast(brush) {
       oval(10, -19, 5, 5, yellow, 2.8)
       back()
       place(34, 1, 1, -pose * 0.29)
-      outline('M-10 8 L15 12 17 -5 28 -11 26 16 19 23 -12 19Z', '#e76b1a', 3.8)
+      outline('M-10 8 L15 12 17 -5 28 -11 26 16 19 23 -12 19Z', '#c08a10', 3.8)
       place(21, -5, 1, 0.4 * pose)
-      outline('M-9 15 Q-18 0 -10 -17 L-4 -9 -1 1 L5 -19 13 -26 Q17 -2 9 9 L4 15Z', '#ffb71b', 3.6)
-      paint('M-8 10 Q-14 -4 -10 -12 L-6 0 L1 6 L10 -9 9 4 4 11Z', '#ec6926')
+      outline('M-9 15 Q-18 0 -10 -17 L-4 -9 -1 1 L5 -19 13 -26 Q17 -2 9 9 L4 15Z', '#ffe02b', 3.6)
+      paint('M-8 10 Q-14 -4 -10 -12 L-6 0 L1 6 L10 -9 9 4 4 11Z', '#c9930f')
       paint('M3 0 L8 -17 12 -22 11 -14Z', milk)
       back()
       back()
       for (let i = 0; i < 2; i++) {
         place(11 + i * 19, 13, 1, pose * (i ? 0.43 : -0.31))
-        outline('M-7 -3 L6 -2 L13 13 L10 20 L-1 18 L2 13Z', '#fa9219', 3.6)
+        outline('M-7 -3 L6 -2 L13 13 L10 20 L-1 18 L2 13Z', '#e8b81a', 3.6)
         paint('M0 0 L5 1 11 13 6 11Z', yellow)
         back()
       }
     })
-    outline('M-48 -8 L-33 -22 Q0 -28 33 -22 L48 -8 38 15 25 20 -25 20 -38 15Z', '#ffbe1d', 4.5)
-    paint('M10 -23 L32 -20 L45 -7 L35 14 24 17 -26 17 -37 10 22 6 16 -12Z', '#d96123')
-    paint('M-44 -9 L-32 -20 Q-13 -25 27 -21 L14 -15 -30 -12Z', '#ffe762')
+    outline('M-48 -8 L-33 -22 Q0 -28 33 -22 L48 -8 38 15 25 20 -25 20 -38 15Z', '#ffe632', 4.5)
+    paint('M10 -23 L32 -20 L45 -7 L35 14 24 17 -26 17 -37 10 22 6 16 -12Z', '#c99a12')
+    paint('M-44 -9 L-32 -20 Q-13 -25 27 -21 L14 -15 -30 -12Z', '#fff58c')
     paint('M-35 -16 L-26 -21 -5 -21 -17 -17Z', white)
-    visor(0, 0, 0.97)
+    goggles(pose)
     mirror(() => {
-      paint('M27 9 L39 6 L33 14 22 15Z', '#ffdb4e')
+      paint('M27 9 L39 6 L33 14 22 15Z', '#fff06a')
       line('M36 -13 L40 -7', 2.5, '#fffbcb')
     })
     polygon([-9, 12, 1, 14, 10, 12, 6, 20, -5, 20], gold, 2)
@@ -102,7 +171,7 @@ module.exports = function cast(brush) {
     paint('M-52 -4 Q-49 -33 -3 -33 Q-26 -26 -29 -14 L-45 -10Z', '#b6ff85')
     oval(-28, -24, 12, 3.4, white, 0, ink, -0.34)
     oval(-12, -28, 3.7, 2.1, white)
-    visor(0, -2, 1.01)
+    cyclops(pose)
     paint('M-40 7 Q-1 16 36 8 Q30 15 -10 14Z', '#4cce67')
     mirror(() => {
       line('M44 -3 L48 -5 M44 3 L49 1', 2, '#173952')
@@ -132,10 +201,12 @@ module.exports = function cast(brush) {
     spark(0, -18, 6)
   }
 
-  function hunter(pose, blue) {
-    const base = blue ? '#5dc7ff' : '#fb417d',
-      shade = blue ? '#3764ad' : '#a52a60',
-      lit = blue ? '#d3ffff' : '#ffacb0'
+  // One bat hull, two crews. The hunter bares its teeth. Its escort is a
+  // knight in a closed helm, with a crest where the hunter has antennae.
+  function hunter(pose, guard) {
+    const base = guard ? '#6f6cf5' : '#fb417d',
+      shade = guard ? '#3a2fa0' : '#a52a60',
+      lit = guard ? '#cbc8ff' : '#ffacb0'
     mirror(() => {
       place(25 + 5 * pose, -7, 1, pose * 0.2)
       outline('M-6 0 Q19 -12 28 -24 Q41 -14 47 12 L53 27 22 17 11 29 -4 24Z', base, 4.2)
@@ -143,6 +214,7 @@ module.exports = function cast(brush) {
       paint('M0 -1 L26 -21 16 -6 39 -10 20 5Z', lit)
       line('M27 0 L36 7 M29 -6 L39 3', 2.2)
       back()
+      if (guard) return
       place(26, -9, 1, 0.19 * pose)
       outline('M-10 -1 L10 -23 18 -24 6 -6Z', shade, 2.9)
       oval(15, -23, 4.8, 4.8, base, 2.4)
@@ -151,11 +223,8 @@ module.exports = function cast(brush) {
     outline('M-45 -6 Q-33 -25 0 -27 Q33 -25 45 -6 L32 12 13 17 0 34 -13 17 -32 12Z', base, 4.5)
     paint('M9 -24 L36 -10 40 -5 31 8 11 14 0 30 -3 7Z', shade)
     paint('M-37 -9 Q-21 -26 11 -23 L21 -15 -1 -16 -22 -10Z', lit)
-    visor(0, -1, 0.94, true)
-    mirror(() => {
-      outline('M11 6 L25 4 L15 23Z', milk, 2)
-      paint('M3 18 L7 15 2 26Z', lit)
-    })
+    if (guard) helm()
+    else snarl()
   }
 
   function splitter(pose) {
@@ -190,7 +259,7 @@ module.exports = function cast(brush) {
     paint('M-48 0 Q-35 -39 8 -36 L21 -33 Q-9 -34 -19 -10Z', '#edbfff')
     paint('M11 -36 Q39 -24 48 -6 L54 3 6 11 26 -10Z', '#783ab9')
     paint('M-30 -26 Q-18 -35 -2 -34 L-12 -28Z', white)
-    visor(0, -9, 0.94, true)
+    trance(pose)
     outline('M-65 8 Q0 -4 65 8 L62 16 Q0 31 -62 16Z', '#daafff', 3.8)
     paint('M-60 10 L0 13 59 9 55 15 9 22 -51 16Z', '#7142b4')
     for (let i = -2; i <= 2; i++)

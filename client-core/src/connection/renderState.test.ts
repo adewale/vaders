@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { createDefaultGameState } from '../../../shared/state-defaults'
+import { COMMIT_TICKS } from '../../../shared/chapter'
 import { compactSync, decodeCompactSync, packSync } from '../../../shared/sync'
 import { LAYOUT, type AlienEntity, type Player } from '../../../shared/types'
 import { createRenderSampler } from './renderState'
@@ -118,5 +119,78 @@ describe('render sampler', () => {
     expect(createRenderSampler(next, prev, 'me')({ ...still, right: true }, 0).players).toBe(next.players)
     next.status = 'wipe_exit'
     expect(createRenderSampler(next, prev, 'me')(left, 0)).toBe(next)
+  })
+})
+
+describe('curved flight', () => {
+  // Play real encounters and compare every drawn position with the server's.
+  async function flights(wave: number, policy: 'novice' | 'competent') {
+    const { buildInitialSimState } = await import('../../../worker/src/sim/runner')
+    const { BOT_POLICIES } = await import('../../../worker/src/sim/bot')
+    const { gameReducer } = await import('../../../worker/src/game/reducer')
+    const { DEFAULT_DIFFICULTY } = await import('../../../shared/types')
+    let state = buildInitialSimState(DEFAULT_DIFFICULTY, 2, 5)
+    state.wave = wave
+    state.wipeWaveNumber = wave
+    const states = [state]
+    for (let i = 0; i < 900 && state.status !== 'game_over'; i++) {
+      if (state.status === 'playing') {
+        for (const p of Object.values(state.players)) {
+          if (!p.alive) continue
+          const { input } = BOT_POLICIES[policy](state, p.slot, 5)
+          state = gameReducer(state, { type: 'PLAYER_INPUT', playerId: p.id, input }).state
+        }
+      }
+      state = gameReducer(state, { type: 'TICK' }).state
+      states.push(state)
+    }
+    return states
+  }
+
+  it.each([4, 5, 6, 7])('keeps wave %i hulls within half a cell of the server, and free of steps', async (wave) => {
+    const states = await flights(wave, 'novice')
+    const seen = new Map<string, number[]>()
+    let airborne = 0
+    let worst = 0
+    for (let i = 1; i < states.length; i++) {
+      const [prev, next] = [states[i - 1], states[i]]
+      if (next.status !== 'playing' || prev.status !== 'playing') continue
+      const sample = createRenderSampler(next, prev, null)
+      expect(sample(still, 1)).toBe(next)
+      const drawn = sample(still, 1, true)
+      next.entities.forEach((to, k) => {
+        const at = drawn.entities[k]
+        if (to.kind !== 'alien' || at.kind !== 'alien') return
+        expect(Math.abs(at.x - to.x)).toBeLessThanOrEqual(0.51)
+        expect(Math.abs(at.y - to.y)).toBeLessThanOrEqual(0.51)
+        // The path has one deliberate corner, where a diver locks its lane.
+        const f = to.flight
+        const smooth = to.role === 'weaver' || (f?.phase === 'dive' && next.tick - f.start <= COMMIT_TICKS)
+        if (!to.alive || !smooth || to.beamUntil != null) {
+          seen.delete(to.id)
+          return
+        }
+        airborne++
+        const track = [...(seen.get(to.id) ?? []), at.x].slice(-3)
+        seen.set(to.id, track)
+        // A hunter may change its mind while tracking. Everyone else glides.
+        if (track.length === 3 && to.role !== 'hunter') {
+          worst = Math.max(worst, Math.abs(track[2] - 2 * track[1] + track[0]))
+        }
+      })
+    }
+    expect(airborne).toBeGreaterThan(100)
+    // Rounding alone jerks by a whole cell. The curve bends far more gently.
+    expect(worst).toBeLessThan(0.4)
+  })
+
+  it('slides the saucer between ticks and lands it exactly on its hitbox', () => {
+    const { prev, next } = pair()
+    const saucer = { kind: 'ufo' as const, id: 'u', x: 10, y: 1, alive: true, direction: 1 as const, points: 100 }
+    prev.entities.push(saucer)
+    next.entities.push({ ...saucer, x: 11 })
+    const sample = createRenderSampler(next, prev, 'me')
+    expect(sample(still, 0.25).entities.at(-1)).toMatchObject({ x: 10.25, y: 1 })
+    expect(sample(still, 1, true).entities.at(-1)).toMatchObject({ x: 11, y: 1 })
   })
 })

@@ -182,11 +182,11 @@ export class ExplosionSystem {
       const cy = (exp.y + exp.height / 2) * CELL_H
       const seed = seedOf(exp)
 
-      // Hold each painted exposure for two ticks. Reduced motion keeps
-      // just the fading hit light below, with no travelling fragments.
+      // Reduced motion keeps just the fading hit light below, with no
+      // travelling fragments.
       if (cel && !reduceMotion) {
         const radius = exp.celRadius ?? 46
-        const duration = radius > 50 ? EXPLOSION_TOTAL_LIFETIME : 18
+        const duration = radius > 50 ? EXPLOSION_TOTAL_LIFETIME : 22
         if (age < duration) {
           out.push({
             type: 'cel',
@@ -195,7 +195,8 @@ export class ExplosionSystem {
             y: cy,
             seed,
             radius,
-            progress: (2 * Math.floor(age / 2)) / duration,
+            tint: exp.color,
+            progress: age / duration,
           })
         }
         continue

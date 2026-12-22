@@ -80,7 +80,7 @@ it('keeps the pending frame across syncs, player changes and resizes, with fresh
   const { rerender, unmount } = render(<GameScreen state={first} playerId={null} getRenderState={initial} />)
   await Promise.resolve()
   runFrame(10)
-  expect(initial).toHaveBeenCalledWith(0.25)
+  expect(initial).toHaveBeenCalledWith(0.25, false)
   expect(buildDrawCommands).toHaveBeenLastCalledWith(first, null, null, 1, 0.25, 'classic')
 
   now = 15
@@ -102,7 +102,10 @@ it('keeps the pending frame across syncs, player changes and resizes, with fresh
   rerender(<GameScreen state={third} prevState={second} playerId="player-2" />)
   runFrame(50)
   expect(initial).toHaveBeenCalledTimes(1)
-  expect(predict.mock.calls).toEqual([[0.5], [0.875]])
+  expect(predict.mock.calls).toEqual([
+    [0.5, false],
+    [0.875, false],
+  ])
   expect(buildDrawCommands).toHaveBeenLastCalledWith(third, 'player-2', second, 0.75, 0.25, 'classic')
   expect(executeDrawCommands).toHaveBeenLastCalledWith(ctx, [], third.tick, 0.75)
   expect(waitForFonts).toHaveBeenCalledTimes(1)

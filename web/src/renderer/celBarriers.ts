@@ -39,6 +39,7 @@ function paint(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   segments: BarrierSegment[],
   serial: number,
+  isolated: boolean,
 ) {
   const solid = new Path2D()
   for (const { offsetX, offsetY, health } of segments) {
@@ -52,7 +53,7 @@ function paint(
   ctx.fill(solid)
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
-  drawShelter(ctx, segments, serial, WIDTH, HEIGHT)
+  drawShelter(ctx, segments, serial, WIDTH, HEIGHT, isolated)
   ctx.restore()
 }
 
@@ -68,7 +69,7 @@ function cachedShelter(segments: BarrierSegment[], serial: number, key: number) 
   }
   if (entry.key !== key) {
     entry.ctx.clearRect(0, 0, WIDTH, HEIGHT)
-    paint(entry.ctx, segments, serial)
+    paint(entry.ctx, segments, serial, true)
     entry.key = key
   }
   return entry.ctx.canvas
@@ -86,7 +87,7 @@ export function drawCelBarriers(ctx: CanvasRenderingContext2D, state: GameState)
     } else {
       ctx.save()
       ctx.translate(x * CELL_W, ROW_Y)
-      paint(ctx, segments, i + 1)
+      paint(ctx, segments, i + 1, false)
       ctx.restore()
     }
   }

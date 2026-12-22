@@ -1,7 +1,7 @@
 // web/src/renderer/canvasRenderer.ts
 // Canvas renderer: converts GameState to draw commands, then paints to canvas 2D context.
 
-import type { AlienEntity, BulletEntity, GameState, Player } from '../../../shared/types'
+import type { AlienEntity, BulletEntity, GameState, Player, PlayerSlot } from '../../../shared/types'
 import { chapterWave, clearTitle, lastStand, waveBrief, waveTitle } from '../../../shared/chapter'
 import {
   getAliens,
@@ -12,6 +12,7 @@ import {
   STANDARD_WIDTH,
   STANDARD_HEIGHT,
   WIPE_TIMING,
+  ALIEN_BULLET_SKIP_INTERVAL,
 } from '../../../shared/types'
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
 import { chapterBitmap, ROLE_COLORS } from '../../../client-core/src/sprites/chapter'
@@ -37,7 +38,18 @@ import { ShootingStarSystem } from './shootingStars'
 import { getDistantPlanetImage, getDistantPlanetPosition, DISTANT_PLANET_ALPHA } from './distantPlanet'
 import { getBitmapImage, getFleetMask } from './spriteAtlas'
 import { alienTile, pilotTile, saucerTile } from './fleet'
-import { type CelActor, celActorsReady, celAlien, celPilot, celSaucer, drawCelActor } from './celActors'
+import { CEL_CHIPS } from './celHudArt'
+import {
+  type CelActor,
+  celActorsReady,
+  celAlien,
+  celHull,
+  celPilot,
+  celSaucer,
+  drawCelActor,
+  drawCelCrew,
+  drawCelHalo,
+} from './celActors'
 import { displayedWave } from './celHud'
 import { type ArtStyle, type CelCommand, diveBank, paintCel } from './celScene'
 import { getSchemeOverride, getCurrentScheme } from './colorSchemes'
@@ -88,6 +100,9 @@ export type DrawCommand =
       color: string
       celActor?: CelActor
       bank?: number
+      halo?: { color: string; width: number }
+      /** Everyone flying this exact cell. The hull is shared out between them. */
+      crew?: CelActor[]
       fleetTile?: number
       fleetFlash?: number
       gradientColors?: { bright: string; dark: string }
@@ -401,6 +416,57 @@ const confettiSystem = new ConfettiSystem(
   { useAscii: true, particlesPerBurst: 30, maxParticles: 150 },
 )
 
+// The eased place of the local ship, -1 to 1. It leans the scenery very gently.
+let skyLean = 0
+let skyLeanTick = -1
+
+/** How far a pilot leans into a turn, in radians. Drawing only. */
+const MAX_BANK = 0.13
+const banks = new Map<string, { angle: number; clock: number }>()
+
+function easeBank(player: Player, clock: number): number {
+  if (reduceMotion) return 0
+  const { left, right } = player.inputState ?? { left: false, right: false }
+  const target = (Number(right) - Number(left)) * MAX_BANK
+  const last = banks.get(player.id)
+  const passed = last ? Math.max(0, clock - last.clock) : 0
+  // A new life, wave or replay starts level.
+  const angle =
+    !last || clock < last.clock - 2 || passed > 30
+      ? 0
+      : last.angle + (target - last.angle) * (1 - Math.exp(-passed / 2.5))
+  banks.set(player.id, { angle, clock })
+  return angle
+}
+
+/**
+ * The server holds enemy fire for one tick in five. Spread that pause over
+ * the other four, so a shot falls at one speed. The drawing stays within
+ * half a cell of the shot that hits.
+ */
+function evenFall(y: number, tick: number): number {
+  const beat = tick % ALIEN_BULLET_SKIP_INTERVAL
+  return y + 0.4 - beat / ALIEN_BULLET_SKIP_INTERVAL
+}
+
+/** Your own ship is drawn a step ahead of the server. Let a shot leave its nose, then join its lane. */
+function fromNose(owner: Player | undefined, x: number, y: number): number {
+  if (!owner?.alive) return x
+  const flown = Math.max(0, LAYOUT.PLAYER_Y - LAYOUT.BULLET_SPAWN_OFFSET - y)
+  const pull = Math.max(0, 1 - flown / 3)
+  return x + Math.max(-2, Math.min(2, owner.x - x)) * pull * pull
+}
+
+function easeSkyLean(player: Player | null | undefined, tick: number): number {
+  if (reduceMotion) return 0
+  const target = player?.alive ? 1 - player.x / (STANDARD_WIDTH / 2) : skyLean
+  const passed = tick - skyLeanTick
+  if (skyLeanTick < 0 || passed < 0) skyLean = target
+  else skyLean += (target - skyLean) * (1 - Math.exp(-passed / 22))
+  skyLeanTick = tick
+  return skyLean
+}
+
 // Tick tracking to only advance systems on frame changes
 let lastProcessedTick = -1
 let confettiStarted = false
@@ -420,6 +486,8 @@ const barrierShimmers = new Map<number, number>()
 /** Reset all stateful effect systems. Call between unrelated test runs. */
 export function resetEffects(): void {
   lastProcessedTick = -1
+  skyLeanTick = -1
+  banks.clear()
   confettiStarted = false
   seenDeadAlienIds.clear()
   seenDeadUfoIds.clear()
@@ -447,6 +515,11 @@ export function resetEffects(): void {
 // us straight from a live hull to a returning one.
 function inRescue(player: Player | undefined): boolean {
   return !!player?.captured || player?.rescueY != null
+}
+
+function celHudCommand(state: GameState, playerId: string | null, small: boolean): DrawCommand {
+  const bump = !reduceMotion && scoreBumpTicks > 0
+  return { type: 'cel', kind: 'hud', state, local: playerId, compact: !small, small, bump }
 }
 
 /**
@@ -493,7 +566,8 @@ export function buildDrawCommands(
   if (cel) {
     // Drift between snapshots even though the actual drawings change on twos.
     const skyTick = reduceMotion ? 0 : state.tick + (lerpT ?? 0)
-    commands.push({ type: 'cel', kind: 'sky', wave: visibleWave, tick: skyTick })
+    const lean = easeSkyLean(playerId ? state.players[playerId] : null, skyTick)
+    commands.push({ type: 'cel', kind: 'sky', wave: visibleWave, tick: skyTick, lean })
   } else {
     // 1a. Nebula parallax clouds (drawn under stars)
     for (const call of nebula.getDrawCalls(state.tick)) {
@@ -563,7 +637,7 @@ export function buildDrawCommands(
 
   if (state.status === 'wipe_hold' && state.wipeWaveNumber != null) {
     if (cel) {
-      commands.push({ type: 'cel', kind: 'announce', wave: state.wipeWaveNumber, tick: effectTick, small: smallScreen })
+      commands.push(celAnnounceCommand(state, state.wipeWaveNumber, lerpT ?? 0.5, smallScreen))
       const elapsed = WIPE_TIMING.HOLD_TICKS - (state.wipeTicksRemaining ?? 0)
       if (!reduceMotion && elapsed < 8 && state.wave > 1) {
         commands.push({ type: 'cel', kind: 'wipe', wave: state.wave, progress: 1 + elapsed / 8 })
@@ -590,7 +664,7 @@ export function buildDrawCommands(
     if (alien.beamUntil != null && tick < alien.beamUntil) {
       emitTractorBeam(commands, alien, tick, effectTick, CELL_W, CELL_H, cel)
     } else if (alien.flight) {
-      emitDiveLock(commands, alien, tick, CELL_W, CELL_H)
+      emitDiveLock(commands, alien, tick, effectTick, CELL_W, CELL_H, cel)
     }
   }
   for (const alien of aliens) {
@@ -632,6 +706,8 @@ export function buildDrawCommands(
     )
   }
 
+  if (cel && smallScreen) commands.push(celHudCommand(state, playerId, true))
+
   // 3. UFOs (alive only)
   const ufos = getUFOs(state.entities)
   const prevUfoIdsAlive = new Set<string>()
@@ -654,7 +730,7 @@ export function buildDrawCommands(
     const isNewlySpawned = prevState != null && !prevUfoIdsAlive.has(ufo.id)
 
     // 3a. Shock wave on spawn — single frame, 8 small rects in a ring around UFO center
-    if (isNewlySpawned) {
+    if (isNewlySpawned && !cel) {
       const cx = ufoPxX + ufoW / 2
       const cy = ufoPxY + ufoH / 2
       const ringRadius = ufoW * 0.7
@@ -740,8 +816,17 @@ export function buildDrawCommands(
     // Linear interpolate from prev→current using lerpT; callers driving a
     // requestAnimationFrame loop compute t from elapsed time since the last
     // server tick to produce smooth per-frame motion.
-    const renderX = prev ? prev.x + (bullet.x - prev.x) * t : bullet.x
-    const renderY = prev ? prev.y + (bullet.y - prev.y) * t : bullet.y
+    let renderX = prev ? prev.x + (bullet.x - prev.x) * t : bullet.x
+    let renderY = prev ? prev.y + (bullet.y - prev.y) * t : bullet.y
+    if (cel && isPlayerBullet) {
+      if (!prev && prevState) renderY += 1 - t
+      renderX = fromNose(state.players[bullet.ownerId ?? ''], renderX, renderY)
+    } else if (cel && state.tick === (prevState?.tick ?? state.tick) + 1) {
+      const now = evenFall(bullet.y, state.tick)
+      // A new shot is already moving when it appears.
+      const before = prev ? evenFall(prev.y, state.tick - 1) : now - 1 + 1 / ALIEN_BULLET_SKIP_INTERVAL
+      renderY = before + (now - before) * t
+    }
     const centerPxX = renderX * CELL_W
     const centerPxY = renderY * CELL_H
     // Resolve slot hue for every player-bullet layer. null = alien bullet.
@@ -763,6 +848,7 @@ export function buildDrawCommands(
         // Ordinary escorts fire in this wave too. Unknown IDs keep a dart.
         heavy: !isPlayerBullet && chapterWave(visibleWave) === 8 && /^ab_\d+_e_\d+_(?:0|-?3)$/.test(bullet.id),
         small: smallScreen,
+        tick: effectTick + bullet.x,
       })
       continue
     }
@@ -976,6 +1062,7 @@ export function buildDrawCommands(
       // disappearing in an adjacent opening must leave the cover unchanged.
       if (!continuous || seg.health === 4) continue
       const before = prevBarrier?.segments.find((s) => s.offsetX === seg.offsetX && s.offsetY === seg.offsetY)
+      if (cel) continue // The impact spark and the fresh dent tell the story.
       if (before && before.health > seg.health) barrierShimmers.set(key, state.tick)
       const hitTick = barrierShimmers.get(key)
       if (hitTick === undefined) continue
@@ -1020,7 +1107,7 @@ export function buildDrawCommands(
     .filter((p) => p.alive)
     .sort((a, b) => Number(a.id === playerId) - Number(b.id === playerId) || a.slot - b.slot)
   const engineTick = effectTick
-  for (const player of ships) {
+  for (const [index, player] of ships.entries()) {
     // A respawn re-arms the death effect for the next life.
     seenDeadPlayerIds.delete(player.id)
 
@@ -1038,6 +1125,7 @@ export function buildDrawCommands(
     const invulnBright = isInvuln && !reduceMotion && Math.floor(state.tick / 10) % 2 === 0
     const tint = invulnBright ? 0.45 : 0.25
     const gradient = getSchemeOverride(getCurrentScheme()).player[player.slot]
+    const bank = inked ? easeBank(player, tick - 1 + t) : 0
     if (inked) {
       const firing =
         !reduceMotion && player.lastShotTick != null && player.lastShotTick <= tick && tick - player.lastShotTick < 3
@@ -1049,11 +1137,13 @@ export function buildDrawCommands(
         tint: player.lives === 1 && !isInvuln && !reduceMotion && tick % 20 < 3 ? '#ff3333' : baseColor,
         tick: effectTick,
         firing,
+        bank,
       })
     }
 
     commands.push({
       type: 'sprite',
+      bank: bank || undefined,
       // Player.x is CENTER of sprite; left edge is x - 3
       x: spriteLeft,
       y: spriteTop,
@@ -1061,6 +1151,8 @@ export function buildDrawCommands(
       height: spriteH,
       pixels: PIXEL_ART.player,
       celActor: inked ? celPilot(player.slot, effectTick) : undefined,
+      halo: inked ? stackHalo(player, ships.slice(index + 1), smallScreen) : undefined,
+      crew: inked ? stackCrew(player, ships, index, prevState)?.map((slot) => celPilot(slot, effectTick)) : undefined,
       fleetTile: pilotTile(fleetWave, player.slot),
       fleetFlash: isInvuln ? tint : undefined,
       color: isInvuln ? blendHex(baseColor, '#ffffff', tint) : baseColor,
@@ -1482,7 +1574,7 @@ export function buildDrawCommands(
             y,
             SPRITE_SIZE.alien.width,
             SPRITE_SIZE.alien.height,
-            COLORS.alien[prevAlien.type],
+            celHull(prevAlien),
             tick,
             radius,
           )
@@ -1611,17 +1703,9 @@ export function buildDrawCommands(
   // windows (y=24), without moving the ship away from its hitbox.
   const overhead = ufos.some((u) => u.alive && u.y < LAYOUT.ALIEN_START_Y)
   if (cel) {
-    commands.push({
-      type: 'cel',
-      kind: 'hud',
-      state,
-      local: playerId,
-      compact: overhead,
-      small: smallScreen,
-      bump: !reduceMotion && scoreBumpTicks > 0,
-    })
+    if (!smallScreen) commands.push(celHudCommand(state, playerId, false))
     if (announcingWave && state.wipeWaveNumber != null) {
-      commands.push({ type: 'cel', kind: 'announce', wave: state.wipeWaveNumber, tick: effectTick, small: smallScreen })
+      commands.push(celAnnounceCommand(state, state.wipeWaveNumber, lerpT ?? 0.5, smallScreen))
     }
     if (state.status === 'wipe_exit') {
       const remaining = state.wipeTicksRemaining
@@ -2154,6 +2238,62 @@ function cycleGradient(
 }
 
 /**
+ * Ships can share a cell, and hulls never leave their hitbox to make room.
+ * Each one behind wears a thin band of its own colour instead. Where ships
+ * coincide the band moves out a step for every ship drawn over it, so a pile
+ * shows as rings around the ship in front.
+ */
+function stackHalo(player: Player, over: Player[], small: boolean) {
+  let contact = 0
+  let depth = 0
+  for (const other of over) {
+    const apart = Math.abs(player.x - other.x)
+    // Both terms grow from nothing, so a passing ship never makes a band pop.
+    contact = Math.max(contact, Math.min(1, (LAYOUT.PLAYER_WIDTH - apart) / 2))
+    depth += Math.max(0, 1 - apart / 2.5)
+  }
+  const width = Math.max(contact, depth) * (small ? 3.8 : 2.9)
+  return width > 0 ? { color: CEL_CHIPS[player.slot][0], width } : undefined
+}
+
+/**
+ * Pilots parked in one cell share the top hull in their number plates' order.
+ * Colour still reads on a phone, where rings alone are too fine. A ship that
+ * only flies through never lingers for two ticks, so nothing flashes.
+ */
+function stackCrew(
+  player: Player,
+  ships: Player[],
+  index: number,
+  prevState?: GameState | null,
+): PlayerSlot[] | undefined {
+  const parked = (other: Player) => {
+    const before = prevState?.players
+    return other.x === player.x && (!before || before[other.id]?.x === before[player.id]?.x)
+  }
+  if (ships.slice(index + 1).some(parked)) return
+  const crew = ships.filter(parked).map((p) => p.slot)
+  return crew.length > 1 ? crew.sort() : undefined
+}
+
+/** The wave title sweeps in as its hold begins and is gone before the first playing tick. */
+function celAnnounceCommand(state: GameState, wave: number, lerpT: number, small: boolean): DrawCommand {
+  const left = Math.max(0, (state.wipeTicksRemaining ?? 0) + 1 - lerpT)
+  const holding = state.status === 'wipe_hold'
+  const here = Math.min(1, holding ? (WIPE_TIMING.HOLD_TICKS + 1 - left) / 8 : (left - 1) / 8)
+  const away = Math.min(1, Math.max(0, 1 - here))
+  return {
+    type: 'cel',
+    kind: 'announce',
+    wave,
+    tick: reduceMotion ? 0 : state.tick,
+    small,
+    away: holding ? -away : away,
+    reduced: reduceMotion,
+  }
+}
+
+/**
  * Keep the wave number at the board centre, with the encounter name above
  * and the short briefing below. Only the surrounding rails change size.
  */
@@ -2367,7 +2507,11 @@ function renderSprite(ctx: CanvasRenderingContext2D, cmd: Extract<DrawCommand, {
       ctx.rotate(cmd.bank)
       ctx.translate(-cx, -cy)
     }
-    drawCelActor(ctx, cmd.celActor, cmd.x, cmd.y, cmd.width, cmd.height, cmd.fleetFlash)
+    if (cmd.halo) {
+      drawCelHalo(ctx, cmd.celActor, cmd.x, cmd.y, cmd.width, cmd.height, cmd.halo.color, cmd.halo.width)
+    }
+    if (cmd.crew) drawCelCrew(ctx, cmd.crew, cmd.x, cmd.y, cmd.width, cmd.height, cmd.fleetFlash)
+    else drawCelActor(ctx, cmd.celActor, cmd.x, cmd.y, cmd.width, cmd.height, cmd.fleetFlash)
     if (cmd.bank) ctx.restore()
     return
   }

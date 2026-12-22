@@ -1,5 +1,5 @@
 // Shared ink and light from the original Vaders film.cjs.
-const INK = '#100e25'
+export const INK = '#100e25'
 export const CREAM = '#fffef1'
 export const MILK = '#fff8db'
 export const YELLOW = '#ffeb62'

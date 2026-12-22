@@ -2,6 +2,7 @@ import { COLORS } from '../../../client-core/src/sprites/colors'
 import { LAYOUT, STANDARD_HEIGHT, STANDARD_WIDTH, type GameState, type Player } from '../../../shared/types'
 import { canvasFont, canvasFontBold, FONT_DISPLAY } from '../typography'
 import type { DrawCommand } from './canvasRenderer'
+import { CEL_CHIPS } from './celHudArt'
 
 const INK = '#070b1c'
 const SHIELD = '#abfaff'
@@ -171,10 +172,28 @@ export function emitShipIndicators(
   if (fightAlpha) {
     const fontSize = smallScreen ? 26 : 20
     const half = 3 * fontSize + 10
-    const x = [boardWidth / 2, half, boardWidth - half].find((cx) =>
-      labels.every((l) => cx + half < l.x || cx - half > l.x + l.width),
-    )
-    if (x !== undefined) {
+    const middle = boardWidth / 2
+    // Cel keeps as near the middle as the labels let it, not off in a corner.
+    const spots = cel
+      ? [middle, ...labels.flatMap((l) => [l.x - half - 12, l.x + l.width + half + 12])]
+          .filter((cx) => cx >= half && cx <= boardWidth - half)
+          .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))
+      : [middle, half, boardWidth - half]
+    const x = spots.find((cx) => labels.every((l) => cx + half < l.x || cx - half > l.x + l.width))
+    if (x !== undefined && cel) {
+      commands.push({
+        type: 'cel',
+        kind: 'wave-flash-fight',
+        x,
+        y: y + size / 2,
+        width: 5.4 * fontSize,
+        size: fontSize + 6,
+        text: 'FIGHT!',
+        tint: '#ffeb62',
+        dark: false,
+        alpha: fightAlpha,
+      })
+    } else if (x !== undefined) {
       commands.push({
         type: 'text',
         kind: 'wave-flash-fight',
@@ -191,6 +210,44 @@ export function emitShipIndicators(
   for (const { player, x, width, numbered, status, shield } of labels) {
     const fill = COLORS.player[player.slot]
     const localBadge = player === local
+    const kind = shield
+      ? 'player-shield-label'
+      : player.rescueY != null
+        ? 'player-returning-label'
+        : player.captured
+          ? 'player-captured-label'
+          : 'player-respawn-label'
+    if (cel) {
+      const sign = { type: 'cel', y: y + size / 2 - 2, size: size - 2 } as const
+      const tint = CEL_CHIPS[player.slot][0]
+      if (status) {
+        const left = x + (numbered ? size + 2 : 0)
+        const right = x + width
+        commands.push({
+          ...sign,
+          kind,
+          x: (left + right) / 2,
+          width: right - left - 6,
+          text: status,
+          tint: shield ? SHIELD : tint,
+          dark: true,
+        })
+      }
+      if (numbered) {
+        const rim = shield ? SHIELD : localBadge ? '#fffef1' : undefined
+        commands.push({
+          ...sign,
+          kind: 'player-overlap-number',
+          x: x + size / 2,
+          width: size,
+          text: String(player.slot),
+          tint,
+          dark: false,
+          rim,
+        })
+      }
+      continue
+    }
     commands.push({
       type: 'rect',
       kind: 'player-label-back',
@@ -232,13 +289,7 @@ export function emitShipIndicators(
     if (status) {
       commands.push({
         type: 'text',
-        kind: shield
-          ? 'player-shield-label'
-          : player.rescueY != null
-            ? 'player-returning-label'
-            : player.captured
-              ? 'player-captured-label'
-              : 'player-respawn-label',
+        kind,
         x: x + (width + (numbered ? size : 0)) / 2,
         y: y + size / 2,
         centered: true,
