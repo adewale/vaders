@@ -1,4 +1,4 @@
-import { artwork, INK, label, paint, WHITE } from './celHudArt'
+import { artwork, INK, label, paint, spark, WHITE } from './celHudArt'
 
 // The small in-flight signs: where a diver will land, how long a tractor beam
 // has left, how much armour a flagship section keeps and who is who. Each sits
@@ -9,6 +9,7 @@ export type CelSignal =
   | { kind: 'tractor-time'; x: number; y: number; width: number; left: number; tint: string }
   | { kind: 'flagship-hp'; x: number; y: number; count: number; tint: string }
   | { kind: 'rescue-trail'; x: number; y: number; tint: string }
+  | { kind: 'snare'; x: number; y: number; tint: string; tick: number }
   | {
       kind: SignKind
       x: number
@@ -113,6 +114,38 @@ function drawTrail(ctx: CanvasRenderingContext2D, c: Extract<CelSignal, { kind: 
   ctx.fill(artwork('M-2.4 0 L0 -44 2.4 0Z M-15 9 L-12 -26 -10 9Z M15 9 L12 -26 10 9Z'))
 }
 
+/** The leash of light a captor keeps its prisoner on. The captive hangs 5-21 units below. */
+function drawSnare(ctx: CanvasRenderingContext2D, c: Extract<CelSignal, { kind: 'snare' }>) {
+  ctx.translate(c.x, c.y)
+  const cone = artwork('M-5 -5 H5 L21 25 Q0 32 -21 25Z')
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 5
+  ctx.stroke(cone)
+  ctx.fillStyle = '#3c1c66'
+  ctx.fill(cone)
+  ctx.save()
+  ctx.clip(cone)
+  // Bands climb back to the hull, tightening as they go.
+  for (let i = 0; i < 3; i++) {
+    const down = 1 - ((c.tick / 26 + i / 3) % 1)
+    const y = -5 + 32 * down
+    ctx.beginPath()
+    ctx.ellipse(0, y, 6 + 17 * down, 2 + 4 * down, 0, 0, Math.PI)
+    ctx.strokeStyle = '#a94df0'
+    ctx.lineWidth = 1.5 + 3 * down
+    ctx.stroke()
+  }
+  ctx.restore()
+  ctx.strokeStyle = c.tint
+  ctx.lineWidth = 2
+  ctx.stroke(cone)
+  // The prisoner throws sparks at the walls.
+  const kick = Math.floor(c.tick / 5)
+  const side = kick % 2 ? 1 : -1
+  spark(ctx, side * 17, 12 + ((kick * 5) % 9), 5, WHITE)
+}
+
 export function drawCelSignal(ctx: CanvasRenderingContext2D, c: CelSignal): void {
   switch (c.kind) {
     case 'dive-lock':
@@ -126,6 +159,9 @@ export function drawCelSignal(ctx: CanvasRenderingContext2D, c: CelSignal): void
       break
     case 'rescue-trail':
       drawTrail(ctx, c)
+      break
+    case 'snare':
+      drawSnare(ctx, c)
       break
     default:
       ctx.globalAlpha *= c.alpha ?? 1

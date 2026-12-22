@@ -1,4 +1,4 @@
-import type { GameState, Player, PlayerSlot } from '../../../shared/types'
+import { type GameState, getUFOs, LAYOUT, type Player, type PlayerSlot, STANDARD_WIDTH } from '../../../shared/types'
 import { artwork, CEL_CHIPS as chips, drawCelLogo, INK, label, paint, spark, WHITE, YELLOW } from './celHudArt'
 
 export { drawCelLogo }
@@ -109,6 +109,17 @@ export function displayedWave(state: GameState) {
   return Math.max(1, state.wave - Number(state.status === 'wipe_exit'))
 }
 
+/** On a phone the saucer flies through the score line. Whatever it passes steps back. */
+function giveWay(ctx: CanvasRenderingContext2D, state: GameState, small: boolean, x: number, reach: number) {
+  if (!small) return
+  const cell = 960 / STANDARD_WIDTH
+  for (const ufo of getUFOs(state.entities)) {
+    if (!ufo.alive) continue
+    const gap = Math.abs((ufo.x + LAYOUT.ALIEN_WIDTH / 2) * cell - x) - reach
+    ctx.globalAlpha *= Math.max(0.22, Math.min(1, gap / 50))
+  }
+}
+
 function waveMark(ctx: CanvasRenderingContext2D, wave: number, x: number, y: number, size: number, flanks: boolean) {
   const text = `WAVE ${String(wave).padStart(2, '0')}`
   label(ctx, text, x, y, size, size * 4.6, { stroke: size * 0.16 })
@@ -134,10 +145,19 @@ function solo(
   const size = compact ? 25 : small ? 40 : 34
   const score = String(state.score).padStart(6, '0')
   if (player) badge(ctx, player.slot, compact ? 40 : 52, y, compact ? 0.46 : 0.64, false)
+  ctx.save()
+  giveWay(ctx, state, small, 140, 130)
   // A bump lights the figures. Growing them would shove the line about.
   digits(ctx, score, compact ? 118 : 168, y - 1, size, compact ? 112 : 166, bump)
+  ctx.restore()
+  ctx.save()
+  giveWay(ctx, state, small, 856, 80)
   health(ctx, player?.lives ?? state.lives, state.maxLives, compact ? 880 : 856, y, compact ? 25 : 34, false)
+  ctx.restore()
+  ctx.save()
+  giveWay(ctx, state, small, 480, 150)
   waveMark(ctx, displayedWave(state), 480, y, compact ? 23 : small ? 34 : 28, true)
+  ctx.restore()
 }
 
 function team(ctx: CanvasRenderingContext2D, state: GameState, { compact, small, bump }: HudLayout, spare: boolean) {

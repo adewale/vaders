@@ -80,13 +80,32 @@ it('interpolates shots with the existing clock and keeps hostile heads above the
   const bursts = frame.filter((c) => c.type === 'cel' && c.kind === 'burst')
   expect(bursts).toHaveLength(1)
   const index = frame.findIndex((c) => c.type === 'cel' && c.kind === 'bolt' && c.tint === null)
-  expect(frame[index]).toMatchObject({ heavy: true, y: 17 * CELL_H, small: true })
+  expect(frame[index]).toMatchObject({ heavy: true, y: expect.closeTo(17.35 * CELL_H), small: true })
   expect(index).toBeGreaterThan(frame.indexOf(bursts[0]))
   expect(frame).toContainEqual(expect.objectContaining({ kind: 'bolt', tint: null, heavy: false, x: 23.5 * CELL_W }))
   const shots = frame.flatMap((c) => (c.type === 'cel' && c.kind === 'bolt' && c.tint ? [c.tint] : []))
   expect(new Set(shots).size).toBe(2)
   expect(draw(state, before).filter((c) => c.type === 'cel' && c.kind === 'burst')).toEqual(bursts)
   expect(draw({ ...state, tick: 1 }).some((c) => c.type === 'cel' && c.kind === 'burst')).toBe(false)
+})
+
+it('draws enemy fire at one speed although the server rests it one tick in five', () => {
+  let y = 10
+  let previous: GameState | undefined
+  const seen: number[] = []
+  for (let tick = 100; tick < 115; tick++) {
+    if (tick % 5) y++
+    const shot = coopBullet(2, { id: 'ab_7', ownerId: null, dy: 1, y })
+    const state = coopState(2, { tick, entities: [shot] })
+    if (previous) {
+      const bolt = draw(state, previous).find((c) => c.type === 'cel' && c.kind === 'bolt') as { y: number }
+      seen.push(bolt.y)
+      // Never more than half a cell from the shot that hits.
+      expect(Math.abs(bolt.y / CELL_H - 0.5 - y)).toBeLessThan(1.21)
+    }
+    previous = state
+  }
+  for (const [i, at] of seen.slice(1).entries()) expect(at - seen[i]).toBeCloseTo(0.8 * CELL_H)
 })
 
 it('keeps the old sky through wave exit and changes it behind the wipe, with a static reduced-motion version', () => {

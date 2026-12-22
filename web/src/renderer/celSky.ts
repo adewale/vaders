@@ -78,6 +78,25 @@ uniform vec4 globe;    // centre, radius, near
 uniform vec4 shine;    // sun, depth, turn
 out vec4 colour;
 const vec2 SIZE = vec2(${layout.width}.0, ${layout.height}.0);
+
+// Eight bits leave square steps in a nearly black sky. Average each flat
+// patch over a wide spiral, then break up the last step with fixed grain.
+vec3 night(vec3 paint) {
+  if (max(paint.r, max(paint.g, paint.b)) > 0.24) return paint;
+  vec3 soft = paint;
+  for (int i = 1; i < 17; i++) {
+    float turn = float(i) * 2.39996;
+    vec3 beside = texture(art, (at + vec2(cos(turn), sin(turn)) * sqrt(float(i)) * 7.0) / SIZE).rgb;
+    // A star nearby is not part of the sky's colour.
+    soft += clamp(beside, paint - 0.02, paint + 0.02);
+  }
+  soft /= 17.0;
+  vec3 gap = abs(paint - soft);
+  return mix(soft, paint, smoothstep(0.012, 0.034, max(gap.r, max(gap.g, gap.b))));
+}
+float grain() {
+  return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+}
 void main() {
   if (mode.x > 0.5) {
     // Loose cables hang from the hull, so only their lower ends swing.
@@ -85,7 +104,7 @@ void main() {
     colour = texture(art, (atlas + vec2(hang, 0.0)) / vec2(textureSize(art, 0)));
     return;
   }
-  vec3 paint = texture(art, at / SIZE).rgb;
+  vec3 paint = night(texture(art, at / SIZE).rgb);
   if (mode.y > 0.5) {
     // Unroll the disc: depth below the limb, and distance along it.
     vec2 from = at - globe.xy;
@@ -105,7 +124,7 @@ void main() {
       paint = mix(paint, cloud, moving);
     }
   }
-  colour = vec4(paint, 1.0);
+  colour = vec4(paint + grain() / 255.0, 1.0);
 }`
 
 interface Stage {
@@ -143,6 +162,7 @@ function build(canvas: HTMLCanvasElement): Stage | null {
   }
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
+  // biome-ignore lint/correctness/useHookAtTopLevel: a WebGL call, not a React hook
   gl.useProgram(program)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW)

@@ -208,23 +208,23 @@ export function emitAlienSignals(
 
   if (alien.captive != null) {
     if (captiveActor) {
-      commands.push({ type: 'cel', kind: 'bubble', x: cx, y: bottom + 13, radius: 18, tint: BEAM })
+      commands.push({ type: 'cel', kind: 'snare', x: cx, y: bottom, tint: BEAM, tick })
     }
     // Half-size silhouette and short tether, separate from live ship hulls.
-    commands.push(
-      { type: 'rect', kind: 'captive-tether', x: cx - 2, y: bottom, width: 4, height: 5, fill: BEAM },
-      {
-        type: 'sprite',
-        kind: 'player-captive',
-        celActor: captiveActor,
-        x: cx - 14,
-        y: bottom + 5,
-        width: 28,
-        height: 16,
-        pixels: PIXEL_ART.player,
-        color: COLORS.player[alien.captive],
-      },
-    )
+    if (!captiveActor) {
+      commands.push({ type: 'rect', kind: 'captive-tether', x: cx - 2, y: bottom, width: 4, height: 5, fill: BEAM })
+    }
+    commands.push({
+      type: 'sprite',
+      kind: 'player-captive',
+      celActor: captiveActor,
+      x: cx - 14,
+      y: bottom + 5,
+      width: 28,
+      height: 16,
+      pixels: PIXEL_ART.player,
+      color: COLORS.player[alien.captive],
+    })
   }
 }
 

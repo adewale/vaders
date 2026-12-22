@@ -58,7 +58,7 @@ it('keeps the exact fatal lane visible and stationary as the rings rise', () => 
   expect(frame(0)).toEqual(still)
 })
 
-it('holds a seeded cel, cools the fire to smoke and clears the final frame', () => {
+it('holds the seeded clouds while shrapnel flies, cools the fire to smoke and clears the final frame', () => {
   const frame = (progress: number, seed = 123) => record((ctx) => drawCelExplosion(ctx, 167, 105, progress, 37, seed))
   const hot = frame(0.23)
   expect(hot.colors).toContain('#ff8638')
@@ -68,7 +68,11 @@ it('holds a seeded cel, cools the fire to smoke and clears the final frame', () 
   const cool = frame(0.7)
   expect(cool.colors).toContain('#554055')
   expect(cool.colors).not.toContain('#ff8638')
-  expect(frame(0.24)).toEqual(hot)
+  expect(frame(0.23)).toEqual(hot)
+  // One move each for the blast and its light, then sixteen shards, then ten clouds on twos.
+  const next = frame(0.24)
+  expect(next.shifts.slice(2, 18)).not.toEqual(hot.shifts.slice(2, 18))
+  expect(next.shifts.slice(18, 28)).toEqual(hot.shifts.slice(18, 28))
   expect(frame(1).colors).toHaveLength(0)
 })
 

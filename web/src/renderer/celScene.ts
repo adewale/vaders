@@ -5,6 +5,7 @@ import { drawCelBackdrop } from './celBackdrop'
 import { drawCelBarriers } from './celBarriers'
 import { drawCelBeam, drawCelBolt, drawCelExplosion } from './celEffects'
 import { glow } from './celEffectsInk'
+import { drawCelFireworks } from './celFireworks'
 import { drawCelAnnouncement, drawCelHud } from './celHud'
 import { drawCelTitle } from './celHudAnnouncement'
 import { paint, spark } from './celHudArt'
@@ -17,11 +18,11 @@ export type ArtStyle = 'classic' | 'cel'
 export type CelCommand = { type: 'cel' } & (
   | { kind: 'sky'; wave: number; tick: number; lean: number }
   | { kind: 'bunkers'; state: GameState }
-  | { kind: 'bolt'; x: number; y: number; tint: string | null; heavy: boolean; small: boolean }
+  | { kind: 'bolt'; x: number; y: number; tint: string | null; heavy: boolean; small: boolean; tick: number }
   | { kind: 'burst'; x: number; y: number; progress: number; radius: number; seed: number; tint: string }
   | { kind: 'beam'; x: number; y: number; width: number; height: number; tick: number }
   | { kind: 'wake'; x: number; y: number; tilt: number; tint: string; returning: boolean }
-  | { kind: 'thrusters'; x: number; y: number; tick: number; tint: string; firing: boolean }
+  | { kind: 'thrusters'; x: number; y: number; tick: number; tint: string; firing: boolean; bank: number }
   | { kind: 'player-local-marker'; x: number; y: number; small: boolean }
   | { kind: 'bubble'; x: number; y: number; radius: number; tint: string }
   | { kind: 'flagship-charge' | 'dive-warning'; x: number; y: number; tick: number }
@@ -46,11 +47,8 @@ export function diveBank(a: AlienEntity, tick: number): number {
 
 function drawClear(ctx: CanvasRenderingContext2D, wave: number, remaining: number | null, reduced: boolean) {
   const clear = waveClearFrame(wave, remaining, reduced)
-  for (const p of clear.sparks) {
-    ctx.globalAlpha = p.alpha
-    spark(ctx, p.x * 960, p.y * 576, p.id % 2 ? 4 : 7, p.color)
-  }
   const age = WIPE_TIMING.EXIT_TICKS - (remaining ?? WIPE_TIMING.EXIT_TICKS)
+  if (!reduced) drawCelFireworks(ctx, age)
   const size = reduced ? 1 : 1 - 0.65 * Math.max(0, 1 - age / 6) ** 2
   ctx.globalAlpha = clear.alpha
   ctx.translate(480, 270)
@@ -97,7 +95,9 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
       drawCelBeam(ctx, c.x, c.y, c.width, c.height, c.tick)
       break
     case 'bolt':
-      drawCelBolt(ctx, c.x, c.y, c.tint, c.heavy, c.small)
+      // Pass out of sight under the score line, not through it.
+      ctx.globalAlpha = Math.max(0, Math.min(1, (c.y - 14) / 26))
+      drawCelBolt(ctx, c.x, c.y, c.tint, c.heavy, c.small, c.tick)
       break
     case 'burst':
       drawCelExplosion(ctx, c.x, c.y, c.progress, c.radius, c.seed, c.tint)
@@ -158,6 +158,7 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
       break
     case 'thrusters': {
       ctx.translate(c.x, c.y)
+      ctx.rotate(c.bank)
       for (const x of [-10, 10]) {
         const length = 13 + 3 * Math.cos(Math.floor(c.tick / 2) * 2.1 + x)
         ctx.fillStyle = c.tint

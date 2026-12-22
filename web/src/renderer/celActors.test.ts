@@ -104,6 +104,7 @@ it('reuses both shield flashes without changing the caller’s drawing state', a
     },
   )
   await preloadCelActors()
+  fillRect.mockClear()
   const drawImage = vi.fn()
   const ctx = { drawImage, globalAlpha: 0.6 } as unknown as CanvasRenderingContext2D
   for (const strength of [0.45, 0.25, 0.45]) drawCelActor(ctx, celPilot(4, 0), 0, 10, 56, 32, strength)

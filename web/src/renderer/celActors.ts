@@ -60,7 +60,8 @@ export function celSaucer(tick: number): CelActor {
   return tiles[saucer[Math.floor(tick / 3) % saucer.length]]
 }
 
-let sheet: HTMLImageElement | undefined
+let sheet: HTMLImageElement | HTMLCanvasElement | OffscreenCanvas | undefined
+const joined = new Set([...flagship, ...reactor])
 let loading: Promise<void> | undefined
 
 /** Keep the bitmap paint path active until the complete sheet is usable. */
@@ -81,10 +82,50 @@ async function decodeSheet(): Promise<void> {
     const image = new Image()
     image.src = sheetUrl
     await image.decode()
-    if (image.naturalWidth === columns * tileWidth && image.naturalHeight === rows * tileHeight) sheet = image
+    if (image.naturalWidth === columns * tileWidth && image.naturalHeight === rows * tileHeight) {
+      sheet = image
+      sheet = rimmed(image) ?? image
+    }
   } catch {
     // A later preload can retry after a failed or interrupted download.
   }
+}
+
+// Ink the colour of the sky would let a crab's claws float free of its body.
+// A thin cool rim holds every hull together, as a key light would on film.
+const RIM = '#5b63b4'
+const RIM_WIDTH = 1.7
+
+function rimmed(image: HTMLImageElement): OffscreenCanvas | undefined {
+  if (typeof OffscreenCanvas !== 'function') return
+  const { naturalWidth: width, naturalHeight: height } = image
+  const shadow = new OffscreenCanvas(width, height).getContext('2d')
+  const out = new OffscreenCanvas(width, height).getContext('2d')
+  if (!shadow || !out || !('drawImage' in out)) return
+  shadow.drawImage(image, 0, 0)
+  shadow.globalCompositeOperation = 'source-in'
+  shadow.fillStyle = RIM
+  shadow.fillRect(0, 0, width, height)
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
+      // The flagship's sections meet edge to edge, so a rim would draw seams.
+      const [x, y] = [col * tileWidth, row * tileHeight]
+      out.save()
+      out.beginPath()
+      out.rect(x, y, tileWidth, tileHeight)
+      out.clip()
+      if (!joined.has(row * columns + col)) {
+        for (let i = 0; i < 12; i++) {
+          const turn = (i * Math.PI) / 6
+          const [dx, dy] = [Math.cos(turn) * RIM_WIDTH, Math.sin(turn) * RIM_WIDTH]
+          out.drawImage(shadow.canvas, x, y, tileWidth, tileHeight, x + dx, y + dy, tileWidth, tileHeight)
+        }
+      }
+      out.drawImage(image, x, y, tileWidth, tileHeight, x, y, tileWidth, tileHeight)
+      out.restore()
+    }
+  }
+  return out.canvas
 }
 
 type TileCanvas = OffscreenCanvas | HTMLCanvasElement
@@ -100,7 +141,7 @@ function makeCanvas(): TileCanvas {
 
 // Source-atop preserves antialiased edges and applies the caller's alpha
 // just once. Cache both alternating shield strengths for each pilot pose.
-function flashed(image: HTMLImageElement, actor: CelActor, strength: number) {
+function flashed(image: CanvasImageSource, actor: CelActor, strength: number) {
   const variants = tints.get(actor) ?? new Map<number, TileCanvas>()
   const cached = variants.get(strength)
   if (cached) return cached

@@ -30,6 +30,7 @@ function recorder() {
     fill: () => paints.push(ctx.fillStyle),
     stroke: vi.fn(),
     beginPath: vi.fn(),
+    closePath: vi.fn(),
     lineTo: vi.fn(),
     strokeText: vi.fn(),
     fillText: (text: string) => labels.push(text),

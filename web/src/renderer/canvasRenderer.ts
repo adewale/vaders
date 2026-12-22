@@ -12,6 +12,7 @@ import {
   STANDARD_WIDTH,
   STANDARD_HEIGHT,
   WIPE_TIMING,
+  ALIEN_BULLET_SKIP_INTERVAL,
 } from '../../../shared/types'
 import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps'
 import { chapterBitmap, ROLE_COLORS } from '../../../client-core/src/sprites/chapter'
@@ -405,6 +406,43 @@ const confettiSystem = new ConfettiSystem(
 let skyLean = 0
 let skyLeanTick = -1
 
+/** How far a pilot leans into a turn, in radians. Drawing only. */
+const MAX_BANK = 0.13
+const banks = new Map<string, { angle: number; clock: number }>()
+
+function easeBank(player: Player, clock: number): number {
+  if (reduceMotion) return 0
+  const { left, right } = player.inputState ?? { left: false, right: false }
+  const target = (Number(right) - Number(left)) * MAX_BANK
+  const last = banks.get(player.id)
+  const passed = last ? Math.max(0, clock - last.clock) : 0
+  // A new life, wave or replay starts level.
+  const angle =
+    !last || clock < last.clock - 2 || passed > 30
+      ? 0
+      : last.angle + (target - last.angle) * (1 - Math.exp(-passed / 2.5))
+  banks.set(player.id, { angle, clock })
+  return angle
+}
+
+/**
+ * The server holds enemy fire for one tick in five. Spread that pause over
+ * the other four, so a shot falls at one speed. The drawing stays within
+ * half a cell of the shot that hits.
+ */
+function evenFall(y: number, tick: number): number {
+  const beat = tick % ALIEN_BULLET_SKIP_INTERVAL
+  return y + 0.4 - beat / ALIEN_BULLET_SKIP_INTERVAL
+}
+
+/** Your own ship is drawn a step ahead of the server. Let a shot leave its nose, then join its lane. */
+function fromNose(owner: Player | undefined, x: number, y: number): number {
+  if (!owner?.alive) return x
+  const flown = LAYOUT.PLAYER_Y - LAYOUT.BULLET_SPAWN_OFFSET + 1 - y
+  const pull = Math.max(0, 1 - flown / 3)
+  return x + Math.max(-2, Math.min(2, owner.x - x)) * pull * pull
+}
+
 function easeSkyLean(player: Player | null | undefined, tick: number): number {
   if (reduceMotion) return 0
   const target = player?.alive ? 1 - player.x / (STANDARD_WIDTH / 2) : skyLean
@@ -435,6 +473,7 @@ const barrierShimmers = new Map<number, number>()
 export function resetEffects(): void {
   lastProcessedTick = -1
   skyLeanTick = -1
+  banks.clear()
   confettiStarted = false
   seenDeadAlienIds.clear()
   seenDeadUfoIds.clear()
@@ -677,7 +716,7 @@ export function buildDrawCommands(
     const isNewlySpawned = prevState != null && !prevUfoIdsAlive.has(ufo.id)
 
     // 3a. Shock wave on spawn — single frame, 8 small rects in a ring around UFO center
-    if (isNewlySpawned) {
+    if (isNewlySpawned && !cel) {
       const cx = ufoPxX + ufoW / 2
       const cy = ufoPxY + ufoH / 2
       const ringRadius = ufoW * 0.7
@@ -763,8 +802,15 @@ export function buildDrawCommands(
     // Linear interpolate from prev→current using lerpT; callers driving a
     // requestAnimationFrame loop compute t from elapsed time since the last
     // server tick to produce smooth per-frame motion.
-    const renderX = prev ? prev.x + (bullet.x - prev.x) * t : bullet.x
-    const renderY = prev ? prev.y + (bullet.y - prev.y) * t : bullet.y
+    let renderX = prev ? prev.x + (bullet.x - prev.x) * t : bullet.x
+    let renderY = prev ? prev.y + (bullet.y - prev.y) * t : bullet.y
+    if (cel && isPlayerBullet) {
+      if (!prev && prevState) renderY += 1 - t
+      renderX = fromNose(state.players[bullet.ownerId ?? ''], renderX, renderY)
+    } else if (cel && prev && state.tick === prevState!.tick + 1) {
+      const before = evenFall(prev.y, prevState!.tick)
+      renderY = before + (evenFall(bullet.y, state.tick) - before) * t
+    }
     const centerPxX = renderX * CELL_W
     const centerPxY = renderY * CELL_H
     // Resolve slot hue for every player-bullet layer. null = alien bullet.
@@ -786,6 +832,7 @@ export function buildDrawCommands(
         // Ordinary escorts fire in this wave too. Unknown IDs keep a dart.
         heavy: !isPlayerBullet && chapterWave(visibleWave) === 8 && /^ab_\d+_e_\d+_(?:0|-?3)$/.test(bullet.id),
         small: smallScreen,
+        tick: effectTick + bullet.x,
       })
       continue
     }
@@ -999,6 +1046,7 @@ export function buildDrawCommands(
       // disappearing in an adjacent opening must leave the cover unchanged.
       if (!continuous || seg.health === 4) continue
       const before = prevBarrier?.segments.find((s) => s.offsetX === seg.offsetX && s.offsetY === seg.offsetY)
+      if (cel) continue // The impact spark and the fresh dent tell the story.
       if (before && before.health > seg.health) barrierShimmers.set(key, state.tick)
       const hitTick = barrierShimmers.get(key)
       if (hitTick === undefined) continue
@@ -1061,6 +1109,7 @@ export function buildDrawCommands(
     const invulnBright = isInvuln && !reduceMotion && Math.floor(state.tick / 10) % 2 === 0
     const tint = invulnBright ? 0.45 : 0.25
     const gradient = getSchemeOverride(getCurrentScheme()).player[player.slot]
+    const bank = inked ? easeBank(player, tick - 1 + t) : 0
     if (inked) {
       const firing =
         !reduceMotion && player.lastShotTick != null && player.lastShotTick <= tick && tick - player.lastShotTick < 3
@@ -1072,11 +1121,13 @@ export function buildDrawCommands(
         tint: player.lives === 1 && !isInvuln && !reduceMotion && tick % 20 < 3 ? '#ff3333' : baseColor,
         tick: effectTick,
         firing,
+        bank,
       })
     }
 
     commands.push({
       type: 'sprite',
+      bank: bank || undefined,
       // Player.x is CENTER of sprite; left edge is x - 3
       x: spriteLeft,
       y: spriteTop,

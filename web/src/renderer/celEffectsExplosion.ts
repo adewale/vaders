@@ -5,7 +5,6 @@ const RADIUS = 220
 const PUFF =
   'M-39 6 Q-56 -16 -31 -23 Q-29 -43 -5 -37 Q15 -49 28 -27 Q47 -25 38 -3 Q52 10 29 21 Q26 41 6 34 Q-16 50 -27 26 Q-48 26 -39 6Z'
 const cloud = shape(PUFF)
-const outside = shape(`M-900 -900 H900 V900 H-900Z ${PUFF}`)
 const cloudLight = shape(
   'M-38 3 Q-45 -14 -28 -19 Q-22 -38 -6 -32 Q9 -47 25 -24 Q39 -22 32 -6 Q39 2 20 14 Q14 3 2 15 Q-5 28 -16 13 Q-26 5 -31 14Z',
 )
@@ -58,9 +57,17 @@ function makeBurst(seed: number) {
       dy: distance * Math.sin(angle),
       size: 0.6 + noise(27 * i + seed) * 0.85,
       coolAt: 0.35 + noise(i + seed) * 0.22,
-      // Smoke is eaten away from the side nearest the heat.
       goneAt: 0.76 + noise(i * 5 + seed) * 0.24,
-      bite: angle + Math.PI + (noise(i * 7 + seed) - 0.5) * 1.4,
+      // Where a cooling puff comes apart, and how long each piece lasts.
+      tufts: Array.from({ length: 5 }, (_, j) => {
+        const turn = (j * TAU) / 5 + noise(i * 7 + j * 3 + seed)
+        return {
+          x: 23 * Math.cos(turn),
+          y: 17 * Math.sin(turn),
+          size: 0.5 + noise(i * 3 + j * 13 + seed) * 0.2,
+          life: 0.55 + noise(i * 13 + j * 29 + seed) * 0.45,
+        }
+      }),
       drift: 0.6 + noise(i * 11 + seed) * 0.8,
     }
   })
@@ -130,40 +137,44 @@ function drawClouds(ctx: CanvasRenderingContext2D, burst: Burst, age: number, sp
     const hot = age < lobe.coolAt
     // How far this puff has broken up, from whole to nothing.
     const worn = hot ? 0 : (age - lobe.coolAt) / (lobe.goneAt - lobe.coolAt)
-    const scale = lobe.size * swell * (1 - 0.22 * worn)
+    const scale = lobe.size * swell
     ctx.save()
     try {
       ctx.translate(lobe.dx * spread * (1 + age * 0.9), lobe.dy * spread * (1 + age * 0.3) - age * 92 * lobe.drift)
       ctx.rotate(lobe.angle + worn * 0.35 * (lobe.dx < 0 ? -1 : 1))
       ctx.scale(scale, scale)
       if (hot) fire(ctx)
-      else drawSmoke(ctx, lobe.bite, worn)
+      else if (worn < 0.16) smoke(ctx)
+      else drawSmoke(ctx, lobe.tufts, (worn - 0.16) / 0.84)
     } finally {
       ctx.restore()
     }
   }
 }
 
-/** Cut a growing bite out of a puff. What remains is a thinning, inked crescent. */
-function drawSmoke(ctx: CanvasRenderingContext2D, bite: number, worn: number): void {
-  const reach = 58 * (1 - worn) ** 0.95
-  const size = 0.2 + 0.88 * worn
-  const dx = reach * Math.cos(bite)
-  const dy = reach * Math.sin(bite)
-  ctx.translate(dx, dy)
-  ctx.scale(size, size)
-  ctx.clip(outside(), 'evenodd')
-  ctx.scale(1 / size, 1 / size)
-  ctx.translate(-dx, -dy)
-  smoke(ctx)
-  // Ink the torn edge, but only where there is smoke beside it.
-  ctx.clip(cloud())
-  ctx.translate(dx, dy)
-  ctx.scale(size, size)
-  stroke(ctx, cloud(), INK, 5 / size)
+type Tuft = { x: number; y: number; size: number; life: number }
+
+/** Smoke thins into tufts, which drift apart and shrink. They share one outline while they touch. */
+function drawSmoke(ctx: CanvasRenderingContext2D, tufts: Tuft[], worn: number): void {
+  const pass = (draw: () => void) => {
+    for (const { x, y, size, life } of tufts) {
+      const left = 1 - worn / life
+      if (left <= 0.12) continue
+      const scale = size * left ** 0.6 * 1.25
+      ctx.save()
+      ctx.translate(x * (1 + worn * 0.7), y * (1 + worn * 0.7))
+      ctx.scale(scale, scale)
+      draw()
+      ctx.restore()
+    }
+  }
+  pass(() => stroke(ctx, cloud(), INK, 7))
+  pass(() => paint(ctx, cloud(), '#554055'))
+  pass(() => paint(ctx, cloudLight(), '#8d5d61'))
+  if (worn < 0.5) pass(() => paint(ctx, cloudRim(), '#c78a72'))
 }
 
-/** Eighteen held drawings, with size measured as the peak radius in logical pixels. */
+/** An inked blast, with size measured as the peak radius in logical pixels. */
 export function drawCelExplosion(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -175,8 +186,11 @@ export function drawCelExplosion(
 ): void {
   if (progress < 0 || progress >= 1 || size <= 0) return
   const burst = burstFor(seed)
-  const age = Math.floor(progress * 18) / 18
-  const spread = 1 - (1 - Math.min(1, age * 3.5)) ** 3
+  // Clouds are held drawings. Light and shrapnel move on every frame.
+  const cel = Math.floor(progress * 18) / 18
+  const age = progress
+  const reachAt = (time: number) => 1 - (1 - Math.min(1, time * 3.5)) ** 3
+  const spread = reachAt(age)
   ctx.save()
   try {
     ctx.translate(x, y)
@@ -199,9 +213,9 @@ export function drawCelExplosion(
         ctx.restore()
       }
     }
-    if (age > 0) drawClouds(ctx, burst, age, spread)
-    if (age < 0.55) {
-      const scale = 1 - age * 1.7
+    if (cel > 0) drawClouds(ctx, burst, cel, reachAt(cel))
+    if (age < 0.36) {
+      const scale = 1 - age * 2.7
       ctx.save()
       try {
         ctx.rotate(seed)

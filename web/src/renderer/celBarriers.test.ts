@@ -112,7 +112,7 @@ it('keeps numbering left to right after destruction and refreshes the cached pla
   b.health = 0
   render()
   expect(surface.clearRect).toHaveBeenCalledTimes(4)
-  const masks = surface.clip.mock.calls.map(([mask]) => mask.rect.mock.calls)
+  const masks = surface.clip.mock.calls.map(([mask]) => mask.rect.mock.calls).filter((rects) => rects.length)
   expect(masks[2]).toHaveLength(8)
   expect(masks[3]).toHaveLength(8)
   expect(masks[2]).not.toEqual(masks[3])

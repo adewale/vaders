@@ -1,5 +1,5 @@
 import { waveBrief, waveTitle } from '../../../shared/chapter'
-import { CEL_TYPE, label, paint, spark, WHITE, YELLOW } from './celHudArt'
+import { CEL_TYPE, INK, label, paint, spark, WHITE, YELLOW } from './celHudArt'
 
 /** Burst and title at (0, 0) in 1920-wide art coordinates. The caller places and tilts the card. */
 export function drawCelTitle(ctx: CanvasRenderingContext2D, title: string, tick: number): void {
@@ -12,12 +12,21 @@ export function drawCelTitle(ctx: CanvasRenderingContext2D, title: string, tick:
   ctx.font = `italic 900 ${size}px ${CEL_TYPE}`
   const word = Math.min(1120, (ctx.measureText?.(title).width ?? title.length * 68) * type.stretch)
   // One dark brushstroke under everything, torn at both ends.
-  ctx.fillStyle = '#101027'
   ctx.beginPath()
   const torn = [205, 20, 281, 51, 119]
   const rows = [-67, -27, -20, -4, 42]
   for (let i = 0; i < 5; i++) ctx.lineTo(word / 2 + torn[i], rows[i])
   for (let i = 4; i >= 0; i--) ctx.lineTo(-word / 2 - torn[i], rows[i])
+  ctx.closePath()
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 9
+  ctx.stroke()
+  const ribbon = ctx.createLinearGradient(0, -67, 0, 42)
+  ribbon.addColorStop(0, '#4a3a94')
+  ribbon.addColorStop(0.5, '#34296f')
+  ribbon.addColorStop(0.52, '#291f5a')
+  ribbon.addColorStop(1, '#221a4e')
+  ctx.fillStyle = ribbon
   ctx.fill()
   for (const side of [-1, 1]) {
     ctx.save()
@@ -37,8 +46,15 @@ export function drawCelTitle(ctx: CanvasRenderingContext2D, title: string, tick:
   gold.addColorStop(1 / 3, '#fff951')
   gold.addColorStop(2 / 3, '#ffbd2d')
   gold.addColorStop(1, '#ff821d')
-  label(ctx, title, 0, 4, size, 1120, { ...type, fill: '#b52338', stroke: 26 })
-  label(ctx, title, 0, -3, size, 1120, { ...type, fill: '#fa502a', stroke: 7 })
+  // One solid block of letter, from the ink outline up to the lit face.
+  label(ctx, title, 0, 5, size, 1120, { ...type, fill: INK, stroke: 26 })
+  for (const [drop, side] of [
+    [5, '#8f1c3a'],
+    [1, '#c92b34'],
+    [-4, '#fa502a'],
+  ] as const) {
+    label(ctx, title, 0, drop, size, 1120, { ...type, fill: side, stroke: 5, edge: side })
+  }
   label(ctx, title, 0, -9, size, 1120, { ...type, fill: gold, stroke: 4, edge: YELLOW })
   ctx.restore()
 }

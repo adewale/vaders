@@ -426,6 +426,32 @@
 }
 
 /* Preserve room for the software keyboard and both orientations. */
+.cel-ui .touch-layout .touch-game {
+  background: radial-gradient(120% 90% at 100% 0, #1d1a45, #0a0820 60%), #0a0820;
+}
+.cel-ui .touch-layout .touch-game [data-action] {
+  border: 3px solid var(--ink);
+  border-radius: 6px;
+  color: var(--paper);
+  background: linear-gradient(170deg, #3a3a7a 55%, #2f2b63 55%);
+  box-shadow: inset 0 2px #736fad, inset 0 -5px #1d193e, 0 0 0 1px #4b4787;
+  transform: skewX(-8deg);
+}
+.cel-ui .touch-layout .touch-game [data-action="fire"] {
+  color: var(--ink);
+  background: linear-gradient(170deg, #ffed62 55%, #ffd43f 55%);
+  box-shadow: inset 0 3px #fffbc1, inset 0 -6px #ff8b25, 0 3px #ac3038;
+  font: italic 900 clamp(18px, 3vw, 26px)/1 var(--font-display);
+}
+.cel-ui .touch-layout .touch-game [data-action].held {
+  color: var(--ink);
+  background: var(--aqua);
+  box-shadow: inset 0 3px #2bacc8;
+}
+.cel-ui .touch-layout .touch-game [data-action="fire"].held {
+  background: #ff8b25;
+  box-shadow: inset 0 3px #ac3038;
+}
 .cel-ui .touch-layout .vaders-screen {
   display: grid;
   place-content: center;
