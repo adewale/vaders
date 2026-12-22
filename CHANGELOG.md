@@ -12,6 +12,8 @@ All notable changes to Vaders are documented in this file.
 - The Cel launch screen shows all four ships facing the fleet on wide windows.
 - The Cel lobby gives every seat a launch bay with its ship, and the results screen gives every pilot a card beside the fleet that won. Smaller windows and phones keep the rows.
 - Fixed: team games spent the countdown on an empty board with the wrong lives. The lobby now stays up until launch and still lets anyone call it off (both styles).
+- Fixed: Cel titles, the countdown and call-outs could stay invisible on a busy machine, because they faded in from nothing. They now arrive solid.
+- Fixed: when the browser reset its graphics, menu titles and parked ships vanished and the Cel sky stayed black for the rest of the game. Everything is painted again.
 - Cel call-outs such as COMMANDER DOWN and PERFECT WAVE have their own plates and lettering, and FIGHT! stays near the middle.
 - Cel draws divers, saucers and enemy fire smoothly between grid cells, within half a cell of the hull or shot that counts. The rules, the Classic style and the terminal are unchanged.
 - Launch, room, help and results screens now share the Cel artwork and lettering. The results screen keeps the sky from the last wave.

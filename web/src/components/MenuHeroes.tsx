@@ -44,11 +44,13 @@ export function MenuHeroes({ scene = 'launch', menu }: { scene?: HeroScene; menu
     }
     refresh()
     window.addEventListener('resize', refresh)
+    canvas.addEventListener('contextrestored', refresh)
     motion?.addEventListener?.('change', refresh)
     return () => {
       disposed = true
       cancelAnimationFrame(raf)
       window.removeEventListener('resize', refresh)
+      canvas.removeEventListener('contextrestored', refresh)
       motion?.removeEventListener?.('change', refresh)
     }
   }, [scene, menu])

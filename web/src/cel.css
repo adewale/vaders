@@ -338,7 +338,7 @@
 .cel-ui .lobby-countdown { color: var(--gold); font: italic 900 44px/1 var(--font-body); }
 @media (prefers-reduced-motion: no-preference) {
   .cel-ui .lobby-countdown { animation: count-in 260ms cubic-bezier(.2,.9,.3,1.25) both; }
-  @keyframes count-in { from { scale: 2.1; opacity: 0; } }
+  @keyframes count-in { from { scale: 1.35; } }
 }
 .cel-ui .match-score { text-shadow: 0 2px 4px var(--ink); }
 .cel-ui .match-score > p:first-child {
@@ -710,8 +710,9 @@
 @media (prefers-reduced-motion: no-preference) {
   .cel-ui .cel-heading { animation: cel-arrival 220ms cubic-bezier(.2,.85,.26,1.14) both; }
   @keyframes cel-arrival {
-    from { transform: translateY(-9px) scale(.86); opacity: 0; }
-    to { transform: none; opacity: 1; }
+    /* Never from nothing: a busy machine can hold the first frame for seconds. */
+    from { transform: translateY(-9px) scale(.86); }
+    to { transform: none; }
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -618,7 +618,6 @@
   @keyframes cel-stamp {
     from {
       scale: 1.5 0.5;
-      opacity: 0;
     }
   }
 }

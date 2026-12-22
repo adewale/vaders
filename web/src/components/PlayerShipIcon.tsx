@@ -36,22 +36,27 @@ export function PlayerShipIcon({ slot, pixelSize = 3 }: PlayerShipIconProps) {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       drawCelActor(ctx, celPilot(slot, 0), 0, 0, canvas.width, canvas.height)
     }
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (cel && celActorsReady()) return paintPilot()
-    if (cel) void preloadCelActors().then(paintPilot)
-    const cellWidth = canvas.width / cols
-    const cellHeight = canvas.height / rows
-    ctx.fillStyle = COLORS.player[slot] ?? COLORS.player[1]
-    for (let y = 0; y < rows; y++) {
-      const row = sprite[y]
-      for (let x = 0; x < cols; x++) {
-        if (row[x]) {
-          ctx.fillRect(x * cellWidth, y * cellHeight, cellWidth, cellHeight)
+    const paint = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      if (cel && celActorsReady()) return paintPilot()
+      if (cel) void preloadCelActors().then(paintPilot)
+      const cellWidth = canvas.width / cols
+      const cellHeight = canvas.height / rows
+      ctx.fillStyle = COLORS.player[slot] ?? COLORS.player[1]
+      for (let y = 0; y < rows; y++) {
+        const row = sprite[y]
+        for (let x = 0; x < cols; x++) {
+          if (row[x]) {
+            ctx.fillRect(x * cellWidth, y * cellHeight, cellWidth, cellHeight)
+          }
         }
       }
     }
+    paint()
+    canvas.addEventListener('contextrestored', paint)
     return () => {
       disposed = true
+      canvas.removeEventListener('contextrestored', paint)
     }
   }, [cel, slot, pixelSize, cols, rows, sprite, width, height])
 

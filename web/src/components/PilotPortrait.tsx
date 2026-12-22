@@ -9,8 +9,9 @@ const HEIGHT = 330
 export function PilotPortrait({ slot, lit = false }: { slot: PlayerSlot; lit?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
-    const ctx = ref.current?.getContext('2d')
-    if (!ctx) return
+    const canvas = ref.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     let raf = 0
     let painted = -1
@@ -24,11 +25,19 @@ export function PilotPortrait({ slot, lit = false }: { slot: PlayerSlot; lit?: b
       }
       if (moving) raf = requestAnimationFrame(frame)
     }
-    void preloadCelHeroes().then(() => {
-      if (!disposed) raf = requestAnimationFrame(frame)
-    })
+    const refresh = () => {
+      void preloadCelHeroes().then(() => {
+        if (disposed) return
+        cancelAnimationFrame(raf)
+        painted = -1
+        raf = requestAnimationFrame(frame)
+      })
+    }
+    refresh()
+    canvas.addEventListener('contextrestored', refresh)
     return () => {
       disposed = true
+      canvas.removeEventListener('contextrestored', refresh)
       cancelAnimationFrame(raf)
     }
   }, [slot, lit])

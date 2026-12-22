@@ -94,9 +94,11 @@ export function AlienParade() {
     rafId = requestAnimationFrame(frame)
     if (cel) void preloadCelActors().then(refresh)
     motion?.addEventListener?.('change', refresh)
+    canvas.addEventListener('contextrestored', refresh)
     return () => {
       disposed = true
       motion?.removeEventListener?.('change', refresh)
+      canvas.removeEventListener('contextrestored', refresh)
       cancelAnimationFrame(rafId)
     }
   }, [cel])

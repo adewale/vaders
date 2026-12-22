@@ -135,7 +135,6 @@ export function MenuBackground({ children, wave = 1 }: MenuBackgroundProps) {
       const density = Math.min(2, Math.max(1, Math.ceil(cover * (window.devicePixelRatio || 1) * 4) / 4)) || 1
       canvas.width = WIDTH * density
       canvas.height = HEIGHT * density
-      ctx.setTransform(density, 0, 0, density, 0, 0)
       let disposed = false
       let raf = 0
       const start = performance.now()
@@ -145,6 +144,8 @@ export function MenuBackground({ children, wave = 1 }: MenuBackgroundProps) {
         const tick = motion?.matches ? 0 : Math.max(0, Math.floor((now - start) * 0.015) * 2)
         if (previous !== tick) {
           previous = tick
+          // Every time: a graphics reset forgets the scale as well as the picture.
+          ctx.setTransform(density, 0, 0, density, 0, 0)
           drawCelBackdrop(ctx, wave, tick)
         }
         if (!motion?.matches) raf = requestAnimationFrame(paint)
@@ -154,14 +155,19 @@ export function MenuBackground({ children, wave = 1 }: MenuBackgroundProps) {
         previous = -1
         raf = requestAnimationFrame(paint)
       }
-      refresh()
-      void preloadCelBackdrop(wave).then(() => {
-        if (!disposed) refresh()
-      })
+      const load = () => {
+        refresh()
+        void preloadCelBackdrop(wave).then(() => {
+          if (!disposed) refresh()
+        })
+      }
+      load()
+      canvas.addEventListener('contextrestored', load)
       motion?.addEventListener?.('change', refresh)
       return () => {
         disposed = true
         cancelAnimationFrame(raf)
+        canvas.removeEventListener('contextrestored', load)
         motion?.removeEventListener?.('change', refresh)
       }
     }

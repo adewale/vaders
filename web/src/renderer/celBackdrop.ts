@@ -4,7 +4,7 @@ import stationUrl from '../../../art/cel/sky-station.webp'
 import { waveColors } from '../../../client-core/src/animation/waveTheme'
 import { chapterWave } from '../../../shared/chapter'
 import layout from '../../../art/cel/layers.json'
-import { drawSky, preloadSky, SKY_VIEW, type SkyName } from './celSky'
+import { drawSky, preloadSky, SKY_VIEW, skyAlive, type SkyName } from './celSky'
 
 const WIDTH = 960
 const HEIGHT = 576
@@ -15,6 +15,8 @@ interface Sky {
   filmWave: number
   ready?: Promise<void>
   image?: HTMLImageElement
+  /** Loaded as moving layers, so the painting was never fetched. */
+  living?: boolean
 }
 
 const blue: Sky = { name: 'blue', url: blueUrl, filmWave: 5 }
@@ -29,7 +31,8 @@ function skyFor(stage: number): Sky {
 
 async function decode(sky: Sky) {
   // The whole painting is only needed where its layers cannot move.
-  if (await preloadSky(sky.name)) return
+  sky.living = await preloadSky(sky.name)
+  if (sky.living) return
   const image = new Image()
   image.src = sky.url
   await image.decode()
@@ -37,6 +40,11 @@ async function decode(sky: Sky) {
 }
 
 function load(sky: Sky) {
+  // A graphics reset can take the moving layers away for good. Fetch the painting then.
+  if (sky.living && !skyAlive()) {
+    sky.living = false
+    sky.ready = undefined
+  }
   sky.ready ??= decode(sky).catch(() => {
     // Retry at the next preload, never on every animation frame.
     sky.ready = undefined
@@ -63,7 +71,10 @@ function paintSky(ctx: CanvasRenderingContext2D, sky: Sky, tick: number, lean: n
       ctx.drawImage(living, 0, 0, WIDTH, HEIGHT)
       return true
     }
-    if (!sky.image) return false
+    if (!sky.image) {
+      if (sky.living) void load(sky)
+      return false
+    }
     // The same framing, held still. Sliding a flat picture gives it away.
     const [x, y, w, h] = SKY_VIEW[sky.name]
     ctx.drawImage(sky.image, x, y, w, h, 0, 0, WIDTH, HEIGHT)

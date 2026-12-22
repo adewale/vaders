@@ -196,7 +196,9 @@ function open(): Stage | null {
     revision++
   })
   canvas.addEventListener('webglcontextrestored', () => {
-    stage = build(canvas)
+    // Start again on a new canvas. Chromium brings this one back able to draw,
+    // but copies of it come out blank, which left the game under a black sky.
+    stage = undefined
     revision++
   })
   return stage
@@ -280,6 +282,9 @@ export function preloadSky(name: SkyName): Promise<boolean> {
   }
   return ready
 }
+
+/** False once a graphics reset has taken the living sky away, until the browser gives it back. */
+export const skyAlive = (): boolean => !!open()
 
 /** How one floating piece hangs in space: drift x, drift y, turn, cable sway. */
 export function spritePose(name: SkyName, index: number, sprite: Sprite, seconds: number, lean: number): number[] {

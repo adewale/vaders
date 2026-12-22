@@ -25,8 +25,11 @@ export function CelHeading({ title }: { title?: string }) {
     // The logo is drawn shapes. Titles are type, which may still be on its way.
     let current = true
     if (title) void loadCelType().then(() => current && draw())
+    // Drawn once, so nothing else would bring it back after a graphics reset.
+    canvas.addEventListener('contextrestored', draw)
     return () => {
       current = false
+      canvas.removeEventListener('contextrestored', draw)
     }
   }, [title])
 

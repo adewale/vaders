@@ -143,3 +143,31 @@ it('floats rocks gently, holds the ground and leans the foreground within a few 
     expect(spritePose('red', rocks.length - 1, rocks[rocks.length - 1], seconds, 0)).toEqual([0, 0, 0, 0])
   }
 })
+
+it('fetches the painting when a graphics reset takes the moving sky away', async () => {
+  let alive = true
+  vi.doMock('./celSky', async (original) => ({
+    ...(await original<typeof import('./celSky')>()),
+    preloadSky: async () => alive,
+    skyAlive: () => alive,
+    drawSky: () => (alive ? 'living' : undefined),
+  }))
+  try {
+    const { decode, preloadCelBackdrop, frame } = await setup()
+    await preloadCelBackdrop(1)
+    expect(frame(1).image[0]).toBe('living')
+    expect(decode).not.toHaveBeenCalled()
+
+    alive = false
+    expect(frame(1).image).toBeUndefined()
+    frame(1)
+    await preloadCelBackdrop(1)
+    expect(decode.mock.calls).toEqual([[blue]])
+    expect(frame(1).image[0].src).toBe(blue)
+
+    alive = true
+    expect(frame(1).image[0]).toBe('living')
+  } finally {
+    vi.doUnmock('./celSky')
+  }
+})
