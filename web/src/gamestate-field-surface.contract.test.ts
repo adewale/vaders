@@ -118,6 +118,9 @@ const GAMESTATE_SERVER_ONLY_FIELDS: Record<string, string> = {
   // entities (wave formations). The client only consumes the resulting ids
   // on entities themselves.
   nextEntityId: 'server-only: reducer entity-id counter; client sees entity ids on entities',
+  // Fleet size and last step of a quickening march. App passes the whole
+  // state to shared fleetRush(), which reads this to pace the music.
+  march: 'read through shared fleetRush(); the renderer sees the pace as positions',
   // Difficulty document snapshot driving the reducer's per-tick scaling
   // (speed/shoot/grid/lives/barriers + wave ramp). The client experiences it
   // entirely through the synced positions/entities; a future UI could surface

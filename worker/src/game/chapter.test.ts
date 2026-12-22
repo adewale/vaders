@@ -5,6 +5,7 @@ import {
   chapterWave,
   COMMIT_TICKS,
   diveLock,
+  fleetRush,
   lastStand,
   matchHighlight,
   TRACK_TICKS,
@@ -12,8 +13,10 @@ import {
 } from '../../../shared/chapter'
 import { compactSync, decodeCompactSync, packSync } from '../../../shared/sync'
 import {
+  createBarrierSegments,
   DEFAULT_DIFFICULTY,
   getAliens,
+  getBarriers,
   getBullets,
   LAYOUT,
   WIPE_TIMING,
@@ -22,6 +25,7 @@ import {
 } from '../../../shared/types'
 import { buildInitialSimState } from '../sim/runner'
 import { createTestBullet } from '../test-utils'
+import { getScaledConfig } from './scaling'
 import { gameReducer } from './reducer'
 
 function ticks(s: GameState, n = 1) {
@@ -297,7 +301,8 @@ describe('first invasion', () => {
     const phaseTwo = ticks(opening, 36)
     expect(new Set(getBullets(phaseTwo.entities).map((b) => b.x)).size).toBe(3)
     let state = opening
-    for (let i = 5; i > 0; i--) {
+    expect(core).toMatchObject({ hp: 15, maxHp: 15 })
+    for (let i = 14; i > 0; i--) {
       state = strike(state, getAliens(state.entities)[0])
       expect(getAliens(state.entities)[0]).toMatchObject({ hp: i, hitTick: state.tick })
       expect(snapshot(state)).toStrictEqual(state)
@@ -425,5 +430,95 @@ describe('readability and timing', () => {
     raid.players['bot-2'].x = raid.players['bot-1'].x
     const diver = getAliens(raid.entities).find((a) => a.flight)!
     expect(strike(raid, diver, 'bot-1').players['bot-1'].interceptions).toBeUndefined()
+  })
+})
+
+describe('chapter arc', () => {
+  /** Ticks at which the formation stepped over the next n ticks. */
+  function steps(s: GameState, n: number) {
+    const at: number[] = []
+    for (let i = 0; i < n; i++) {
+      const before = getAliens(s.entities)[0]
+      s = ticks(s)
+      const after = getAliens(s.entities)[0]
+      if (after.x !== before.x || after.y !== before.y) at.push(s.tick)
+    }
+    return at.slice(1).map((t, i) => t - at[i])
+  }
+
+  function thin(s: GameState, left: number) {
+    // Keep commander-free back-row aliens, so only the count changes.
+    s.entities = getAliens(s.entities)
+      .filter((a) => !a.role)
+      .slice(0, left)
+    return s
+  }
+
+  it('keeps a steady march in the opening, however few aliens are left', () => {
+    for (const number of [1, 2, 3]) {
+      const state = wave(number)
+      expect(state.march).toBeUndefined()
+      expect(new Set(steps(thin(state, 1), 120))).toEqual(new Set([18]))
+    }
+  })
+
+  it('quickens from wave four as the fleet thins, without a double step', () => {
+    const full = wave(7)
+    expect(full.march?.fleet).toBe(55)
+    expect(fleetRush(full)).toBe(0)
+    const half = fleetRush(thin(wave(7), 27))
+    const last = fleetRush(thin(wave(7), 1))
+    expect(half).toBeLessThan(last / 3)
+
+    // Thin the fleet right after each step, the worst case for a cadence
+    // counted from tick zero, and check no two steps bunch up.
+    let state = wave(7)
+    const gaps: number[] = []
+    let previous: number | undefined
+    for (let i = 0; i < 400; i++) {
+      const x = getAliens(state.entities).find((a) => !a.role)!.x
+      state = ticks(state)
+      const moved = getAliens(state.entities).find((a) => !a.role)!.x !== x
+      if (!moved) continue
+      if (previous !== undefined) gaps.push(state.tick - previous)
+      previous = state.tick
+      thin(state, Math.max(1, getAliens(state.entities).length - 6))
+    }
+    const quickest = getScaledConfig(1, 7, DEFAULT_DIFFICULTY, true, last).alienMoveIntervalTicks
+    expect(Math.min(...gaps)).toBe(quickest)
+    expect(quickest).toBeLessThan(12)
+  })
+
+  it('survives a snapshot in the middle of a quickened march', () => {
+    const state = ticks(thin(wave(7), 4), 30)
+    expect(ticks(snapshot(state), 90)).toStrictEqual(ticks(state, 90))
+  })
+
+  it('rebuilds every shelter after a flagship and at no other time', () => {
+    for (const [number, repaired] of [
+      [5, false],
+      [8, true],
+    ] as const) {
+      const state = wave(number)
+      const shelters = getBarriers(buildInitialSimState(DEFAULT_DIFFICULTY, 1, 1).entities)
+      for (const seg of shelters[0].segments) seg.health = 0
+      state.entities = [...shelters]
+      const clear = ticks(state)
+      expect(clear.march).toBeUndefined()
+      const held = ticks(clear, WIPE_TIMING.EXIT_TICKS)
+      const expected = repaired ? createBarrierSegments() : shelters[0].segments
+      expect(getBarriers(held.entities)[0].segments).toEqual(expected)
+    }
+  })
+
+  it('leaves saved matches from before ship-v5 on their original rules', () => {
+    const difficulty = structuredClone(DEFAULT_DIFFICULTY)
+    delete difficulty.arc
+    const old = buildInitialSimState(difficulty, 1, 109)
+    old.wave = 8
+    old.entities = []
+    const state = ticks(old, WIPE_TIMING.HOLD_TICKS + WIPE_TIMING.REVEAL_TICKS)
+    expect(state.march).toBeUndefined()
+    expect(getAliens(state.entities).flatMap((a) => a.hp ?? [])).toEqual([3, 3, 6, 3, 3])
   })
 })

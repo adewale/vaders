@@ -310,7 +310,7 @@ test('flagship muzzle warnings line up with their ports, then give way to the ch
     const ship = createAlienFormation(5, 1)
     for (const a of ship) {
       a.role = a.col === 2 ? 'core' : 'wing'
-      a.hp = 2
+      a.hp = a.col === 2 ? 15 : 8
       a.x = 30 + a.col * 7
       for (const row of alienFrame(a, 'a', false)) expect(row).toHaveLength(7)
     }
@@ -320,6 +320,7 @@ test('flagship muzzle warnings line up with their ports, then give way to the ch
     state.chapter = { started: 0, salvo: { at: 25, fan: true, outer: true } }
     const lines = await render(state)
     const row = ship[0].y + 4
+    expect(lines[row - 1].match(/\[\d+\]/g)).toEqual(['[8]', '[8]', '[15]', '[8]', '[8]'])
     // Unarmed sections can have stars beneath them.
     expect([...lines[row].matchAll(/v/g)].map((m) => m.index)).toEqual([33, 44, 47, 50, 61])
     const fired = await render({ ...state, tick: 25 })

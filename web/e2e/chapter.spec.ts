@@ -37,7 +37,8 @@ for (const touch of [true, false]) {
       const banner = page.getByTestId('chapter-banner')
       await expect(banner).toHaveText('P2 CAPTURED / SHOOT THE CAPTOR')
       await expect(banner).toBeInViewport({ ratio: 1 })
-      expect((await banner.boundingBox())!.y).toBeGreaterThanOrEqual(board.y + board.height)
+      // It scales in, so measure where it comes to rest.
+      await expect.poll(async () => (await banner.boundingBox())!.y).toBeGreaterThanOrEqual(board.y + board.height)
       expect(await canvas.boundingBox()).toEqual(board)
       if (!touch) await expect(page.getByTestId('hints-bar')).toBeHidden()
       state.tick = 120

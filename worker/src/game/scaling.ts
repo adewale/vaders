@@ -3,6 +3,7 @@
 
 import type { DifficultyConfig, GameConfig, ScaledConfig, GameState } from '../../../shared/types'
 import {
+  CHAPTER_WAVES,
   LAYOUT,
   ALIEN_MOVE_STEP,
   ALIEN_DROP_STEP,
@@ -10,6 +11,7 @@ import {
   getAliens,
   applyPlayerInput,
 } from '../../../shared/types'
+import { chapterWave } from '../../../shared/chapter'
 
 /**
  * Resolve the effective game parameters for a player count and wave from a
@@ -18,12 +20,17 @@ import {
  * Speed and fire rate ramps (both zero by default):
  *   speedMult(wave) = speedMult * (1 + speedPctPerWave * (min(wave, maxWaveForRamp) - 1))
  *   shootMult(wave) = shootMult * (1 + shootPctPerWave * (min(wave, maxWaveForRamp) - 1))
+ *
+ * An `arc` then shapes fire across the chapter. `rush` is the live value of
+ * fleetRush(). Adding it to the march speed, not multiplying, gives every crew
+ * the same quickening, so a four-player fleet can't outrun its defenders.
  */
 export function getScaledConfig(
   playerCount: number,
   wave: number,
   difficulty: DifficultyConfig,
   solo = playerCount === 1,
+  rush = 0,
 ): ScaledConfig {
   // Out-of-range player counts (0, 5, …) fall back to the 1-player entry,
   // matching the old hardcoded table's `?? scaleTable[1]` behavior.
@@ -34,6 +41,15 @@ export function getScaledConfig(
   const speedMult = entry.speedMult * (1 + speedPctPerWave * rampWaves)
   const shootMult = entry.shootMult * (1 + shootPctPerWave * rampWaves)
 
+  const { arc } = difficulty
+  const chapters = arc ? Math.min(arc.maxChapters, Math.floor((wave - 1) / CHAPTER_WAVES)) : 0
+  const fire = arc
+    ? (arc.opening[wave - 1] ?? arc.fire[chapterWave(wave) - 1]) *
+      (1 + arc.chapterFire * chapters) *
+      (1 + arc.rushFire * rush)
+    : 1
+  const teammates = Math.max(0, Math.min(4, playerCount) - 1)
+
   // Older snapshots and custom configs without a solo ramp keep their original width.
   const alienCols =
     solo && soloStartCols !== undefined ? Math.min(entry.cols, soloStartCols + 2 * rampWaves) : entry.cols
@@ -43,12 +59,16 @@ export function getScaledConfig(
   const lives = difficulty.livesMode === 'per-player' ? entry.lives * playerCount : entry.lives
 
   return {
-    alienMoveIntervalTicks: Math.max(1, Math.floor(difficulty.base.alienMoveIntervalTicks / speedMult)),
-    alienShootProbability: difficulty.base.alienShootRate * shootMult, // Per occupied column per tick
+    alienMoveIntervalTicks: Math.max(1, Math.floor(difficulty.base.alienMoveIntervalTicks / (speedMult + rush))),
+    alienShootProbability: difficulty.base.alienShootRate * shootMult * fire, // Per occupied column per tick
     alienCols,
     alienRows: entry.rows,
     lives,
     barriers: entry.barriers,
+    flagshipHull: arc
+      ? arc.flagshipHull + arc.flagshipHullPerPlayer * teammates + arc.flagshipHullPerChapter * chapters
+      : 1,
+    attackPace: arc ? 1 + arc.attackPacePerPlayer * teammates + arc.attackPacePerChapter * chapters : 1,
   }
 }
 

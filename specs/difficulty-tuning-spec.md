@@ -5,11 +5,11 @@
 
 ## Overview
 
-The default `ship-v4` builds up a centred solo formation over three waves.
-The fleet grows from 35 to 45 to 55 aliens. Each occupied column keeps
-the same chance to fire. Barriers retain their damage between waves.
+The default `ship-v5` shapes tension across each eight-wave chapter (§8).
+It keeps the grid, march, lives and shelters of `ship-v4`, whose centred solo
+formation grows from 35 to 45 to 55 aliens over three waves. Barriers retain
+their damage within a chapter and are rebuilt after its flagship.
 
-Co-op retains the 11-column formation and firing rates from `ship-v3`.
 The simulator keeps earlier configurations by name for comparisons,
 including the original `ship-v1` with its oversized 13-column fleets.
 Live overrides and custom files must allow horizontal movement.
@@ -117,10 +117,11 @@ export interface DifficultyConfig {
     shootPctPerWave: number             // 0 = current behavior
     maxWaveForRamp: number              // ramp caps here (classic SI capped at wave 8)
   }
+  arc?: DifficultyArc                   // chapter shape, see §8
 }
 ```
 
-The default `ship-v4` sets `soloStartCols` to 7. Both percentage ramps stay at
+The default `ship-v5` sets `soloStartCols` to 7. Both percentage ramps stay at
 zero. The starting width must be an integer from 1 to the solo grid width.
 Saved configurations without this field retain their fixed width.
 
@@ -455,3 +456,84 @@ recalibrated — the sim is a screening tool, telemetry is the truth.
 Phases 1–3 and 4–5 are independent tracks. The visualizer
 (`tools/difficulty-curve.html`) gains an "export DifficultyConfig JSON" button
 in Phase 6 so candidates flow directly into the sim CLI.
+
+---
+
+## 8. The Chapter Arc (`ship-v5`)
+
+### 8.1 Goals
+
+`ship-v4` had one constant pressure per crew size. Simulated solo beginners
+lost on wave 1 in 92% of games, while most skilled co-op crews were still
+alive at wave 24. The arc aims for this shape:
+
+1. Waves 1 to 3 teach. Tension starts at wave 4.
+2. Tension then rises, rests in the wave 6 bonus round, and peaks at the
+   wave 8 flagship.
+3. Each later chapter opens easier than the last one ended, but harder than it
+   began. Growth stops after `maxChapters`, so a long match stays playable.
+4. No crew size gets an unwinnable wave.
+
+### 8.2 Schema
+
+`DifficultyConfig.arc` is optional. A config without it keeps constant pressure.
+
+| Field | Meaning |
+|-------|---------|
+| `opening` | Fire multipliers for the first waves of a match. These waves never quicken. |
+| `fire` | Fire multiplier for each of the eight waves in a chapter |
+| `rush` | How much speed the last alien adds, as a multiple of the solo base speed |
+| `rushFire` | How much of the live rush also raises fire |
+| `chapterFire`, `chapterRush` | Growth of fire and rush per completed chapter |
+| `maxChapters` | Completed chapters after which growth stops |
+| `flagshipHull`, `flagshipHullPerPlayer`, `flagshipHullPerChapter` | Flagship armour multiplier, and what each teammate and chapter adds |
+| `attackPacePerPlayer`, `attackPacePerChapter` | How much more often raids and flagship volleys come |
+| `repairShelters` | Rebuild shelters after each flagship |
+
+`fleetRush()` in `shared/chapter.ts` returns `peak * (1 - left / fleet)²`.
+The square keeps the first half of a wave near its base speed.
+
+### 8.3 Decisions
+
+- **Rush adds to the march speed. It does not multiply it.** Multiplying made
+  four-player fleets, which already march at 1.75x, reach the ground before a
+  crew could clear them.
+- **The soft opening happens once per match.** Repeating it made waves 9 to 11
+  a dull stretch for players who had just beaten a flagship.
+- **Raids and volleys scale with the crew.** They pick one target or a few
+  lanes, so four players used to share the danger that one player faced alone.
+- **Steps are counted from the last step**, not from tick zero. Otherwise a
+  shortened interval could make a fleet step twice in quick succession.
+
+### 8.4 Results
+
+Lives lost per skilled bot in each wave, over 48 games per crew size. Lives are
+topped up, so later waves do not show survivors only.
+
+| Crew | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
+|------|---|---|---|---|---|---|---|---|---|----|----|----|----|----|----|----|
+| 1 | 0 | 0 | 0 | .33 | .62 | 0 | .92 | 1.31 | .02 | .27 | .79 | .62 | 1.04 | 0 | .85 | 1.21 |
+| 2 | 0 | 0 | .01 | .24 | .61 | 0 | .60 | .81 | .09 | .54 | .77 | .66 | .72 | 0 | .75 | .65 |
+| 3 | 0 | .01 | .01 | .27 | .43 | 0 | .32 | .52 | .08 | .25 | .43 | .43 | .47 | 0 | .74 | .42 |
+| 4 | 0 | .01 | .01 | .22 | .27 | 0 | .36 | .76 | .05 | .26 | .35 | .33 | .41 | 0 | .59 | .43 |
+
+Real games, with normal lives: 60 skilled and 100 beginner games per crew size.
+
+| Crew | Skilled: median last wave | Beginner: lost on wave 1 | Beginner: median last wave | Beginner: lost to an invasion |
+|------|------|------|------|------|
+| 1 | 8 | 29% | 2 | 0% |
+| 2 | 17 | 0% | 3.5 | 0% |
+| 3 | 19 | 0% | 4 | 0% |
+| 4 | 20 | 0% | 5 | 7% |
+
+### 8.5 Known limits
+
+- Bots are a screening tool. Only telemetry (§4) can show how people fare.
+- In co-op, the second flagship is not the hardest wave of its chapter.
+- Co-op crews still last longer than solo players, because each player has more
+  lives and teammates remove threats faster.
+- The terminal plays music through an external player at one tempo. Its fleet
+  quickens but its music does not.
+
+Reproduce a comparison with
+`cd worker && bun run sim -- --configs ship-v4,ship-v5`.

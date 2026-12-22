@@ -1,4 +1,12 @@
-import { LAYOUT, type AlienEntity, type FlagshipSalvo, type Flight, type GameState, type Player } from './types'
+import {
+  LAYOUT,
+  type AlienEntity,
+  type DifficultyConfig,
+  type FlagshipSalvo,
+  type Flight,
+  type GameState,
+  type Player,
+} from './types'
 
 // The colour cycle and encounter order share the same eight-wave cadence.
 // Later passes retain the full-size formation from the difficulty config.
@@ -15,6 +23,25 @@ const encounters = [
 
 export function chapterWave(wave: number): number {
   return 1 + ((wave - 1) % encounters.length)
+}
+
+/** The most this wave's fleet will quicken. Zero for a steady march. */
+export function peakRush(wave: number, { arc }: DifficultyConfig): number {
+  if (!arc || wave <= arc.opening.length) return 0
+  const cleared = Math.min(arc.maxChapters, Math.floor((wave - 1) / encounters.length))
+  return arc.rush[chapterWave(wave) - 1] * (1 + arc.chapterRush * cleared)
+}
+
+/**
+ * How much the fleet has quickened so far. It stays near zero for the first
+ * half of a wave and climbs hardest over the last few aliens.
+ * The server paces the march with it and the browser paces the music.
+ */
+export function fleetRush(state: Pick<GameState, 'wave' | 'march' | 'difficulty' | 'entities'>): number {
+  const fleet = state.march?.fleet
+  if (!fleet) return 0
+  const left = state.entities.reduce((n, e) => n + (e.kind === 'alien' && e.alive ? 1 : 0), 0)
+  return peakRush(state.wave, state.difficulty) * Math.max(0, 1 - left / fleet) ** 2
 }
 
 export function waveTitle(wave: number): string {

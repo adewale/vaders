@@ -645,13 +645,27 @@ describe('WebAudioAdapter', () => {
       adapter.stopMusic()
     })
 
-    it('BPM scales with wave', () => {
+    it('holds its tempo for the three calm waves, then climbs to a ceiling', () => {
       const { ctx } = createMockAudioContext()
       const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
 
-      expect(adapter.bpmForWave(1)).toBe(128)
-      expect(adapter.bpmForWave(2)).toBe(136)
-      expect(adapter.bpmForWave(4)).toBe(152)
+      expect([1, 2, 3, 4, 5, 12, 40].map((wave) => adapter.bpmForWave(wave))).toEqual([
+        128, 128, 128, 136, 144, 200, 200,
+      ])
+    })
+
+    it('schedules beats faster while the fleet quickens', () => {
+      vi.useFakeTimers()
+      const beats = (rush: number) => {
+        const { ctx, oscillators } = createMockAudioContext()
+        const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
+        adapter.setMusicRush(rush)
+        adapter.startMusic(1)
+        vi.advanceTimersByTime(8000)
+        adapter.stopMusic()
+        return oscillators.length
+      }
+      expect(beats(1) / beats(0)).toBeCloseTo(1.25, 1)
     })
 
     it('stopMusic stops all stems and clears the scheduler', () => {

@@ -112,6 +112,7 @@ export class WebAudioAdapter implements AudioAdapter {
   private musicInterval: ReturnType<typeof setInterval> | null = null
   private musicTrack: MusicTrack = 'normal'
   private musicWave = 1
+  private musicRush = 0
   private nextBeatTime = 0
   private beatIndex = 0
   private musicGain: GainNode | null = null
@@ -213,6 +214,7 @@ export class WebAudioAdapter implements AudioAdapter {
     if (!this.muted) this.cel.preload('effects')
     if (this.musicGain && !this.musicMuted) {
       const theme = celTheme(this.musicWave, this.musicTrack)
+      this.cel.setRate(this.loopRate)
       void this.cel.startMusic(theme, this.musicGain, () => this.startClassicMusic())
     }
   }
@@ -359,9 +361,25 @@ export class WebAudioAdapter implements AudioAdapter {
     await Promise.all([this.effectsLoad, this.loadClassicMusic(includeMusic)])
   }
 
-  /** Public BPM helper for tests and schedulers. */
+  /** Steady for the three calm waves, then a little faster each wave to 200. */
   bpmForWave(wave: number): number {
-    return 120 + wave * 8
+    return 120 + 8 * Math.max(1, Math.min(10, wave - 2))
+  }
+
+  /**
+   * Quicken the current score with the fleet (see fleetRush). Recorded music
+   * rises in pitch as it speeds up, so it moves less than the synth stems.
+   */
+  setMusicRush(rush: number): void {
+    if (rush === this.musicRush) return
+    this.musicRush = rush
+    if (this.musicSampleSource) this.musicSampleSource.playbackRate.value = this.loopRate
+    this.cel?.setRate(this.loopRate)
+  }
+
+  // A last stand has its own urgent loop and keeps its written tempo.
+  private get loopRate(): number {
+    return this.musicTrack === 'last_stand' ? 1 : 1 + 0.08 * Math.min(1.5, this.musicRush)
   }
 
   startMusic(wave: number = 1, track: MusicTrack = 'normal'): void {
@@ -398,6 +416,7 @@ export class WebAudioAdapter implements AudioAdapter {
       const src = this.ctx.createBufferSource()
       src.buffer = musicBuffer
       src.loop = true
+      src.playbackRate.value = this.loopRate
       const g = this.ctx.createGain()
       // The last stand loop replaces all the scheduled stems as well as the MP3.
       g.gain.value = this.musicTrack === 'last_stand' ? 1 : MUSIC_SAMPLE_VOLUME / MUSIC_BUS_GAIN
@@ -455,7 +474,7 @@ export class WebAudioAdapter implements AudioAdapter {
     if (!this.ctx || !this.musicGain || this.celPaused) return
     if (this.cel && this.nextBeatTime < this.ctx.currentTime - 0.1) this.nextBeatTime = this.ctx.currentTime
     const lookahead = 0.1 // seconds
-    const bpm = this.bpmForWave(this.musicWave)
+    const bpm = this.bpmForWave(this.musicWave) * (1 + 0.25 * Math.min(1.5, this.musicRush))
     const beatDuration = 60 / bpm
 
     while (this.nextBeatTime < this.ctx.currentTime + lookahead) {

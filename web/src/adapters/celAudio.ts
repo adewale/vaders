@@ -49,7 +49,15 @@ export class CelAudio {
   private musicBus: GainNode | null = null
   private loop: { source: AudioBufferSourceNode; level: GainNode } | null = null
 
+  private rate = 1
+
   constructor(private readonly ctx: AudioContext) {}
+
+  /** Applies to the current loop and to one that is still decoding. */
+  setRate(rate: number): void {
+    this.rate = rate
+    if (this.loop) this.loop.source.playbackRate.value = rate
+  }
 
   private async decode(asset: Asset): Promise<AudioBuffer | null> {
     try {
@@ -96,6 +104,7 @@ export class CelAudio {
     const source = this.ctx.createBufferSource()
     source.buffer = buffer
     source.loop = true
+    source.playbackRate.value = this.rate
     source.loopStart = LOOP_START
     source.loopEnd = LOOP_START + SECONDS[theme]
 

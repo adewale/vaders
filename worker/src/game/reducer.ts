@@ -32,9 +32,10 @@ import {
   checkAlienHit,
   checkUfoHit,
   checkBarrierSegmentHit,
+  createBarrierSegments,
 } from '../../../shared/types'
 import { announce, createWave, fireFlagship, loseLife, moveRaid, onDestroyed, resolveRaid } from './chapter'
-import { chapterWave, lastStand } from '../../../shared/chapter'
+import { chapterComplete, chapterWave, fleetRush, lastStand, peakRush } from '../../../shared/chapter'
 import { createTeamStats } from '../../../shared/team'
 import { getScaledConfig } from './scaling'
 
@@ -438,6 +439,11 @@ function wipeTickReducer(state: GameState): ReducerResult {
           // Exit complete → hold with wave title
           next.status = 'wipe_hold'
           delete next.chapter
+          // Each chapter starts with fresh cover. Without it, a long match
+          // is fought in the open from the first flagship onwards.
+          if (chapterComplete(next.wave) && next.difficulty.arc?.repairShelters) {
+            for (const barrier of getBarriers(next.entities)) barrier.segments = createBarrierSegments()
+          }
           if (next.teamStats) next.teamStats.lastAward = null
           next.wipeTicksRemaining = WIPE_TIMING.HOLD_TICKS
           break
@@ -451,7 +457,9 @@ function wipeTickReducer(state: GameState): ReducerResult {
           // A co-op match retains team stats even if a departure leaves one ship.
           const solo = next.mode === 'solo' && !next.teamStats
           const scaled = getScaledConfig(playerCount, next.wave, next.difficulty, solo)
-          next.entities.push(...createWave(next, scaled))
+          const fleet = createWave(next, scaled)
+          next.entities.push(...fleet)
+          if (peakRush(next.wave, next.difficulty)) next.march = { fleet: fleet.length }
           // Mark all aliens as entering
           for (const entity of next.entities) {
             if (entity.kind === 'alien') {
@@ -553,7 +561,7 @@ function tickReducer(state: GameState): ReducerResult {
 
   const events: ServerEvent[] = []
   const playerCount = Object.keys(next.players).length
-  const scaled = getScaledConfig(playerCount, next.wave, next.difficulty)
+  const scaled = getScaledConfig(playerCount, next.wave, next.difficulty, playerCount === 1, fleetRush(next))
 
   // 1. Apply player movement from held input
   for (const player of Object.values(next.players)) {
@@ -583,7 +591,12 @@ function tickReducer(state: GameState): ReducerResult {
 
   const stage = chapterWave(next.wave)
   const gallery = stage === 6 && !!next.chapter
-  if (!gallery && next.tick % scaled.alienMoveIntervalTicks === 0) {
+  // A quickening fleet counts from its last step. Taking the tick modulo an
+  // interval that has just shortened could step twice in quick succession.
+  const interval = scaled.alienMoveIntervalTicks
+  const due = next.march?.at === undefined ? next.tick % interval === 0 : next.tick - next.march.at >= interval
+  if (!gallery && due) {
+    if (next.march) next.march.at = next.tick
     const liveAliens = aliens.filter((a) => a.alive)
 
     // Check if we need to change direction
@@ -654,7 +667,7 @@ function tickReducer(state: GameState): ReducerResult {
     }
   }
 
-  if (next.chapter) moveRaid(next, aliens)
+  if (next.chapter) moveRaid(next, aliens, scaled.attackPace)
 
   // 3. Move bullets
   const bullets = getBullets(next.entities)
@@ -800,7 +813,7 @@ function tickReducer(state: GameState): ReducerResult {
     !next.alienShootingDisabled &&
     !allPlayersDead &&
     next.tick >= (next.chapter?.disruptedUntil ?? 0)
-  if (stage === 8) fireFlagship(next, liveAliens, canFire)
+  if (stage === 8) fireFlagship(next, liveAliens, canFire, scaled.attackPace)
   if (canFire) {
     // Find bottom-row aliens (can shoot)
     const bottomAliens: AlienEntity[] = []
@@ -919,6 +932,7 @@ function tickReducer(state: GameState): ReducerResult {
     // bullets and dead aliens) and start the wave transition wipe
     // (exit → hold → reveal); the new formation spawns at wipe_reveal.
     waveCompleted = true
+    delete next.march // The music relaxes with the last explosion.
     next.wave++
     next.entities = [...getBarriers(next.entities)]
     next.alienDirection = 1

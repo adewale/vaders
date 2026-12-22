@@ -241,8 +241,8 @@
         <span class="val" id="barrierLossVal">30%</span>
       </div>
       <div class="note">
-        <strong>Currently zero ramp ships in the game.</strong> Speed and shoot rate are constant from wave 1 onwards.
-        Only barriers degrade across waves (they persist with their accumulated damage).
+        <strong>This page doesn't model the shipped curve.</strong> Since ship-v5 the game shapes each eight-wave chapter
+        with a separate <code>arc</code>. Use the simulator for that. The presets here have no arc.
         Speed and shoot bonuses stop increasing at wave 8. Barrier loss is an estimate.
       </div>
     </div>
@@ -250,7 +250,7 @@
     <div class="panel">
       <h3>Presets</h3>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <button class="secondary" data-preset="current">Current (ship)</button>
+        <button class="secondary" data-preset="current">ship-v4 (before the chapter arc)</button>
         <button class="secondary" data-preset="easier-multi">Easier multi</button>
         <button class="secondary" data-preset="flat">Flat (no scaling)</button>
         <button class="secondary" data-preset="classic-ramp">Classic-style wave ramp</button>
