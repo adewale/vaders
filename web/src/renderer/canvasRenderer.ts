@@ -438,7 +438,7 @@ function evenFall(y: number, tick: number): number {
 /** Your own ship is drawn a step ahead of the server. Let a shot leave its nose, then join its lane. */
 function fromNose(owner: Player | undefined, x: number, y: number): number {
   if (!owner?.alive) return x
-  const flown = LAYOUT.PLAYER_Y - LAYOUT.BULLET_SPAWN_OFFSET + 1 - y
+  const flown = Math.max(0, LAYOUT.PLAYER_Y - LAYOUT.BULLET_SPAWN_OFFSET - y)
   const pull = Math.max(0, 1 - flown / 3)
   return x + Math.max(-2, Math.min(2, owner.x - x)) * pull * pull
 }
@@ -807,9 +807,11 @@ export function buildDrawCommands(
     if (cel && isPlayerBullet) {
       if (!prev && prevState) renderY += 1 - t
       renderX = fromNose(state.players[bullet.ownerId ?? ''], renderX, renderY)
-    } else if (cel && prev && state.tick === prevState!.tick + 1) {
-      const before = evenFall(prev.y, prevState!.tick)
-      renderY = before + (evenFall(bullet.y, state.tick) - before) * t
+    } else if (cel && state.tick === (prevState?.tick ?? state.tick) + 1) {
+      const now = evenFall(bullet.y, state.tick)
+      // A new shot is already moving when it appears.
+      const before = prev ? evenFall(prev.y, state.tick - 1) : now - 1 + 1 / ALIEN_BULLET_SKIP_INTERVAL
+      renderY = before + (now - before) * t
     }
     const centerPxX = renderX * CELL_W
     const centerPxY = renderY * CELL_H

@@ -150,9 +150,9 @@ function tear([x0, y0]: Point, [x1, y1]: Point, seed: number): Point[] {
   for (let i = 0; along < length; i++) {
     // Mostly long shallow cuts, now and then a deep notch.
     const deep = chance(seed + i * 7) > 0.65
-    const out = i % 2 ? (deep ? 11 : 7) + 2 * chance(seed + i) : 4 + 2 * chance(seed + i * 3)
+    const out = i % 2 ? (deep ? 13 : 9) + 2 * chance(seed + i) : 4.5 + 2 * chance(seed + i * 3)
     points.push([x0 + ux * along + uy * out, y0 + uy * along - ux * out])
-    along += 5 + 9 * chance(seed + i * 5)
+    along += 4 + 7 * chance(seed + i * 5)
   }
   points.push([x1 + uy * 5, y1 - ux * 5])
   return points
@@ -187,7 +187,9 @@ function shear(ctx: Context, missing: BarrierSegment[], serial: number) {
     for (let side = 0; side < 4; side++) {
       const [from, to] = [corners[side], corners[(side + 1) % 4]]
       if (!standing(beside[side][0], beside[side][1])) {
-        outline.push(from)
+        // Nothing stands on this side. Cut well past it, so no crumb is left.
+        const [out, over] = [Math.sign(to[1] - from[1]) * 12, Math.sign(from[0] - to[0]) * 12]
+        outline.push([from[0] + out, from[1] + over], [to[0] + out, to[1] + over])
         continue
       }
       outline.push(...tear(from, to, serial * 101 + col * 31 + row * 17 + side * 7))
@@ -195,10 +197,10 @@ function shear(ctx: Context, missing: BarrierSegment[], serial: number) {
     holes += `M${trace(outline)}Z`
   }
   ctx.save()
-  path(ctx, holes, '#1b6356', 5)
+  path(ctx, holes, '#1f7560', 4)
   ctx.clip(new Path2D(holes))
-  ctx.translate(-3.6, -4.4)
-  path(ctx, holes, null, 5)
+  ctx.translate(-1.6, -6.4)
+  path(ctx, holes, null, 3.6)
   ctx.globalCompositeOperation = 'destination-out'
   path(ctx, holes, INK)
   ctx.restore()

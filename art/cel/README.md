@@ -11,13 +11,20 @@ collision rules are shared with Classic.
   and the 16 reactor frames to their cells. The browser uses the shared
   formation pose and paints each ship inside its ordinary logical rectangle.
   While the sheet loads, the original bitmaps remain playable.
-- The three WebP paintings are the background plates from the concept film.
-  The blue planet spans waves 1–5, the red system 6–7 and the orbital station
-  wave 8. The cycle repeats. Only the current painting and a new one needed
-  for the next wave are requested.
+- The three `sky-*.webp` paintings are the background plates from the concept
+  film. The blue planet spans waves 1–5, the red system 6–7 and the orbital
+  station wave 8. The cycle repeats. Only the current painting and a new one
+  needed for the next wave are requested.
+- `layers/` holds the same paintings taken apart, so planets turn, rocks float
+  and near things shift as you steer. `layers.json` says where each piece goes.
+  [celSky.ts](../../web/src/renderer/celSky.ts) puts them together with WebGL2.
+  A browser without a GPU shows the still painting instead.
+- `type/` holds the lettering, Exo 2, with its licence and our two changes.
 - The [cel renderer](../../web/src/renderer/celScene.ts) draws the other layers
   in the same 960 × 576 logical space. Shelter art is clipped against live
-  barrier segments. A beam lights the entire unsafe lane. Returning pilots,
+  barrier segments and torn at the edge of a missing one. Shots and flying
+  ships are drawn between grid cells, within half a cell of the hull or shot
+  that counts. A beam lights the entire unsafe lane. Returning pilots,
   captives and shields use the authoritative player state.
 - Four music loops cover the hunt, abduction, flagship and last stand.
   `web/src/adapters/celAudioCues.json` indexes the short effects in a single
@@ -40,6 +47,13 @@ plus FFmpeg with the libmp3lame encoder.
 
 ```sh
 python3 -B art/cel/music.py
+```
+
+To take the paintings apart again, use Python with NumPy, SciPy and
+OpenCV. It takes about half a minute.
+
+```sh
+python3 art/cel/backdrop.py
 ```
 
 To test the art and sound paths without launching a room, run

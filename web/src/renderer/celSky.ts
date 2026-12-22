@@ -73,7 +73,7 @@ uniform sampler2D art;
 uniform sampler2D surface;
 uniform sampler2D light;
 uniform vec4 pose;
-uniform vec2 mode;     // sprite, planet
+uniform vec2 mode;     // 1 sprite or 2 smoothing pass, planet
 uniform vec4 globe;    // centre, radius, near
 uniform vec4 shine;    // sun, depth, turn
 out vec4 colour;
@@ -98,13 +98,17 @@ float grain() {
   return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
 }
 void main() {
+  if (mode.x > 1.5) {
+    colour = vec4(night(texture(art, at / SIZE).rgb) + grain() / 1023.0, 1.0);
+    return;
+  }
   if (mode.x > 0.5) {
     // Loose cables hang from the hull, so only their lower ends swing.
     float hang = smoothstep(205.0, 335.0, at.y) * step(1470.0, at.x) * pose.w;
     colour = texture(art, (atlas + vec2(hang, 0.0)) / vec2(textureSize(art, 0)));
     return;
   }
-  vec3 paint = night(texture(art, at / SIZE).rgb);
+  vec3 paint = texture(art, at / SIZE).rgb;
   if (mode.y > 0.5) {
     // Unroll the disc: depth below the limb, and distance along it.
     vec2 from = at - globe.xy;
@@ -215,6 +219,43 @@ function bind({ gl, textures }: Stage, url: string, slot: Slot): void {
   if (texture) textures.set(url, texture)
 }
 
+/**
+ * Smooth the night sky once per painting, into ten bits a channel. Where the
+ * browser cannot, the painting is used as it is.
+ */
+function smooth({ gl, uniform, textures }: Stage, url: string): void {
+  const source = textures.get(url)
+  const texture = gl.createTexture()
+  const target = gl.createFramebuffer()
+  const { width, height } = layout
+  gl.activeTexture(gl.TEXTURE0)
+  gl.bindTexture(gl.TEXTURE_2D, texture)
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGB10_A2, width, height)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+  const usable = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+  gl.bindTexture(gl.TEXTURE_2D, source ?? null)
+  if (usable && texture) {
+    gl.viewport(0, 0, width, height)
+    // Upside down on purpose, so its rows match an uploaded image.
+    gl.uniform4f(uniform.view, 0, height, width, -height)
+    gl.uniform4f(uniform.box, 0, 0, width, height)
+    gl.uniform4f(uniform.pose, 0, 0, 0, 0)
+    gl.uniform2f(uniform.mode, 2, 0)
+    gl.disable(gl.BLEND)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    textures.set(url, texture)
+    gl.deleteTexture(source ?? null)
+  } else {
+    gl.deleteTexture(texture)
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  gl.deleteFramebuffer(target)
+}
+
 async function fetchArt(url: string) {
   if (art.has(url)) return
   const image = new Image()
@@ -280,12 +321,17 @@ export function drawSky(name: SkyName, tick: number, lean: number, density: numb
     gl.canvas.width = width
     gl.canvas.height = height
   }
+  const plate = files.plate as string
+  if (!now.textures.has(plate)) {
+    bind(now, plate, 'plate')
+    smooth(now, plate)
+  }
   gl.viewport(0, 0, width, height)
   const seconds = frame / 15
   const planet = planets[name]
   if (files.surface) bind(now, files.surface, 'surface')
   if (files.light) bind(now, files.light, 'light')
-  bind(now, files.plate as string, 'plate')
+  bind(now, plate, 'plate')
   gl.uniform4fv(uniform.view, SKY_VIEW[name])
   gl.uniform4f(uniform.box, 0, 0, layout.width, layout.height)
   gl.uniform4f(uniform.pose, 0, 0, 0, 0)
