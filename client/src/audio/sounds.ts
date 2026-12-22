@@ -10,7 +10,7 @@ import { chapterAudioPath } from './chapterAudio'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
-export type SoundName = SoundEvent
+export type SoundName = SoundEvent | 'alien_step'
 
 // Static samples and lazily rendered chapter effects.
 export const SOUND_FILES: Record<SoundName, string> = {
@@ -24,6 +24,9 @@ export const SOUND_FILES: Record<SoundName, string> = {
   countdown_tick: join(__dirname, '../../sounds/countdown_tick.wav'),
   game_start: join(__dirname, '../../sounds/game_start.wav'),
   ufo: join(__dirname, '../../sounds/ufo.wav'),
+  get alien_step() {
+    return chapterAudioPath('alien_step')
+  },
   get dive_warning() {
     return chapterAudioPath('dive_warning')
   },
@@ -56,6 +59,7 @@ export const BELL_PATTERNS: Record<SoundName, number> = {
   countdown_tick: 1,
   game_start: 2,
   ufo: 1,
+  alien_step: 0, // A beat of terminal bells would be unbearable.
   dive_warning: 2,
   beam_warning: 3,
   armour_hit: 1,

@@ -954,39 +954,26 @@ describe('WebSocket Close Handling', () => {
     expect((gameRoom as unknown as { game: GameState | null }).game).toBeNull()
   })
 
-  it('a mid-game reconnect does not clobber the game-tick alarm (no 5s freeze)', async () => {
-    // Regression for the single-alarm clobber: a Durable Object has ONE alarm
-    // and setAlarm overwrites. ensureUnauthenticatedSocketAlarm fired on every
-    // WS upgrade and set now+5s unconditionally — so a player reconnecting
-    // mid-match (the ?rejoin upgrade is allowed during `playing`) pushed the
-    // pending ~33ms game-tick alarm out to +5s, freezing the whole room's loop
-    // for 5 seconds. Cloudflare's documented "Multiple Events (Single Alarm)"
-    // pattern is to min-merge via getAlarm() — never replace a sooner alarm.
+  it('a socket that joins during the countdown does not push out its alarm', async () => {
+    // A Durable Object has ONE alarm and setAlarm overwrites. The five-second
+    // limit on unauthenticated sockets must not replace the sooner countdown
+    // alarm, or everyone waits for it. Min-merge via getAlarm() instead.
     const { gameRoom, ctx } = await createInitializedGameRoom()
-    const ws = createMockWebSocket()
-    ctx._webSockets.push(ws)
-    await joinPlayer(gameRoom, ws, 'Player1')
-    await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'start_solo' }))
-    await completeWipePhases(gameRoom)
-    expect((gameRoom as unknown as { game: GameState }).game.status).toBe('playing')
+    for (const name of ['Player1', 'Player2']) {
+      const ws = createMockWebSocket()
+      ctx._webSockets.push(ws)
+      await joinPlayer(gameRoom, ws, name)
+      await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'ready' }))
+    }
+    expect((gameRoom as unknown as { game: GameState }).game.status).toBe('countdown')
+    const deadline = ctx._alarm()
+    expect(deadline! - Date.now()).toBeLessThanOrEqual(1000)
 
-    // A game-tick alarm is pending ~33ms out.
-    const tickDeadline = ctx._alarm()
-    expect(tickDeadline).not.toBeNull()
-    expect(tickDeadline! - Date.now()).toBeLessThan(1000)
-
-    // A fresh, not-yet-authenticated socket upgrades mid-game (reconnect that
-    // hasn't sent rejoin/join yet), triggering the unauthenticated-socket alarm.
-    const pending = createMockWebSocket() // no attachment -> unauthenticated
-    ctx._webSockets.push(pending)
+    ctx._webSockets.push(createMockWebSocket()) // no attachment -> unauthenticated
     await (
       gameRoom as unknown as { ensureUnauthenticatedSocketAlarm(): Promise<void> }
     ).ensureUnauthenticatedSocketAlarm()
-
-    // The sooner game-tick alarm must survive — not be pushed out to +5s.
-    const after = ctx._alarm()
-    expect(after).toBe(tickDeadline)
-    expect(after! - Date.now()).toBeLessThan(1000)
+    expect(ctx._alarm()).toBe(deadline)
   })
 
   it('keeps the DO alive for background registry updates via ctx.waitUntil', async () => {
@@ -1102,6 +1089,65 @@ describe('WebSocket Close Handling', () => {
       expect(gaveUp).toBe(true)
       logSpy.mockRestore()
     })
+  })
+
+  it('logs how each match went wave by wave, in the shape the difficulty report reads', async () => {
+    const { gameRoom, ctx } = await createInitializedGameRoom()
+    const ws = createMockWebSocket()
+    ctx._webSockets.push(ws)
+    await joinPlayer(gameRoom, ws, 'Solo')
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const send = (type: string) => gameRoom.webSocketMessage(ws as any, JSON.stringify({ type }))
+    const room = gameRoom as unknown as { game: GameState }
+    const playerId = Object.keys(room.game.players)[0]
+    const run = async (done: () => boolean) => {
+      for (let i = 0; i < 900 && !done(); i++) await gameRoom.alarm()
+      expect(done()).toBe(true)
+    }
+    const shootAtPlayer = () => {
+      const p = room.game.players[playerId]
+      p.invulnerableUntilTick = null
+      const id = `test_${room.game.tick}`
+      room.game.entities.push({ kind: 'bullet', id, ownerId: null, x: p.x, y: LAYOUT.PLAYER_Y - 1, dy: 1 })
+    }
+    const overs = () => logSpy.mock.calls.map(([line]) => JSON.parse(line)).filter((e) => e.event === 'game_over')
+    try {
+      await send('start_solo')
+      await run(() => room.game.status === 'playing')
+      room.game.alienShootingDisabled = true
+      room.game.entities = room.game.entities.filter((e) => e.kind !== 'alien')
+      await run(() => room.game.wave === 2 && room.game.status === 'playing')
+      while (room.game.status === 'playing') {
+        if (room.game.players[playerId].alive) shootAtPlayer()
+        await gameRoom.alarm()
+      }
+      expect(overs()).toHaveLength(1)
+      expect(overs()[0]).toMatchObject({
+        ending: 'lives',
+        playerCount: 1,
+        finalWave: 2,
+        difficultyConfigName: room.game.difficulty.name,
+        survivalTicks: room.game.tick,
+        livesLostByWave: [0, 0, 3],
+      })
+      expect(overs()[0].waveClearTicks).toEqual([0, 1])
+    } finally {
+      logSpy.mockRestore()
+    }
+  })
+
+  it('tells a forfeit apart from a defeat in the log', async () => {
+    const { gameRoom, ctx } = await createInitializedGameRoom()
+    const ws = createMockWebSocket()
+    ctx._webSockets.push(ws)
+    await joinPlayer(gameRoom, ws, 'Solo')
+    await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'start_solo' }))
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    await gameRoom.alarm()
+    await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'forfeit' }))
+    const over = logSpy.mock.calls.map(([line]) => JSON.parse(line)).find((e) => e.event === 'game_over')
+    logSpy.mockRestore()
+    expect(over).toMatchObject({ outcome: 'defeat', ending: 'forfeit', livesLostByWave: [0, 0], waveClearTicks: [0] })
   })
 
   it('schedules room cleanup when last player leaves', async () => {

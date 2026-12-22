@@ -391,6 +391,7 @@ export interface ScaledConfig {
   barriers: number // Number of barriers placed at game start
   flagshipHull: number // Multiplies the hits each flagship section takes
   attackPace: number // Divides the ticks between raids and flagship volleys
+  escortRows: number // Rows of escorts below the flagship
 }
 
 // ─── Difficulty Config ────────────────────────────────────────────────────────
@@ -443,27 +444,32 @@ export interface DifficultyArc {
   flagshipHull: number // Hull multiplier for a solo first flagship
   flagshipHullPerPlayer: number // Added to that multiplier per teammate
   flagshipHullPerChapter: number // The same for each completed chapter
+  flagshipEscortsPerChapter?: number // Extra escort rows for each completed chapter. Absent in ship-v5
   attackPacePerPlayer: number // More frequent raids and volleys per teammate, as a fraction
   attackPacePerChapter: number // The same for each completed chapter
   repairShelters: boolean // Rebuild every shelter after a flagship
 }
 
 /**
- * ship-v5 keeps the first three waves calm, then builds to the flagship with
- * a rest at each bonus wave. Every later chapter starts and peaks higher.
- * Measured in specs/difficulty-tuning-spec.md §8.
+ * ship-v6 keeps the first three waves calm, then builds to the flagship with
+ * a rest at the bonus round. Later chapters grow mostly through aimed attacks,
+ * which a player can read, and less through random fire.
+ *
+ * Solo fire is far lighter than one player's share of a crew's. A lone ship
+ * has nobody to draw shots away or to fight on while it respawns.
+ * Measured with the simulator: specs/difficulty-tuning-spec.md §8.
  */
 export const DEFAULT_DIFFICULTY: DifficultyConfig = {
-  name: 'ship-v5',
+  name: 'ship-v6',
   base: {
     alienShootRate: 0.016, // matches DEFAULT_CONFIG.baseAlienShootRate
     alienMoveIntervalTicks: 18, // matches DEFAULT_CONFIG.baseAlienMoveIntervalTicks
   },
   perPlayerCount: {
-    1: { speedMult: 1.0, shootMult: 1.0, cols: 11, rows: 5, lives: 3, barriers: 3 }, // base rate
-    2: { speedMult: 1.25, shootMult: 1.4, cols: 11, rows: 5, lives: 5, barriers: 4 },
-    3: { speedMult: 1.5, shootMult: 1.6, cols: 11, rows: 5, lives: 5, barriers: 4 },
-    4: { speedMult: 1.75, shootMult: 1.8, cols: 11, rows: 6, lives: 5, barriers: 4 },
+    1: { speedMult: 1.0, shootMult: 0.4, cols: 11, rows: 5, lives: 3, barriers: 3 },
+    2: { speedMult: 1.25, shootMult: 1.1, cols: 11, rows: 5, lives: 4, barriers: 4 },
+    3: { speedMult: 1.5, shootMult: 1.5, cols: 11, rows: 5, lives: 5, barriers: 4 },
+    4: { speedMult: 1.75, shootMult: 1.7, cols: 11, rows: 6, lives: 5, barriers: 4 },
   },
   livesMode: 'shared',
   waveRamp: {
@@ -473,18 +479,19 @@ export const DEFAULT_DIFFICULTY: DifficultyConfig = {
     maxWaveForRamp: 8,
   },
   arc: {
-    opening: [0.15, 0.35, 0.65], // a calm first three waves
-    fire: [0.6, 0.8, 0.9, 0.85, 1, 1, 1.1, 1.4],
+    opening: [0.12, 0.25, 0.45], // a calm first three waves
+    fire: [0.7, 0.85, 0.9, 0.8, 0.9, 1, 1, 1.5],
     rush: [0, 0.3, 0.4, 0.4, 0.55, 0, 1, 0.6], // the last aliens hurry from wave 4
     rushFire: 0.8,
-    chapterFire: 0.5,
+    chapterFire: 1,
     chapterRush: 0.3,
     maxChapters: 3,
-    flagshipHull: 2.5, // 15 hits for the core, 8 for each wing
-    flagshipHullPerPlayer: 0.8,
-    flagshipHullPerChapter: 1.0,
+    flagshipHull: 1.8, // 11 hits for the core, 5 for each wing
+    flagshipHullPerPlayer: 1,
+    flagshipHullPerChapter: 1.6,
+    flagshipEscortsPerChapter: 1,
     attackPacePerPlayer: 0.25,
-    attackPacePerChapter: 0.25,
+    attackPacePerChapter: 0.5,
     repairShelters: true,
   },
 }
@@ -508,6 +515,7 @@ export function validateDifficultyConfig(value: unknown): string[] {
 
   const isFinitePositive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
   const isFiniteNonNegative = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+  const isWholeNumber = (n: unknown) => isFiniteNonNegative(n) && Number.isSafeInteger(n)
 
   const base = c.base as Record<string, unknown> | undefined
   if (typeof base !== 'object' || base === null) {
@@ -578,8 +586,9 @@ export function validateDifficultyConfig(value: unknown): string[] {
       ] as const) {
         if (!isFiniteNonNegative(arc[key])) issues.push(`arc.${key} must be a finite number >= 0`)
       }
-      if (!isFiniteNonNegative(arc.maxChapters) || !Number.isSafeInteger(arc.maxChapters))
-        issues.push('arc.maxChapters must be an integer >= 0')
+      if (!isWholeNumber(arc.maxChapters)) issues.push('arc.maxChapters must be an integer >= 0')
+      if (arc.flagshipEscortsPerChapter !== undefined && !isWholeNumber(arc.flagshipEscortsPerChapter))
+        issues.push('arc.flagshipEscortsPerChapter must be an integer >= 0')
       if (!isFinitePositive(arc.flagshipHull)) issues.push('arc.flagshipHull must be a finite number > 0')
       if (typeof arc.repairShelters !== 'boolean') issues.push('arc.repairShelters must be a boolean')
     }

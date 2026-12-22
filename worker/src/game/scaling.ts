@@ -42,14 +42,13 @@ export function getScaledConfig(
   const shootMult = entry.shootMult * (1 + shootPctPerWave * rampWaves)
 
   const { arc } = difficulty
+  const teammates = Math.max(0, Math.min(4, playerCount) - 1)
   const chapters = arc ? Math.min(arc.maxChapters, Math.floor((wave - 1) / CHAPTER_WAVES)) : 0
   const fire = arc
     ? (arc.opening[wave - 1] ?? arc.fire[chapterWave(wave) - 1]) *
       (1 + arc.chapterFire * chapters) *
       (1 + arc.rushFire * rush)
     : 1
-  const teammates = Math.max(0, Math.min(4, playerCount) - 1)
-
   // Older snapshots and custom configs without a solo ramp keep their original width.
   const alienCols =
     solo && soloStartCols !== undefined ? Math.min(entry.cols, soloStartCols + 2 * rampWaves) : entry.cols
@@ -69,6 +68,8 @@ export function getScaledConfig(
       ? arc.flagshipHull + arc.flagshipHullPerPlayer * teammates + arc.flagshipHullPerChapter * chapters
       : 1,
     attackPace: arc ? 1 + arc.attackPacePerPlayer * teammates + arc.attackPacePerChapter * chapters : 1,
+    // Six ranks fit above the shelters. The flagship takes two of them.
+    escortRows: Math.min(4, 2 + (arc?.flagshipEscortsPerChapter ?? 0) * chapters),
   }
 }
 

@@ -133,7 +133,7 @@ grep -r 'opentui' web/src/           # Should find nothing
 | Players | Lives | Alien Speed | Grid |
 |---------|-------|-------------|------|
 | 1 (solo) | 3 | 1.0× | 7×5 → 9×5 → 11×5 |
-| 2 | 5 each | 1.25× | 11×5 |
+| 2 | 4 each | 1.25× | 11×5 |
 | 3 | 5 each | 1.5× | 11×5 |
 | 4 | 5 each | 1.75× | 11×6 |
 

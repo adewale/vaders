@@ -75,7 +75,7 @@ The core game server. Each room is a separate Durable Object instance.
 |---------|----------------|
 | **Hibernatable WebSockets** | DO sleeps between messages/alarms; connections stay open |
 | **SQLite Storage** | Persists game state across hibernation |
-| **Alarm-based Timing** | Uses `ctx.storage.setAlarm()` instead of `setInterval` |
+| **Timer with an alarm watchdog** | A timer in memory paces a running match. An alarm restarts it after an eviction |
 | **WebSocket Attachments** | Stores `playerId` with each WebSocket (survives hibernation) |
 
 #### State Structure
@@ -216,10 +216,17 @@ See the **Phantom-player defence** section below for the full rationale.
 
 ## Game Loop
 
-The game runs at **30Hz** (33ms tick interval) using the `alarm()` handler.
+The game runs at **30Hz** (33ms tick interval) on a timer in memory. Each tick
+is booked against the previous deadline, so slow work never stretches the pace.
+
+Alarms must not pace the loop. Each `setAlarm()` is a storage write, and
+outgoing messages wait for it. On 22 December 2026 the live server measured
+12.5 ticks a second that way, while localhost ran at full speed. An alarm still
+fires every five seconds as a watchdog. It restarts the timer if the room was
+evicted.
 
 ```
-alarm() fires every 33ms
+timer fires every 33ms
     │
     ▼
 ┌────────────────────────────────┐
@@ -239,7 +246,9 @@ alarm() fires every 33ms
 ├────────────────────────────────┤
 │  7. Broadcast full state       │  ← all clients get GameState
 ├────────────────────────────────┤
-│  8. Schedule next alarm        │  ← now + 33ms
+│  8. Checkpoint every 15 ticks  │  ← after sending: a write delays messages
+├────────────────────────────────┤
+│  9. Schedule next tick         │  ← previous deadline + 33ms
 └────────────────────────────────┘
 ```
 
@@ -584,7 +593,7 @@ goes directly to `wipe_hold`.
 
 ## Scaling by Player Count
 
-The default `ship-v5` starts solo matches with seven centred columns and adds
+The default `ship-v6` starts solo matches with seven centred columns and adds
 one column on each side in waves 2 and 3. Co-op matches retain full width,
 even if a teammate leaves. Each tick, the lowest surviving alien in each
 occupied column has a chance to fire. The table gives the base chance. The
@@ -592,10 +601,10 @@ wave then multiplies it, as described below.
 
 | Players | Lives | Alien speed | Grid size | Fire multiplier | Fire chance per tick |
 |---------|-------|-------------|-----------|-----------------|----------------------|
-| 1 (solo) | 3 | 1.0x | 7x5 → 9x5 → 11x5 | 1.0x | 1.6% |
-| 2 | 5 each | 1.25x | 11x5 | 1.4x | 2.2% |
-| 3 | 5 each | 1.5x | 11x5 | 1.6x | 2.6% |
-| 4 | 5 each | 1.75x | 11x6 | 1.8x | 2.9% |
+| 1 (solo) | 3 | 1.0x | 7x5 → 9x5 → 11x5 | 0.4x | 0.64% |
+| 2 | 4 each | 1.25x | 11x5 | 1.1x | 1.8% |
+| 3 | 5 each | 1.5x | 11x5 | 1.5x | 2.4% |
+| 4 | 5 each | 1.75x | 11x6 | 1.7x | 2.7% |
 
 ### Difficulty by Wave
 
@@ -603,17 +612,19 @@ The `arc` of the difficulty config shapes each chapter of eight waves.
 
 | Wave | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |------|---|---|---|---|---|---|---|---|
-| Fire, first chapter | 0.15x | 0.35x | 0.65x | 0.85x | 1.0x | bonus | 1.1x | 1.4x |
-| Fire, later chapters | 0.6x | 0.8x | 0.9x | 0.85x | 1.0x | bonus | 1.1x | 1.4x |
+| Fire, first chapter | 0.12x | 0.25x | 0.45x | 0.8x | 0.9x | bonus | 1.0x | 1.5x |
+| Fire, later chapters | 0.7x | 0.85x | 0.9x | 0.8x | 0.9x | bonus | 1.0x | 1.5x |
 | Rush, first chapter | 0 | 0 | 0 | 0.4 | 0.55 | 0 | 1.0 | 0.6 |
 | Rush, later chapters | 0 | 0.3 | 0.4 | 0.4 | 0.55 | 0 | 1.0 | 0.6 |
 
 - **Rush** is how much speed the last alien adds to the march, where 1.0 is the
   solo base speed. It grows with the square of the fleet destroyed, and fire
   rises with it. The browser speeds up its music by the same measure. The
-  terminal's music comes from an external player and keeps one tempo.
-- **Later chapters** add 50% fire, 30% rush, 25% attack pace and more flagship
-  armour each, for up to three chapters.
+  terminal's music comes from an external player and keeps one tempo, so the
+  terminal plays a beat on every step of the fleet instead.
+- **Later chapters** each add 100% fire, 30% rush, 50% attack pace, more
+  flagship armour and a rank of escorts, for up to three chapters. Only two
+  extra ranks fit.
 - **Crew size** adds armour to the flagship and shortens the time between
   raids and flagship volleys by 25% of the solo pace per teammate. A raid picks
   one target, so without this a bigger crew would share the same few attacks.
@@ -775,10 +786,11 @@ tick()             → process inputQueue in FIFO order
 ### Alarm Scheduling
 
 ```typescript
-// Only one alarm pending at a time
-setAlarm(now + 33ms) → wakes DO
-                     → calls alarm()
-                     → reschedules if still playing
+// Only one alarm pending at a time: countdown, watchdog or cleanup
+setAlarm(now + 5s) → wakes DO, even after an eviction
+                   → calls alarm()
+                   → restarts the tick timer if it has died
+                   → reschedules if still playing
 ```
 
 ---

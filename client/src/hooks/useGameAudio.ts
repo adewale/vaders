@@ -4,6 +4,7 @@
 import { useRef, useEffect } from 'react'
 import { AudioManager } from '../audio/AudioManager'
 import { MusicManager } from '../audio/MusicManager'
+import { didFormationStep } from '../../../client-core/src/animation/formation'
 import { detectAudioTriggers } from '../../../client-core/src/audio/triggers'
 import type { GameState } from '../../../shared/types'
 
@@ -23,6 +24,10 @@ export function useGameAudio(currentState: GameState | null, playerId: string | 
     prevStateRef.current = currentState
 
     const { sounds, startMusic, musicTrack, stopMusic } = detectAudioTriggers(prevState, currentState, playerId)
+
+    // The fleet's footsteps carry the pace. The external music players cannot
+    // change tempo in the middle of a track.
+    if (currentState && didFormationStep(prevState, currentState)) audio.play('alien_step')
 
     // Play all triggered sounds
     for (const sound of sounds) {

@@ -14,6 +14,7 @@ import {
   type DifficultyConfig,
 } from '../../../shared/types'
 import { validateGameState } from '../../../shared/state-defaults'
+import { gameReducer } from '../game/reducer'
 import { runSimGame, buildInitialSimState, type GameResult } from './runner'
 import { BUILTIN_CONFIGS, parseArgs } from './cli'
 import { aggregateCell, quantiles } from './experiment'
@@ -35,6 +36,7 @@ describe('sim built-in configs', () => {
     'ship-v3',
     'ship-v4',
     'ship-v5',
+    'ship-v6',
     'easier-multi',
     'flat',
     'classic-ramp',
@@ -59,15 +61,22 @@ describe('sim built-in configs', () => {
     expect(validateDifficultyConfig(BUILTIN_CONFIGS[name])).toEqual([])
   })
 
-  it('ship-v5 matches the default and leaves the ship-v4 grid, march, lives and shelters alone', () => {
-    expect(BUILTIN_CONFIGS['ship-v5']).toEqual(DEFAULT_DIFFICULTY)
-    const previous = structuredClone(BUILTIN_CONFIGS['ship-v4'] as DifficultyConfig)
-    for (const count of [2, 3, 4] as const) {
-      previous.perPlayerCount[count].shootMult = DEFAULT_DIFFICULTY.perPlayerCount[count].shootMult
+  it('ship-v6 matches the default and leaves the ship-v4 grid, march and shelters alone', () => {
+    expect(BUILTIN_CONFIGS['ship-v6']).toEqual(DEFAULT_DIFFICULTY)
+    for (const [name, twoPlayerLives] of [
+      ['ship-v5', 5],
+      ['ship-v6', 4],
+    ] as const) {
+      const config = BUILTIN_CONFIGS[name] as DifficultyConfig
+      const previous = structuredClone(BUILTIN_CONFIGS['ship-v4'] as DifficultyConfig)
+      previous.perPlayerCount[2].lives = twoPlayerLives
+      for (const count of [1, 2, 3, 4] as const) {
+        previous.perPlayerCount[count].shootMult = config.perPlayerCount[count].shootMult
+      }
+      const { arc, ...rest } = config
+      expect(arc).toBeDefined()
+      expect(rest).toEqual({ ...previous, name })
     }
-    const { arc, ...rest } = DEFAULT_DIFFICULTY
-    expect(arc).toBeDefined()
-    expect(rest).toEqual({ ...previous, name: 'ship-v5' })
   })
 
   it('ship-v4 changes only the solo opening from ship-v3', () => {
@@ -141,9 +150,30 @@ it('waits for a dodged shot to pass before drifting back towards an alien', () =
   expect(BOT_POLICIES.novice(state, 1, 42).input.right).toBe(true)
 })
 
+it('steps out from behind a shelter and leads its shots to finish the bonus round', () => {
+  for (const players of [1, 2, 4]) {
+    let state = buildInitialSimState(DEFAULT_DIFFICULTY, players, 7)
+    state.wave = 6
+    let playing = 0
+    while (state.wave === 6 && state.tick < 1500) {
+      if (state.status === 'playing') {
+        playing++
+        for (const p of Object.values(state.players)) {
+          const { input, shoot } = BOT_POLICIES.competent(state, p.slot, 7)
+          state = gameReducer(state, { type: 'PLAYER_INPUT', playerId: p.id, input }).state
+          if (shoot) state = gameReducer(state, { type: 'PLAYER_SHOOT', playerId: p.id }).state
+        }
+      }
+      state = gameReducer(state, { type: 'TICK' }).state
+    }
+    expect(state.wave).toBe(7)
+    expect(playing).toBeLessThan(600)
+  }
+})
+
 describe('bot skill ordering on the solo default', () => {
   const SEEDS = 20
-  const TICK_CAP = 6000 // games that outlive the cap count as survivalTicks = cap
+  const TICK_CAP = 12000 // games that outlive the cap count as survivalTicks = cap
 
   const byPolicy = new Map<BotPolicyName, GameResult[]>()
   for (const policy of ['random', 'novice', 'competent'] as const) {
@@ -184,7 +214,7 @@ describe('bot skill ordering on the solo default', () => {
       expect(cell.defeatBeforeWave2Rate).toBeLessThanOrEqual(1)
     }
     const markdown = formatMarkdownReport(aggregates)
-    expect(markdown).toContain('## Config: ship-v5')
+    expect(markdown).toContain('## Config: ship-v6')
     expect(markdown).toContain('| 1 | competent | 20 |')
     expect(markdown).not.toContain('NaN')
   })

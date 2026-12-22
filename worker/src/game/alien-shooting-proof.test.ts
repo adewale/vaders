@@ -8,6 +8,7 @@ describe('PROOF: Alien shooting works end-to-end', () => {
   test('Full game flow: wipe_hold → wipe_reveal → playing → aliens shoot', () => {
     // 1. Create initial state
     let state = createDefaultGameState('test-room')
+    state.rngSeed = 12345 // Wave 1 fire is sparse. A random seed can leave the whole window silent.
 
     // Verify alienShootingDisabled is false
     expect(state.alienShootingDisabled).toBe(false)

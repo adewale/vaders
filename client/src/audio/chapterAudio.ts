@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { type ChapterEffect, renderChapterAudio, SAMPLE_RATE } from '../../../client-core/src/audio/chapter'
+import { type RenderedSound, renderChapterAudio, SAMPLE_RATE } from '../../../client-core/src/audio/chapter'
 
 let directory: string | undefined
 
@@ -39,7 +39,7 @@ function monoWav(samples: Float32Array, gain: number): Buffer {
 
 // afplay and the Linux players can all take a path. Render only on first
 // unmuted use, in a private temporary directory shared by effects and music.
-export function chapterAudioPath(sound: ChapterEffect | 'last_stand'): string {
+export function chapterAudioPath(sound: RenderedSound): string {
   try {
     directory ??= mkdtempSync(join(tmpdir(), 'vaders-audio-'))
     const path = join(directory, `${sound}.wav`)

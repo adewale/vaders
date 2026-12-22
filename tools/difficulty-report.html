@@ -142,7 +142,7 @@
 <div class="panel">
   <h3>Data</h3>
   <div class="controls" style="margin-bottom: 10px;">
-    <input type="file" id="fileInput" accept=".json,application/json" multiple>
+    <input type="file" id="fileInput" accept=".json,.jsonl,.ndjson,.log,application/json" multiple>
     <button class="secondary" id="loadSample">Load sample dataset (ship-v1 vs ship-v2)</button>
     <button class="secondary" id="clearData">Clear</button>
   </div>
@@ -151,7 +151,7 @@
 
 <div id="dropzone">
   <strong>Drag &amp; drop one or more sim results JSON files anywhere on this page</strong><br>
-  (output of the worker sim CLI — drop a "before" file and an "after" file to compare configs side by side)<br>
+  (output of the worker sim CLI, or a log export of real matches, one JSON object per line — drop a "before" file and an "after" file to compare configs side by side)<br>
   …or use the file picker above. The sample-dataset button needs the page served over HTTP
   (e.g. <code>python3 -m http.server</code> in <code>tools/</code>) — <code>fetch()</code> can't read local files when opened via <code>file://</code>, but drag &amp; drop always works.
 </div>
@@ -312,9 +312,13 @@ function readFiles(fileList) {
     reader.onload = () => {
       try {
         addFile(file.name, JSON.parse(reader.result));
-      } catch (e) {
-        alert(`${file.name}: invalid JSON (${e.message})`);
+        return;
+      } catch {
+        // Not one JSON document, so read it as a log export.
       }
+      const logs = L.parseLogs(reader.result);
+      if (logs.results.length) addFile(file.name, logs);
+      else alert(`${file.name}: neither a sim results file nor a log export with finished matches`);
     };
     reader.readAsText(file);
   }

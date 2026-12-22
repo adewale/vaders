@@ -20,6 +20,7 @@ import {
   getBullets,
   getBarriers,
 } from '../../../shared/types'
+import { chapterWave, weavePoint } from '../../../shared/chapter'
 
 // ─── Intent ───────────────────────────────────────────────────────────────────
 
@@ -28,7 +29,7 @@ export interface BotIntent {
   shoot: boolean // discrete shoot intent (PLAYER_SHOOT)
 }
 
-export const BOT_POLICY_VERSION = 2
+export const BOT_POLICY_VERSION = 3
 
 export type BotPolicyName = 'random' | 'novice' | 'competent'
 
@@ -225,6 +226,7 @@ const competentPolicy: BotPolicy = (state, slot, _gameSeed) => {
   const aliens = liveAliens(state)
   const bullets = alienBullets(state)
   const barriers = getBarriers(state.entities)
+  if (state.chapter && chapterWave(state.wave) === 6) return gallery(state, me, aliens, barriers)
 
   let input: InputState = { left: false, right: false }
 
@@ -318,6 +320,33 @@ const competentPolicy: BotPolicy = (state, slot, _gameSeed) => {
   const shoot = cooldownReady(state, me) && alignedWithAlien(aliens, me.x, 1) && !blockedByBarrier(barriers, me.x)
 
   return { input, shoot }
+}
+
+/**
+ * Nothing in the bonus round shoots, and only hits end it. Chasing the edge of
+ * the sweep can trap a bot behind a shelter forever, so hold the nearest open
+ * lane that every target crosses and lead each shot.
+ */
+function gallery(state: GameState, me: Player, aliens: AlienEntity[], barriers: BarrierEntity[]): BotIntent {
+  // Every column of the sweep crosses these cells.
+  let lane = 60
+  let best = Infinity
+  for (let x = 52; x <= 67; x++) {
+    const distance = Math.abs(x - me.x)
+    if (blockedByBarrier(barriers, x) || distance >= best) continue
+    lane = x
+    best = distance
+  }
+  const age = state.tick - (state.chapter?.started ?? state.tick)
+  const hit = aliens.some((a) => {
+    // Player bullets climb one cell per tick.
+    const left = weavePoint(a, age + LAYOUT.PLAYER_Y - a.y).x
+    return me.x >= left && me.x < left + HITBOX.ALIEN_WIDTH
+  })
+  return {
+    input: moveToward(me.x, lane, 0),
+    shoot: hit && cooldownReady(state, me) && !blockedByBarrier(barriers, me.x),
+  }
 }
 
 /** Columns per barrier (BARRIER_SHAPE is 5 segments wide). */

@@ -49,6 +49,31 @@ if (second) console.log(`Loaded second dataset: ${second.results.length} games`)
 else console.log("Second dataset (/tmp/sim-results/results.json) not found; using synthetic fallback for merge tests");
 
 // ---------------------------------------------------------------------------
+// parseLogs
+// ---------------------------------------------------------------------------
+console.log("\nparseLogs:");
+{
+  const over = {
+    event: "game_over", roomCode: "ABC123", ending: "lives", difficultyConfigName: "ship-v6", playerCount: 2,
+    finalWave: 3, survivalTicks: 2400, livesLostByWave: [0, 0, 1, 3], waveClearTicks: [0, 500, 700],
+  };
+  const lines = [
+    JSON.stringify({ event: "wave_complete", wave: 1 }),
+    JSON.stringify(over),
+    JSON.stringify({ outcome: "ok", logs: [{ message: [JSON.stringify({ ...over, ending: "forfeit" })] }, { message: ["plain text"] }] }),
+    JSON.stringify({ ...over, livesLostByWave: undefined }),
+    "not json", "",
+  ].join("\n");
+  const { results } = lib.parseLogs(lines);
+  assert(results.length === 2, "reads bare lines and tail wrappers, and skips everything else");
+  assert(results[0].outcome === "defeat" && results[1].outcome === "cap", "giving up is unfinished, not a defeat");
+  assert(results[0].botPolicy === "people" && results[0].totalPlayerDeaths === 4, "marks people and totals their losses");
+  assert(!JSON.stringify(results).includes("ABC123"), "drops the room code");
+  const wave3 = lib.computeHazard(results).find((w) => w.wave === 3);
+  assert(wave3.diedIn === 1 && wave3.unfinished === 1, "feeds the same per-wave chart as the simulator");
+}
+
+// ---------------------------------------------------------------------------
 // mergePools
 // ---------------------------------------------------------------------------
 console.log("\nmergePools:");

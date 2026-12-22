@@ -185,7 +185,7 @@ describe('first invasion', () => {
     expect(saved.score).toBe(80)
     expect(chapterBanner(saved)).toBe('P2 SAVED P1  +50')
     expect(matchHighlight(saved.players['bot-2'])).toContain('GUARDIAN')
-    expect(ticks(saved, 60).players['bot-1'].lives).toBe(5)
+    expect(ticks(saved, 60).players['bot-1'].lives).toBe(4)
     for (const other of [hit(112, 'bot-1'), hit(112, 'bot-2', true), hit(95)]) {
       expect(other.score).toBe(30)
       expect(chapterBanner(other)).toBe('')
@@ -244,7 +244,7 @@ describe('first invasion', () => {
     for (const a of getAliens(state.entities)) a.alive = false
     const clear = ticks(state)
     expect(clear.wave).toBe(7)
-    expect(Object.values(clear.players).map((p) => p.lives)).toEqual([5, 5])
+    expect(Object.values(clear.players).map((p) => p.lives)).toEqual([4, 4])
   })
 
   it('locks the announced guns through armour loss, packed sync and the faster barrage', () => {
@@ -301,8 +301,8 @@ describe('first invasion', () => {
     const phaseTwo = ticks(opening, 36)
     expect(new Set(getBullets(phaseTwo.entities).map((b) => b.x)).size).toBe(3)
     let state = opening
-    expect(core).toMatchObject({ hp: 15, maxHp: 15 })
-    for (let i = 14; i > 0; i--) {
+    expect(core).toMatchObject({ hp: 11, maxHp: 11 })
+    for (let i = 10; i > 0; i--) {
       state = strike(state, getAliens(state.entities)[0])
       expect(getAliens(state.entities)[0]).toMatchObject({ hp: i, hitTick: state.tick })
       expect(snapshot(state)).toStrictEqual(state)
@@ -342,7 +342,7 @@ describe('abduction', () => {
     expect(state.players['bot-2'].rescues).toBe(1)
     state = ticks(state, state.players['bot-1'].respawnAtTick! - state.tick)
     expect(state).toMatchObject({ wave: 8, status: 'wipe_exit' })
-    expect(state.players['bot-1']).toMatchObject({ alive: true, lives: 5 })
+    expect(state.players['bot-1']).toMatchObject({ alive: true, lives: 4 })
     expect(state.teamStats?.lastPlayerSaves).toBe(0)
   })
 
@@ -353,7 +353,7 @@ describe('abduction', () => {
     for (const result of [ticks(left), expired]) {
       const player = result.players['bot-1']
       expect(player.captured).toBeUndefined()
-      expect(player.lives).toBe(4)
+      expect(player.lives).toBe(3)
       expect(player.respawnAtTick).not.toBeNull()
     }
     captured.players['bot-1'].lives = 1
@@ -412,7 +412,7 @@ describe('readability and timing', () => {
     state.entities = [captor, createTestBullet('late', state.players['bot-2'].x, 25, null, 1)]
     const freed = strike(state, captor, 'bot-2')
     expect(getBullets(freed.entities)).toHaveLength(0)
-    expect(ticks(freed, 20).players['bot-2'].lives).toBe(5)
+    expect(ticks(freed, 20).players['bot-2'].lives).toBe(4)
   })
 
   it('treats a shot on the beam deadline as a kill before capture', () => {
@@ -420,7 +420,7 @@ describe('readability and timing', () => {
     const captor = getAliens(locked.entities).find((a) => a.beamUntil)!
     const last = ticks(locked, captor.beamUntil! - locked.tick - 1)
     const result = strike(last, captor, 'bot-2')
-    expect(result.players['bot-1']).toMatchObject({ alive: true, lives: 5 })
+    expect(result.players['bot-1']).toMatchObject({ alive: true, lives: 4 })
     expect(result.players['bot-2'].rescues).toBeUndefined()
     expect(result.players['bot-2'].interceptions).toBeUndefined()
   })
@@ -508,6 +508,22 @@ describe('chapter arc', () => {
       const held = ticks(clear, WIPE_TIMING.EXIT_TICKS)
       const expected = repaired ? createBarrierSegments() : shelters[0].segments
       expect(getBarriers(held.entities)[0].segments).toEqual(expected)
+    }
+  })
+
+  it('brings another rank of escorts to each later flagship, up to the two that still fit', () => {
+    for (const [number, rows] of [
+      [8, 2],
+      [16, 3],
+      [24, 4],
+      [32, 4],
+    ]) {
+      const fleet = getAliens(wave(number, 4).entities).filter((a) => !a.hp)
+      expect(fleet).toHaveLength(7 * rows)
+      const front = Math.max(...fleet.map((a) => a.row))
+      expect(front).toBe(rows + 1)
+      expect(fleet.every((a) => a.role === (a.row === front ? 'hunter' : 'escort'))).toBe(true)
+      expect(Math.max(...fleet.map((a) => a.y)) + LAYOUT.ALIEN_HEIGHT).toBeLessThan(LAYOUT.BARRIER_Y)
     }
   })
 

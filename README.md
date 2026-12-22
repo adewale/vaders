@@ -77,7 +77,7 @@ TUI and browser players can share the same room. The server is authoritative at 
 ## Game modes
 
 - **Solo** — 3 lives, centred opening formation
-- **Co-op** (2–4 players) — 5 lives each, larger grid, faster aliens, per-player slot colours
+- **Co-op** (2–4 players) — 5 lives each (4 with two players), larger grid, faster aliens, per-player slot colours
 
 ### Solo waves and multiplayer
 
@@ -85,7 +85,7 @@ Solo games start with seven centred columns of five aliens. Wave 2 adds a
 column on each side for nine columns. Wave 3 introduces the full eleven.
 
 The first three waves are calm. From wave 4 a fleet marches and fires faster as
-it thins, and the browser's music follows. Wave 6 is a bonus round and wave 8 is
+it thins. The browser's music and the terminal's marching beat follow it. Wave 6 is a bonus round and wave 8 is
 the flagship. Shelters are then rebuilt, and each later set of eight waves is
 harder, up to the fourth.
 
@@ -162,7 +162,7 @@ CI mode skips the platform-specific visual snapshots.
 
 ### Difficulty and rematches
 
-The simulator defaults to `ship-v5`. Use `--configs ship-v4,ship-v5` to
+The simulator defaults to `ship-v6`. Use `--configs ship-v5,ship-v6` to
 compare the previous and current curves with the same bots. Live
 overrides must leave space for a move in both directions.
 
