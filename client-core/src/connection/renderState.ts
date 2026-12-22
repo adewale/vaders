@@ -1,6 +1,31 @@
 // Pair up moving objects once per sync. Samples are read-only views of the
 // authoritative state. Only objects whose screen position changes need a copy.
-import { applyPlayerInput, type AlienEntity, type GameState, type InputState } from '../../../shared/types'
+import { flightPoint, weavePoint } from '../../../shared/chapter'
+import {
+  applyPlayerInput,
+  type AlienEntity,
+  type GameState,
+  type InputState,
+  type UFOEntity,
+} from '../../../shared/types'
+
+type Mover = AlienEntity | UFOEntity
+
+// The server rounds curved flight to whole cells. That reads as a staircase
+// at 60 frames a second, so a browser may ask for the curve underneath.
+function onCurve(ship: Mover, state: GameState): { x: number; y: number } {
+  if (ship.kind !== 'alien' || !ship.alive) return ship
+  let point: { x: number; y: number } | undefined
+  if (ship.flight && ship.beamUntil == null) point = flightPoint(ship, ship.flight, state.tick)
+  else if (ship.role === 'weaver' && state.chapter) point = weavePoint(ship, state.tick - state.chapter.started)
+  // The drawing must stay with the hull that takes the hit.
+  if (!point || Math.abs(point.x - ship.x) > 0.51 || Math.abs(point.y - ship.y) > 0.51) return ship
+  return point
+}
+
+function flying(ship: Mover): boolean {
+  return ship.kind === 'alien' && (ship.flight != null || ship.role === 'weaver')
+}
 
 export function createRenderSampler(current: GameState, previous: GameState | null, localId: string | null) {
   const interpolate =
@@ -9,24 +34,26 @@ export function createRenderSampler(current: GameState, previous: GameState | nu
     previous.roomCode === current.roomCode &&
     previous.wave === current.wave &&
     previous.tick + 1 === current.tick
-  const moving: { index: number; from: AlienEntity; to: AlienEntity }[] = []
+  const moving: { index: number; from: Mover; to: Mover }[] = []
   const remote: { id: string; fromX: number }[] = []
   if (interpolate) {
     // Movement is infrequent. Most ticks only need the same-index check.
     // A kill or spawn can reorder the array, so fall back to IDs on mismatch.
-    let byId: Map<string, AlienEntity> | undefined
+    let byId: Map<string, Mover> | undefined
     for (const [index, to] of current.entities.entries()) {
-      if (to.kind !== 'alien') continue
+      if (to.kind !== 'alien' && to.kind !== 'ufo') continue
       const atIndex = previous.entities[index]
-      let from = atIndex?.kind === 'alien' && atIndex.id === to.id ? atIndex : undefined
+      let from = atIndex?.kind === to.kind && atIndex.id === to.id ? atIndex : undefined
       if (!from) {
         if (!byId) {
           byId = new Map()
-          for (const entity of previous.entities) if (entity.kind === 'alien') byId.set(entity.id, entity)
+          for (const entity of previous.entities) {
+            if (entity.kind === 'alien' || entity.kind === 'ufo') byId.set(entity.id, entity)
+          }
         }
         from = byId.get(to.id)
       }
-      if (from && (from.x !== to.x || from.y !== to.y)) moving.push({ index, from, to })
+      if (from && (from.x !== to.x || from.y !== to.y || flying(to))) moving.push({ index, from, to })
     }
     for (const [id, to] of Object.entries(current.players)) {
       const from = previous.players[id]
@@ -34,14 +61,17 @@ export function createRenderSampler(current: GameState, previous: GameState | nu
     }
   }
 
-  return (input: InputState, progress: number): GameState => {
+  /** `curved` draws flight between grid cells. The terminal has none, so it never asks. */
+  return (input: InputState, progress: number, curved = false): GameState => {
     if (current.status !== 'playing') return current
     const t = Math.max(0, Math.min(1, progress))
     let { players, entities } = current
-    if (t < 1 && moving.length) {
+    if ((t < 1 || curved) && moving.length) {
       entities = entities.slice()
       for (const { index, from, to } of moving) {
-        entities[index] = { ...to, x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }
+        const a = curved && previous ? onCurve(from, previous) : from
+        const b = curved ? onCurve(to, current) : to
+        entities[index] = { ...to, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
       }
     }
     if (t < 1 && remote.length) {

@@ -1,6 +1,16 @@
 // Encounter simulation. Only mutate the reducer's private next-state copy.
 // All clocks and flight paths are part of the snapshot, including on rejoin.
-import { batteryPorts, BEAM_TICKS, chapterWave, COMMIT_TICKS, DIVE_TICKS, TRACK_TICKS } from '../../../shared/chapter'
+import {
+  batteryPorts,
+  BEAM_TICKS,
+  chapterWave,
+  COMMIT_TICKS,
+  DIVE_TICKS,
+  flightPoint,
+  RETURN_TICKS,
+  TRACK_TICKS,
+  weavePoint,
+} from '../../../shared/chapter'
 import {
   type AlienEntity,
   type AlienRole,
@@ -16,7 +26,6 @@ import {
 
 const CENTRE = Math.floor(LAYOUT.ALIEN_WIDTH / 2)
 const WARNING = 22
-const RETURN = 42
 const CHARGE_TICKS = 15
 const CAPTIVITY = 300
 const INTERCEPT_BONUS = 50
@@ -80,24 +89,22 @@ export function createWave(state: GameState, scaled: ScaledConfig): AlienEntity[
   return aliens
 }
 
+function offset(x: number) {
+  return Math.max(0, Math.min(LAYOUT.PLAYER_MAX_X - CENTRE, Math.round(x)))
+}
+
+function place(a: AlienEntity, point: { x: number; y: number }) {
+  a.x = Math.round(point.x)
+  a.y = Math.round(point.y)
+}
+
 function sweep(a: AlienEntity, age: number) {
-  const t = (age * Math.PI) / 105
-  const x = 56 + (a.col - 2.5) * 10
-  a.x = Math.round(x + Math.sin(t + (a.row * Math.PI * 2) / 3) * 30)
-  a.y = Math.round(6 + a.row * 6 + Math.sin(2 * t + a.col * 0.8 + a.row) * 2.5)
+  place(a, weavePoint(a, age))
 }
 
 export function announce(state: GameState, kind: ChapterNotice['kind'], text: string) {
   state.chapter ??= { started: state.tick }
   state.chapter.notice = { text, kind, until: state.tick + 60 }
-}
-
-function offset(x: number) {
-  return Math.max(0, Math.min(LAYOUT.PLAYER_MAX_X - CENTRE, Math.round(x)))
-}
-
-function lerp(from: number, to: number, t: number) {
-  return from + (to - from) * t
 }
 
 function launch(a: AlienEntity, target: Player, tick: number, bend: number) {
@@ -154,10 +161,8 @@ function returnHome(a: AlienEntity, f: Flight, tick: number) {
 function fly(a: AlienEntity, f: Flight, state: GameState) {
   const age = state.tick - f.start
   if (f.phase === 'return') {
-    const t = Math.min(1, age / RETURN)
-    a.x = offset(lerp(f.fromX, f.homeX, t) - f.bend * Math.sin(Math.PI * t))
-    a.y = Math.round(lerp(f.fromY, f.homeY, t))
-    if (t === 1) delete a.flight
+    place(a, flightPoint(a, f, state.tick))
+    if (age >= RETURN_TICKS) delete a.flight
     return
   }
   if (f.phase === 'warning') {
@@ -175,21 +180,8 @@ function fly(a: AlienEntity, f: Flight, state: GameState) {
     const target = Object.values(state.players).find((p) => p.slot === f.target && p.alive)
     if (target) f.aim = target.x - CENTRE
   }
-  const t = Math.min(1, age / DIVE_TICKS)
-  // Ease into the committed lane. Hold it on final approach so dodging is
-  // meaningful and an interception predicts a real imminent collision.
-  const u = Math.min(1, age / COMMIT_TICKS)
-  a.x = offset(lerp(f.fromX, f.aim, u * u * (3 - 2 * u)) + f.bend * Math.sin(u * Math.PI))
-  if (a.role === 'captor') {
-    a.y = Math.round(lerp(f.fromY, 21, t))
-    if (t === 1) a.beamUntil = state.tick + BEAM_TICKS
-    return
-  }
-  // Low formations used to make contact while still moving sideways. Leave
-  // at least three rows of descent once the diver has reached its marked lane.
-  const approachY = Math.min(lerp(f.fromY, LAYOUT.PLAYER_Y, COMMIT_TICKS / DIVE_TICKS), LAYOUT.PLAYER_Y - 3)
-  const descent = (age - COMMIT_TICKS) / (DIVE_TICKS - COMMIT_TICKS)
-  a.y = Math.round(age < COMMIT_TICKS ? lerp(f.fromY, approachY, u) : lerp(approachY, LAYOUT.PLAYER_Y, descent))
+  place(a, flightPoint(a, f, state.tick))
+  if (a.role === 'captor' && age >= DIVE_TICKS) a.beamUntil = state.tick + BEAM_TICKS
 }
 
 export function moveRaid(state: GameState, aliens: AlienEntity[]) {

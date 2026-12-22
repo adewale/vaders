@@ -32,6 +32,26 @@ export function celAlien(
   return tiles[aliens[rank][frame]]
 }
 
+const hulls: Record<string, string> = {
+  octopus: '#4fd873',
+  crab: '#ffb43a',
+  squid: '#f2503c',
+  diver: '#f0563a',
+  hunter: '#62a8f2',
+  escort: '#ec4a83',
+  weaver: '#4bd3ea',
+  splitter: '#a77bf0',
+  commander: '#ffc52e',
+  captor: '#a77bf0',
+  core: '#ffc52e',
+  wing: '#dfe6f5',
+}
+
+/** The main colour of an alien's plating, for its debris. */
+export function celHull({ role, type }: Pick<AlienEntity, 'role' | 'type'>): string {
+  return (role && hulls[role]) ?? hulls[type]
+}
+
 export function celPilot(slot: PlayerSlot, tick: number): CelActor {
   return tiles[pilots[slot - 1][Math.floor(tick / 3) % 2]]
 }

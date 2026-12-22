@@ -29,6 +29,8 @@ function recorder() {
     fillRect: vi.fn(),
     fill: () => paints.push(ctx.fillStyle),
     stroke: vi.fn(),
+    beginPath: vi.fn(),
+    lineTo: vi.fn(),
     strokeText: vi.fn(),
     fillText: (text: string) => labels.push(text),
   }
@@ -61,7 +63,7 @@ it.each([2, 3, 4] as const)('shows %i players in slot order with personal kills 
   for (const compact of [true, false]) {
     const { canvas, ctx, labels, paints, balanced } = recorder()
     drawCelHud(canvas, state, 'player-2', compact, true, false)
-    expect(ctx.fillRect).toHaveBeenCalledWith(0, 0, 960, compact ? 24 : 48)
+    expect(ctx.fillRect).toHaveBeenCalledWith(0, 0, 960, compact ? 28 : 48)
     expect(labels.filter((text) => /^P\d$/.test(text))).toEqual(['P1', 'P2', 'P3', 'P4'].slice(0, count))
     expect(labels).toEqual(expect.arrayContaining(['048', 'TEAM', '016890', 'KO']))
     const spectator = recorder()

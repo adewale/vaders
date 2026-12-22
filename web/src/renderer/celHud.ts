@@ -1,15 +1,8 @@
 import type { GameState, Player, PlayerSlot } from '../../../shared/types'
-import { artwork, drawCelLogo, INK, label, paint, spark, WHITE, YELLOW } from './celHudArt'
+import { artwork, CEL_CHIPS as chips, drawCelLogo, INK, label, paint, spark, WHITE, YELLOW } from './celHudArt'
 
 export { drawCelLogo }
 export { drawCelAnnouncement } from './celHudAnnouncement'
-
-const chips = {
-  1: ['#56eeef', '#1f90bb'],
-  2: ['#ffbe39', '#e97d17'],
-  3: ['#ff83d8', '#b03c90'],
-  4: ['#b6fb66', '#52ad43'],
-} as const
 
 interface HudLayout {
   compact: boolean
@@ -76,7 +69,7 @@ function digits(
   width: number,
   bump = false,
 ) {
-  const stretch = 1.18
+  const stretch = 1.04
   label(ctx, text, x, y + size / 12, size, width, { fill: '#632644', stroke: size * 0.15, stretch })
   const face = bump ? YELLOW : WHITE
   label(ctx, text, x, y, size, width, { fill: face, stroke: size * 0.022, edge: face, stretch })
@@ -93,13 +86,13 @@ function playerStats(
   const out = player.lives <= 0
   ctx.save()
   if (out || !player.alive || player.rejoinUntil != null) ctx.globalAlpha *= out ? 0.62 : 0.8
-  badge(ctx, player.slot, x - (compact ? 48 : 51), compact ? 12 : 14, compact ? 0.44 : 0.51, local)
+  badge(ctx, player.slot, x - (compact ? 48 : 51), compact ? 13 : 14, compact ? 0.44 : 0.51, local)
   ctx.restore()
   // Kills are the leaderboard stat. GameState only records points for the team.
   const kills = String(player.kills).padStart(3, '0')
   if (compact) {
-    digits(ctx, kills, x - 2, 11, 23, 42)
-    health(ctx, player.lives, max, x + 46, 12, 22, true)
+    digits(ctx, kills, x - 2, 12, 23, 46)
+    health(ctx, player.lives, max, x + 48, 13, 22, true)
   } else {
     digits(ctx, kills, x + 4, 13, small ? 30 : 28, 50)
     label(ctx, player.kills === 1 ? 'KILL' : 'KILLS', x + 56, 15, small ? 19 : 16, 42, {
@@ -116,18 +109,17 @@ export function displayedWave(state: GameState) {
   return Math.max(1, state.wave - Number(state.status === 'wipe_exit'))
 }
 
-function crest(ctx: CanvasRenderingContext2D, wave: number, compact: boolean, small: boolean) {
-  drawCelLogo(ctx, compact ? 390 : 480, compact ? 12 : 14, compact ? 144 : 198)
-  const x = compact ? 565 : 480
-  const y = compact ? 12 : 38
-  const size = compact || small ? 22 : 19
-  label(ctx, `W A V E   ${String(wave).padStart(2, '0')}`, x, y, size, 108, { stroke: 3, stretch: 0.93 })
+function waveMark(ctx: CanvasRenderingContext2D, wave: number, x: number, y: number, size: number, flanks: boolean) {
+  const text = `WAVE ${String(wave).padStart(2, '0')}`
+  label(ctx, text, x, y, size, size * 4.6, { stroke: size * 0.16 })
+  if (!flanks) return
+  // The logo's own wings, small enough to stay out of the fight.
   for (const side of [-1, 1]) {
-    spark(ctx, x + side * 63, y, 3.5, YELLOW)
     ctx.save()
-    ctx.translate(x + side * 70, y)
-    ctx.scale(side, 1)
-    paint(ctx, 'M0 -1 L26 0 0 1Z', '#ff8638')
+    ctx.translate(x + side * size * 2.55, y)
+    ctx.scale((side * size) / 23, size / 23)
+    paint(ctx, 'M0 -5 L46 -6 12 -1.6Z', '#ffbe27')
+    paint(ctx, 'M-3 2 L30 .6 -5 6.4Z', '#ff8638')
     ctx.restore()
   }
 }
@@ -138,38 +130,44 @@ function solo(
   player: Player | undefined,
   { compact, small, bump }: HudLayout,
 ) {
-  const y = compact ? 12 : 24
-  const size = compact ? 23 : (small ? 40 : 34) + (bump ? 4 : 0)
+  const y = compact ? 13 : 24
+  const size = compact ? 25 : small ? 40 : 34
   const score = String(state.score).padStart(6, '0')
-  if (player) badge(ctx, player.slot, 52, y, compact ? 0.45 : 0.64, false)
-  digits(ctx, score, compact ? 132 : 168, y - 1, size, compact ? 106 : 162, bump)
-  health(ctx, player?.lives ?? state.lives, state.maxLives, 856, y, compact ? 23 : small ? 36 : 32, false)
-  crest(ctx, displayedWave(state), compact, small)
+  if (player) badge(ctx, player.slot, compact ? 40 : 52, y, compact ? 0.46 : 0.64, false)
+  // A bump lights the figures. Growing them would shove the line about.
+  digits(ctx, score, compact ? 118 : 168, y - 1, size, compact ? 112 : 166, bump)
+  health(ctx, player?.lives ?? state.lives, state.maxLives, compact ? 880 : 856, y, compact ? 25 : 34, false)
+  waveMark(ctx, displayedWave(state), 480, y, compact ? 23 : small ? 34 : 28, true)
 }
 
 function team(ctx: CanvasRenderingContext2D, state: GameState, { compact, small, bump }: HudLayout, spare: boolean) {
   const points = String(state.score).padStart(6, '0')
   const tag = { fill: YELLOW, stroke: 3 }
+  const wave = displayedWave(state)
   // An odd roster leaves one free seat for the total, balancing the two flanks.
   if (spare) {
-    crest(ctx, displayedWave(state), compact, small)
-    label(ctx, 'TEAM', compact ? 837 : 872, compact ? 12 : 11, 22, compact ? 44 : 70, tag)
-    digits(ctx, points, compact ? 908 : 872, compact ? 11 : 31, compact ? 23 : bump ? 32 : 28, compact ? 84 : 140, bump)
+    waveMark(ctx, wave, 480, compact ? 13 : 24, compact ? 23 : small ? 34 : 28, true)
+    label(ctx, 'TEAM', compact ? 832 : 872, compact ? 13 : 11, compact ? 20 : 22, compact ? 46 : 70, tag)
+    digits(ctx, points, compact ? 906 : 872, compact ? 12 : 31, compact ? 23 : 28, compact ? 92 : 140, bump)
     return
   }
-
-  const y = compact ? 12 : 37
-  const size = small || compact ? 22 : 20
-  drawCelLogo(ctx, compact ? 456 : 480, compact ? 12 : 14, compact ? 120 : 198)
-  label(ctx, `WAVE ${String(displayedWave(state)).padStart(2, '0')}`, compact ? 349 : 397, y, size, compact ? 76 : 88, {
-    stroke: 3,
-  })
-  if (!compact) spark(ctx, 451, y, 4, YELLOW)
-  label(ctx, 'TEAM', compact ? 546 : 488, y, size - 2, compact ? 43 : 49, tag)
-  digits(ctx, points, compact ? 614 : 565, y - 1, bump && !compact ? 23 : 22, compact ? 78 : 88, bump)
+  if (compact) {
+    waveMark(ctx, wave, 392, 13, 23, false)
+    spark(ctx, 455, 13, 4, YELLOW)
+    label(ctx, 'TEAM', 493, 13, 20, 46, tag)
+    digits(ctx, points, 568, 12, 23, 92, bump)
+    return
+  }
+  waveMark(ctx, wave, 480, 13, small ? 26 : 23, true)
+  label(ctx, 'TEAM', 432, 37, small ? 22 : 20, 49, tag)
+  digits(ctx, points, 515, 36, 24, 100, bump)
 }
 
-/** 960 logical pixels across, ending above row 3 or the passing saucer's windows. */
+/**
+ * 960 logical pixels across. Desktop screens use one slim row for the whole
+ * game, so nothing jumps when the saucer flies under it. Phones need larger
+ * figures. They get two rows, and the saucer passes in front.
+ */
 export function drawCelHud(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -180,7 +178,7 @@ export function drawCelHud(
 ): void {
   ctx.save()
   ctx.lineJoin = 'round'
-  const height = compact ? 24 : 48
+  const height = compact ? 28 : 48
   // Cap even a tall fallback font at the start of the action.
   ctx.clip(artwork(`M0 0 H960 V${height} H0Z`))
   const shade = ctx.createLinearGradient(0, 0, 0, height)
@@ -195,7 +193,7 @@ export function drawCelHud(
   if (players.length <= 1 && state.mode === 'solo' && !state.teamStats) {
     solo(ctx, state, players[0], layout)
   } else {
-    const centers = players.length <= 2 ? [100, 860] : compact ? [77, 224, 736, 883] : [88, 260, 700, 872]
+    const centers = players.length <= 2 ? [100, 860] : compact ? [74, 226, 732, 884] : [88, 260, 700, 872]
     team(ctx, state, layout, players.length % 2 === 1)
     for (const [i, player] of players.entries()) {
       playerStats(ctx, player, state.maxLives, centers[i], player.id === playerId, layout)

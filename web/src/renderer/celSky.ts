@@ -223,7 +223,8 @@ export function preloadSky(name: SkyName): Promise<boolean> {
 /** How one floating piece hangs in space: drift x, drift y, turn, cable sway. */
 export function spritePose(name: SkyName, index: number, sprite: Sprite, seconds: number, lean: number): number[] {
   const width = sprite[2] - sprite[0]
-  if (name === 'station') return [lean * (index ? 5 : 8), 0, 0, Math.sin(seconds * 0.7) * 5 + Math.sin(seconds * 0.27) * 3]
+  if (name === 'station')
+    return [lean * (index ? 5 : 8), 0, 0, Math.sin(seconds * 0.7) * 5 + Math.sin(seconds * 0.27) * 3]
   // The ground is far too heavy to float.
   if (width > 1000) return [lean * 5, 0, 0, 0]
   // Big rocks are near: they swing slowly, and move most when you do.

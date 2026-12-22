@@ -8,6 +8,7 @@ import { glow } from './celEffectsInk'
 import { drawCelAnnouncement, drawCelHud } from './celHud'
 import { drawCelTitle } from './celHudAnnouncement'
 import { paint, spark } from './celHudArt'
+import { type CelSignal, drawCelSignal } from './celSignals'
 
 export type ArtStyle = 'classic' | 'cel'
 
@@ -17,7 +18,7 @@ export type CelCommand = { type: 'cel' } & (
   | { kind: 'sky'; wave: number; tick: number; lean: number }
   | { kind: 'bunkers'; state: GameState }
   | { kind: 'bolt'; x: number; y: number; tint: string | null; heavy: boolean; small: boolean }
-  | { kind: 'burst'; x: number; y: number; progress: number; radius: number; seed: number }
+  | { kind: 'burst'; x: number; y: number; progress: number; radius: number; seed: number; tint: string }
   | { kind: 'beam'; x: number; y: number; width: number; height: number; tick: number }
   | { kind: 'wake'; x: number; y: number; tilt: number; tint: string; returning: boolean }
   | { kind: 'thrusters'; x: number; y: number; tick: number; tint: string; firing: boolean }
@@ -29,6 +30,7 @@ export type CelCommand = { type: 'cel' } & (
   | { kind: 'announce'; wave: number; tick: number; small: boolean }
   | { kind: 'clear'; wave: number; remaining: number | null; reduced: boolean }
   | { kind: 'wipe'; wave: number; progress: number }
+  | CelSignal
 )
 
 // The worker promises a straight approach once committed. Ease the bank
@@ -98,7 +100,7 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
       drawCelBolt(ctx, c.x, c.y, c.tint, c.heavy, c.small)
       break
     case 'burst':
-      drawCelExplosion(ctx, c.x, c.y, c.progress, c.radius, c.seed)
+      drawCelExplosion(ctx, c.x, c.y, c.progress, c.radius, c.seed, c.tint)
       break
     case 'impact':
       spark(ctx, c.x, c.y, 13, c.tint)
@@ -184,6 +186,8 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
     case 'wipe':
       drawWipe(ctx, c.wave, c.progress)
       break
+    default:
+      drawCelSignal(ctx, c)
   }
   ctx.restore()
 }

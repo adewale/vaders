@@ -35,7 +35,7 @@ export const CANVAS_HEIGHT = 36 * CELL_H // 576
 
 interface GameScreenProps {
   state: GameState
-  getRenderState?: (lerpT?: number) => GameState | null
+  getRenderState?: (lerpT?: number, curved?: boolean) => GameState | null
   playerId: string | null
   prevState?: GameState | null
 }
@@ -109,7 +109,7 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
     const elapsed = performance.now() - lastStateTimeRef.current
     const { tickIntervalMs } = state.config
     const lerpT = tickIntervalMs > 0 ? Math.min(1, Math.max(0, elapsed / tickIntervalMs)) : 1
-    const frame = getRenderState?.(lerpT) ?? state
+    const frame = getRenderState?.(lerpT, cel) ?? state
     const commands = buildDrawCommands(frame, playerId, prevState, scale, lerpT, artStyle)
     // Change the backing store immediately before paint. This resets the
     // transform to identity. CSS size and input coordinates never change.

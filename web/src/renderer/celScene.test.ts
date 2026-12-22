@@ -120,7 +120,7 @@ it('only surrounds a shared hull with a shield if the local ship is protected', 
   state.players['player-2'].x = state.players['player-1'].x
   const remote = draw(state)
   expect(remote.some((c) => c.type === 'cel' && c.kind === 'bubble')).toBe(false)
-  expect(remote.some((c) => 'kind' in c && c.kind === 'player-shield-tab')).toBe(true)
+  expect(remote).toContainEqual(expect.objectContaining({ kind: 'player-overlap-number', rim: '#abfaff' }))
   state.players['player-2'].invulnerableUntilTick = 75
   expect(draw(state).filter((c) => c.type === 'cel' && c.kind === 'bubble')).toHaveLength(1)
 })
@@ -154,4 +154,25 @@ it('drifts the painted sky between snapshots and freezes it for reduced motion',
   expect(sky()).toMatchObject({ tick: 42.25 })
   setReduceMotion(true)
   expect(sky()).toMatchObject({ tick: 0 })
+})
+
+it('keeps one steady score line on desktop, and lets the saucer cross in front of the larger phone figures', () => {
+  const saucer = { kind: 'ufo' as const, id: 'u', x: 30, y: 1, alive: true, direction: 1 as const, points: 100 }
+  const state = coopState(2, { entities: [] })
+  const hud = (s: GameState, scale: number) => {
+    const frame = buildDrawCommands(s, 'player-1', null, scale, 0, 'cel')
+    const at = frame.findIndex((c) => c.type === 'cel' && c.kind === 'hud')
+    return {
+      command: { ...frame[at], state: null },
+      at,
+      ship: frame.findIndex((c) => c.type === 'sprite' && c.y === 16),
+    }
+  }
+  for (const scale of [1.5, 0.5]) {
+    const clear = hud(state, scale)
+    const passing = hud({ ...state, entities: [saucer] }, scale)
+    expect(passing.command).toEqual(clear.command)
+    expect(passing.ship).toBeGreaterThan(-1)
+    expect(passing.at > passing.ship).toBe(scale > 1)
+  }
 })

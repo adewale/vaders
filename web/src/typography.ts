@@ -22,6 +22,15 @@ export function canvasFontBold(sizePx: number, family: string = FONT_HUD): strin
   return `bold ${sizePx}px ${family}`
 }
 
+/** Canvas text never asks for a font by itself, so request the Cel letters by name. */
+export async function loadCelType(): Promise<void> {
+  try {
+    await document.fonts?.load('italic 900 40px "Exo 2"')
+  } catch {
+    // Offline, or blocked. The next family in the list steps in.
+  }
+}
+
 /**
  * Wait for fonts to be loaded before starting canvas rendering. Canvas doesn't
  * fall back or re-paint when a font arrives late, so we gate initial paint on
@@ -30,6 +39,7 @@ export function canvasFontBold(sizePx: number, family: string = FONT_HUD): strin
 export async function waitForFonts(): Promise<void> {
   if (typeof document === 'undefined' || !document.fonts) return
   try {
+    if (document.querySelector('.cel-ui')) await loadCelType()
     await document.fonts.ready
   } catch {
     // Fonts API unavailable — fall back to Courier silently

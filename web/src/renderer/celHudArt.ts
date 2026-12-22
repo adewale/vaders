@@ -3,6 +3,14 @@ export const INK = '#100e25'
 export const WHITE = '#fffef1'
 export const YELLOW = '#ffeb62'
 
+/** Face and shade of each player's colour. */
+export const CEL_CHIPS = {
+  1: ['#56eeef', '#1f90bb'],
+  2: ['#ffbe39', '#e97d17'],
+  3: ['#ff83d8', '#b03c90'],
+  4: ['#b6fb66', '#52ad43'],
+} as const
+
 type Paint = string | CanvasGradient
 
 // Parse only the fixed artwork, once, on first paint (never at module load).
@@ -83,6 +91,10 @@ export function drawCelLogo(ctx: CanvasRenderingContext2D, cx: number, cy: numbe
   ctx.restore()
 }
 
+/** Exo 2 Black Italic, cut like the logo. art/cel/type holds it, with even figures. */
+export const CEL_TYPE = '"Exo 2", "Liberation Sans", Arial, sans-serif'
+const LEAN = 0.14 // the slant already in the letters
+
 interface Lettering {
   fill?: Paint
   stroke?: number
@@ -103,8 +115,8 @@ export function label(
 ): void {
   ctx.save()
   ctx.translate(x, y)
-  ctx.transform(stretch, 0, -slant * stretch, 1, 0, 0)
-  ctx.font = `bold ${size}px "Liberation Sans", Arial, sans-serif`
+  ctx.transform(stretch, 0, (LEAN - slant) * stretch, 1, 0, 0)
+  ctx.font = `italic 900 ${size}px ${CEL_TYPE}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
   const baseline = size * 0.35

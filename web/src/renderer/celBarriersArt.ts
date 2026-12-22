@@ -1,3 +1,4 @@
+import { CEL_TYPE } from './celHudArt'
 import { type BarrierSegment, createBarrierSegments } from '../../../shared/types'
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -101,9 +102,55 @@ function tornEdge(ctx: Context, col: number, row: number) {
   ctx.restore()
 }
 
+// Teeth of sheared plate, deterministic for each cell so nothing shimmers.
+function wound(col: number, row: number): string {
+  const points: string[] = []
+  const bite = (n: number) => {
+    const z = Math.sin((n + col * 13 + row * 71) * 12.9898) * 43758.5453
+    return z - Math.floor(z)
+  }
+  // Walk round the missing cell, reaching a few units into its neighbours.
+  const walk = (steps: number, at: (t: number, out: number) => [number, number], salt: number) => {
+    for (let i = 0; i < steps; i++) {
+      const out = i % 2 ? 4.5 + 5 * bite(salt + i) : 0.5 + 1.5 * bite(salt + i)
+      const t = (i + 0.25 + 0.5 * bite(salt + 40 + i)) / steps
+      points.push(
+        at(t, out)
+          .map((v) => v.toFixed(1))
+          .join(' '),
+      )
+    }
+  }
+  walk(6, (t, out) => [t * 38, -out], 1)
+  walk(8, (t, out) => [38 + out, t * 50], 11)
+  walk(6, (t, out) => [38 - t * 38, 50 + out], 21)
+  walk(8, (t, out) => [-out, 50 - t * 50], 31)
+  return `M${points.join('L')}Z`
+}
+
+/** Shear a jagged hole. Only for a private surface, because it erases. */
+function shear(ctx: Context, col: number, row: number) {
+  const edge = wound(col, row)
+  ctx.save()
+  ctx.translate(col * 38 - 95, row * 50 - 50)
+  path(ctx, edge, null, 11, '#164d4c')
+  path(ctx, edge, null, 7.5, '#8fd968')
+  path(ctx, edge, null, 5.5)
+  ctx.globalCompositeOperation = 'destination-out'
+  path(ctx, edge, INK)
+  ctx.restore()
+}
+
 // The film's wall is centred at the origin. On this 190 x 100 plate each
 // column spans 38 units and the opening starts at (±19, 0).
-export function drawShelter(ctx: Context, segments: BarrierSegment[], serial: number, width: number, height: number) {
+export function drawShelter(
+  ctx: Context,
+  segments: BarrierSegment[],
+  serial: number,
+  width: number,
+  height: number,
+  isolated: boolean,
+) {
   ctx.save()
   ctx.translate(width / 2, height / 2)
   ctx.scale(width / 190, height / 100)
@@ -111,18 +158,21 @@ export function drawShelter(ctx: Context, segments: BarrierSegment[], serial: nu
   for (const segment of segments) {
     if (segment.health > 0 && segment.health < 4) scorch(ctx, segment)
   }
+  ctx.save()
+  ctx.transform(1.05, 0, 0.04, 1, -1, -16)
+  ctx.fillStyle = '#c2ff8c'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+  ctx.font = `italic 900 28px ${CEL_TYPE}`
+  ctx.fillText(String(serial).padStart(2, '0'), 0, 0)
+  ctx.restore()
   // A missing segment and a zero-health segment leave the same torn rim.
   // The original arch is already finished and never gets a torn edge.
   for (const { offsetX, offsetY } of intactSegments) {
     if (!segments.some((s) => s.offsetX === offsetX && s.offsetY === offsetY && s.health > 0)) {
-      tornEdge(ctx, offsetX, offsetY)
+      if (isolated) shear(ctx, offsetX, offsetY)
+      else tornEdge(ctx, offsetX, offsetY)
     }
   }
-  ctx.transform(1.05, 0, -0.1, 1, -1, -16)
-  ctx.fillStyle = '#c2ff8c'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'alphabetic'
-  ctx.font = 'bold 27px "Liberation Sans", Arial, sans-serif'
-  ctx.fillText(String(serial).padStart(2, '0'), 0, 0)
   ctx.restore()
 }

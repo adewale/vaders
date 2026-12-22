@@ -37,7 +37,7 @@ import { ShootingStarSystem } from './shootingStars'
 import { getDistantPlanetImage, getDistantPlanetPosition, DISTANT_PLANET_ALPHA } from './distantPlanet'
 import { getBitmapImage, getFleetMask } from './spriteAtlas'
 import { alienTile, pilotTile, saucerTile } from './fleet'
-import { type CelActor, celActorsReady, celAlien, celPilot, celSaucer, drawCelActor } from './celActors'
+import { type CelActor, celActorsReady, celAlien, celHull, celPilot, celSaucer, drawCelActor } from './celActors'
 import { displayedWave } from './celHud'
 import { type ArtStyle, type CelCommand, diveBank, paintCel } from './celScene'
 import { getSchemeOverride, getCurrentScheme } from './colorSchemes'
@@ -464,6 +464,11 @@ function inRescue(player: Player | undefined): boolean {
   return !!player?.captured || player?.rescueY != null
 }
 
+function celHudCommand(state: GameState, playerId: string | null, small: boolean): DrawCommand {
+  const bump = !reduceMotion && scoreBumpTicks > 0
+  return { type: 'cel', kind: 'hud', state, local: playerId, compact: !small, small, bump }
+}
+
 /**
  * Convert game state into an ordered list of draw commands.
  * This is a pure function with no side effects (except starfield memoization).
@@ -606,7 +611,7 @@ export function buildDrawCommands(
     if (alien.beamUntil != null && tick < alien.beamUntil) {
       emitTractorBeam(commands, alien, tick, effectTick, CELL_W, CELL_H, cel)
     } else if (alien.flight) {
-      emitDiveLock(commands, alien, tick, CELL_W, CELL_H)
+      emitDiveLock(commands, alien, tick, effectTick, CELL_W, CELL_H, cel)
     }
   }
   for (const alien of aliens) {
@@ -647,6 +652,8 @@ export function buildDrawCommands(
       inked && alien.captive != null ? celPilot(alien.captive, effectTick) : undefined,
     )
   }
+
+  if (cel && smallScreen) commands.push(celHudCommand(state, playerId, true))
 
   // 3. UFOs (alive only)
   const ufos = getUFOs(state.entities)
@@ -1498,7 +1505,7 @@ export function buildDrawCommands(
             y,
             SPRITE_SIZE.alien.width,
             SPRITE_SIZE.alien.height,
-            COLORS.alien[prevAlien.type],
+            celHull(prevAlien),
             tick,
             radius,
           )
@@ -1627,15 +1634,7 @@ export function buildDrawCommands(
   // windows (y=24), without moving the ship away from its hitbox.
   const overhead = ufos.some((u) => u.alive && u.y < LAYOUT.ALIEN_START_Y)
   if (cel) {
-    commands.push({
-      type: 'cel',
-      kind: 'hud',
-      state,
-      local: playerId,
-      compact: overhead,
-      small: smallScreen,
-      bump: !reduceMotion && scoreBumpTicks > 0,
-    })
+    if (!smallScreen) commands.push(celHudCommand(state, playerId, false))
     if (announcingWave && state.wipeWaveNumber != null) {
       commands.push({ type: 'cel', kind: 'announce', wave: state.wipeWaveNumber, tick: effectTick, small: smallScreen })
     }

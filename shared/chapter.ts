@@ -1,4 +1,4 @@
-import { LAYOUT, type AlienEntity, type FlagshipSalvo, type GameState, type Player } from './types'
+import { LAYOUT, type AlienEntity, type FlagshipSalvo, type Flight, type GameState, type Player } from './types'
 
 // The colour cycle and encounter order share the same eight-wave cadence.
 // Later passes retain the full-size formation from the difficulty config.
@@ -38,7 +38,53 @@ export const DIVE_TICKS = 54
 export const TRACK_TICKS = DIVE_TICKS / 2
 export const COMMIT_TICKS = Math.ceil(DIVE_TICKS * 0.75)
 export const BEAM_TICKS = 36
+export const RETURN_TICKS = 42
 export const ARMOUR_HIT_TICKS = 4
+
+const HULL_CENTRE = Math.floor(LAYOUT.ALIEN_WIDTH / 2)
+
+function lerp(from: number, to: number, t: number) {
+  return from + (to - from) * t
+}
+
+/**
+ * Where a flight path runs at any moment, before rounding to the grid.
+ * The simulation rounds this to whole cells. A browser can draw the curve
+ * itself, never more than half a cell from the hull that takes the hit.
+ */
+export function flightPoint(alien: AlienEntity, f: Flight, tick: number): { x: number; y: number } {
+  const age = tick - f.start
+  const within = (x: number) => Math.max(0, Math.min(LAYOUT.PLAYER_MAX_X - HULL_CENTRE, x))
+  if (f.phase === 'warning') return { x: f.homeX, y: f.homeY }
+  if (f.phase === 'return') {
+    const t = Math.min(1, age / RETURN_TICKS)
+    return {
+      x: within(lerp(f.fromX, f.homeX, t) - f.bend * Math.sin(Math.PI * t)),
+      y: lerp(f.fromY, f.homeY, t),
+    }
+  }
+  const t = Math.min(1, age / DIVE_TICKS)
+  // Ease into the committed lane. Hold it on final approach so dodging is
+  // meaningful and an interception predicts a real imminent collision.
+  const u = Math.min(1, age / COMMIT_TICKS)
+  const x = within(lerp(f.fromX, f.aim, u * u * (3 - 2 * u)) + f.bend * Math.sin(u * Math.PI))
+  if (alien.role === 'captor') return { x, y: lerp(f.fromY, 21, t) }
+  // Low formations used to make contact while still moving sideways. Leave
+  // at least three rows of descent once the diver has reached its marked lane.
+  const approachY = Math.min(lerp(f.fromY, LAYOUT.PLAYER_Y, COMMIT_TICKS / DIVE_TICKS), LAYOUT.PLAYER_Y - 3)
+  const descent = (age - COMMIT_TICKS) / (DIVE_TICKS - COMMIT_TICKS)
+  return { x, y: age < COMMIT_TICKS ? lerp(f.fromY, approachY, u) : lerp(approachY, LAYOUT.PLAYER_Y, descent) }
+}
+
+/** The bonus wave's weaving targets, also before rounding. */
+export function weavePoint(alien: AlienEntity, age: number): { x: number; y: number } {
+  const t = (age * Math.PI) / 105
+  const x = 56 + (alien.col - 2.5) * 10
+  return {
+    x: x + Math.sin(t + (alien.row * Math.PI * 2) / 3) * 30,
+    y: 6 + alien.row * 6 + Math.sin(2 * t + alien.col * 0.8 + alien.row) * 2.5,
+  }
+}
 
 // A lock always promises the final seven-cell footprint. Hunters can still
 // change course during the first half. An active beam replaces its marker.

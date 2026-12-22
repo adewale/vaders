@@ -1,10 +1,11 @@
-import { CREAM, glow, MILK, noise, ORANGE, paint, shape, stamp, stroke, TAU, YELLOW } from './celEffectsInk'
+import { CREAM, glow, INK, MILK, noise, ORANGE, paint, shape, stamp, stroke, TAU, YELLOW } from './celEffectsInk'
 
 // Original film.cjs boom() drawings. All coordinates below are in film pixels.
 const RADIUS = 220
-const cloud = shape(
-  'M-39 6 Q-56 -16 -31 -23 Q-29 -43 -5 -37 Q15 -49 28 -27 Q47 -25 38 -3 Q52 10 29 21 Q26 41 6 34 Q-16 50 -27 26 Q-48 26 -39 6Z',
-)
+const PUFF =
+  'M-39 6 Q-56 -16 -31 -23 Q-29 -43 -5 -37 Q15 -49 28 -27 Q47 -25 38 -3 Q52 10 29 21 Q26 41 6 34 Q-16 50 -27 26 Q-48 26 -39 6Z'
+const cloud = shape(PUFF)
+const outside = shape(`M-900 -900 H900 V900 H-900Z ${PUFF}`)
 const cloudLight = shape(
   'M-38 3 Q-45 -14 -28 -19 Q-22 -38 -6 -32 Q9 -47 25 -24 Q39 -22 32 -6 Q39 2 20 14 Q14 3 2 15 Q-5 28 -16 13 Q-26 5 -31 14Z',
 )
@@ -57,6 +58,10 @@ function makeBurst(seed: number) {
       dy: distance * Math.sin(angle),
       size: 0.6 + noise(27 * i + seed) * 0.85,
       coolAt: 0.35 + noise(i + seed) * 0.22,
+      // Smoke is eaten away from the side nearest the heat.
+      goneAt: 0.76 + noise(i * 5 + seed) * 0.24,
+      bite: angle + Math.PI + (noise(i * 7 + seed) - 0.5) * 1.4,
+      drift: 0.6 + noise(i * 11 + seed) * 0.8,
     }
   })
   return {
@@ -94,19 +99,20 @@ function drawShockwave(ctx: CanvasRenderingContext2D, age: number, spread: numbe
   stroke(ctx, upper, YELLOW, 5 * remaining)
 }
 
-function drawShards(ctx: CanvasRenderingContext2D, burst: Burst, age: number): void {
+function drawShards(ctx: CanvasRenderingContext2D, burst: Burst, age: number, tint: string): void {
   const travel = 1 - (1 - age) ** 4
   for (let i = 0; i < burst.shards.length; i++) {
     const shard = burst.shards[i]
     const metal = i % 3 === 0
-    const scale = (1 - age) * shard.size
+    const scale = (1 - age) ** 0.7 * shard.size * (metal ? 2.1 : 1.25)
     ctx.save()
     try {
       ctx.translate(shard.dx * travel, shard.dy * travel + shard.fall * age * age)
-      ctx.rotate(metal ? shard.angle + age * 3 : shard.angle)
+      ctx.rotate(metal ? shard.angle + age * (i % 2 ? 7 : -6) : shard.angle)
       ctx.scale(scale, scale)
       if (metal) {
-        paint(ctx, chip(), '#53617b', 2.6)
+        // Plating keeps its ship's colour, so you can see what you hit.
+        paint(ctx, chip(), tint, 3.2)
         paint(ctx, glint(), CREAM)
       } else {
         paint(ctx, ember(), i % 2 ? YELLOW : MILK)
@@ -118,20 +124,43 @@ function drawShards(ctx: CanvasRenderingContext2D, burst: Burst, age: number): v
 }
 
 function drawClouds(ctx: CanvasRenderingContext2D, burst: Burst, age: number, spread: number): void {
-  const swell = Math.sin(Math.PI * age ** 0.63)
+  const swell = Math.min(1, Math.sin((Math.PI / 2) * Math.min(1, age / 0.3)))
   for (const lobe of burst.lobes) {
-    const draw = age < lobe.coolAt ? fire : smoke
-    const scale = lobe.size * swell
+    if (age >= lobe.goneAt) continue
+    const hot = age < lobe.coolAt
+    // How far this puff has broken up, from whole to nothing.
+    const worn = hot ? 0 : (age - lobe.coolAt) / (lobe.goneAt - lobe.coolAt)
+    const scale = lobe.size * swell * (1 - 0.22 * worn)
     ctx.save()
     try {
-      ctx.translate(lobe.dx * spread * (1 + age), lobe.dy * spread - age * 86)
-      ctx.rotate(lobe.angle)
+      ctx.translate(lobe.dx * spread * (1 + age * 0.9), lobe.dy * spread * (1 + age * 0.3) - age * 92 * lobe.drift)
+      ctx.rotate(lobe.angle + worn * 0.35 * (lobe.dx < 0 ? -1 : 1))
       ctx.scale(scale, scale)
-      draw(ctx)
+      if (hot) fire(ctx)
+      else drawSmoke(ctx, lobe.bite, worn)
     } finally {
       ctx.restore()
     }
   }
+}
+
+/** Cut a growing bite out of a puff. What remains is a thinning, inked crescent. */
+function drawSmoke(ctx: CanvasRenderingContext2D, bite: number, worn: number): void {
+  const reach = 58 * (1 - worn) ** 0.95
+  const size = 0.2 + 0.88 * worn
+  const dx = reach * Math.cos(bite)
+  const dy = reach * Math.sin(bite)
+  ctx.translate(dx, dy)
+  ctx.scale(size, size)
+  ctx.clip(outside(), 'evenodd')
+  ctx.scale(1 / size, 1 / size)
+  ctx.translate(-dx, -dy)
+  smoke(ctx)
+  // Ink the torn edge, but only where there is smoke beside it.
+  ctx.clip(cloud())
+  ctx.translate(dx, dy)
+  ctx.scale(size, size)
+  stroke(ctx, cloud(), INK, 5 / size)
 }
 
 /** Eighteen held drawings, with size measured as the peak radius in logical pixels. */
@@ -142,6 +171,7 @@ export function drawCelExplosion(
   progress: number,
   size: number,
   seed: number,
+  tint = '#53617b',
 ): void {
   if (progress < 0 || progress >= 1 || size <= 0) return
   const burst = burstFor(seed)
@@ -156,7 +186,7 @@ export function drawCelExplosion(
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'medium'
     if (age < 0.47) drawShockwave(ctx, age, spread)
-    drawShards(ctx, burst, age)
+    drawShards(ctx, burst, age, tint)
     if (age <= 0.38) {
       const scale = (0.63 + spread * 0.49) * (1 - age)
       ctx.save()

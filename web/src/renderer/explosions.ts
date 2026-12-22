@@ -186,7 +186,7 @@ export class ExplosionSystem {
       // just the fading hit light below, with no travelling fragments.
       if (cel && !reduceMotion) {
         const radius = exp.celRadius ?? 46
-        const duration = radius > 50 ? EXPLOSION_TOTAL_LIFETIME : 18
+        const duration = radius > 50 ? EXPLOSION_TOTAL_LIFETIME : 22
         if (age < duration) {
           out.push({
             type: 'cel',
@@ -195,6 +195,7 @@ export class ExplosionSystem {
             y: cy,
             seed,
             radius,
+            tint: exp.color,
             progress: (2 * Math.floor(age / 2)) / duration,
           })
         }
