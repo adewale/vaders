@@ -9,10 +9,11 @@ export interface MatchRecord {
   livesLostByWave: number[] // index = wave, 0 unused
   waveClearTicks: number[] // index = wave, 0 unused. Only cleared waves.
   waveStart: number
+  startedAt: number // Wall clock, to report the real tick rate
 }
 
 export function startRecord(playerCount: number): MatchRecord {
-  return { playerCount, livesLostByWave: [0], waveClearTicks: [0], waveStart: 0 }
+  return { playerCount, livesLostByWave: [0], waveClearTicks: [0], waveStart: 0, startedAt: Date.now() }
 }
 
 /** Note one tick. `before` is the state the tick started from. */

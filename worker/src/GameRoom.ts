@@ -148,6 +148,12 @@ function lobbyPlayer(id: string, name: string, slot: PlayerSlot, x: number): Pla
 const ALARM_ERROR_BACKOFF_MS = 1000
 const ALARM_MAX_CONSECUTIVE_ERRORS = 10
 
+// A timer in memory paces the game. An alarm every few seconds restarts it if
+// the room was evicted. Alarms cannot pace it: each one is a storage write, and
+// in production they stretched a 33ms tick to about 80ms (2026-12-22).
+const WATCHDOG_MS = 5000
+const TIMER_LOST_MS = 1000
+
 // Per-connection rate limiting state (not serialized into attachment — lives in memory only)
 interface RateLimitState {
   count: number
@@ -197,13 +203,12 @@ function isValidMoveDirection(direction: unknown): direction is 'left' | 'right'
  * GameRoom Durable Object
  *
  * Uses Hibernatable WebSockets API for cost-efficient connections.
- * The DO sleeps while maintaining WebSocket connections, only waking
- * when messages arrive or alarms fire. This dramatically reduces billing
- * for idle game rooms.
+ * An idle room sleeps while its WebSocket connections stay open, waking only
+ * when messages arrive or alarms fire. A running match stays in memory.
  *
  * Key patterns from Cloudflare skill:
  * - WebSocket hibernation: ctx.acceptWebSocket() + webSocketMessage()
- * - Alarms for game tick instead of setInterval (hibernation-compatible)
+ * - A timer for game ticks, with an alarm to restart it after an eviction
  * - SQLite storage for structured data
  * - blockConcurrencyWhile() for state loading
  */
@@ -225,7 +230,9 @@ export class GameRoom extends DurableObject<Env> {
   // Wave-by-wave record of the running match. In memory only: a room evicted
   // in the middle of a match logs its ending without the breakdown.
   private record: MatchRecord | null = null
-  // Consecutive alarm() failures (in-memory; resets on success or eviction).
+  private tickTimer: ReturnType<typeof setTimeout> | null = null
+  private nextTickAt = 0
+  // Consecutive tick or alarm failures (in-memory; resets on success or eviction).
   private alarmErrorCount = 0
 
   /**
@@ -341,6 +348,7 @@ export class GameRoom extends DurableObject<Env> {
             prunedCount: phantoms.length,
           })
         }
+        this.scheduleTick() // A match woken by a message need not wait for the watchdog.
       }
     })
   }
@@ -398,10 +406,10 @@ export class GameRoom extends DurableObject<Env> {
   /**
    * Schedule a wake no later than `when`, without clobbering a sooner pending
    * alarm. A Durable Object has a SINGLE alarm and setAlarm() overwrites it —
-   * the game tick (33ms), countdown (1s), cleanup (5min), and the
+   * the countdown (1s), match watchdog (5s), cleanup (5min), and the
    * unauthenticated-socket timeout (5s) all share it. Soft deadlines must
-   * never push out a sooner hard-cadence alarm (notably the game tick), or the
-   * loop freezes until the later alarm fires. This is Cloudflare's documented
+   * never push out a sooner hard-cadence alarm (notably the countdown), or it
+   * freezes until the later alarm fires. This is Cloudflare's documented
    * "Multiple Events (Single Alarm)" pattern: min-merge via getAlarm().
    */
   private async scheduleWakeNoLaterThan(when: number): Promise<void> {
@@ -1163,7 +1171,8 @@ export class GameRoom extends DurableObject<Env> {
     this.broadcast({ type: 'event', name: 'game_start', data: undefined })
     this.broadcastState()
     this.persistState()
-    await this.ctx.storage.setAlarm(Date.now() + this.game.config.tickIntervalMs)
+    this.scheduleTick()
+    await this.scheduleWakeNoLaterThan(Date.now() + WATCHDOG_MS)
     this.refreshRegistry()
 
     // Wide event: the game actually began (post-countdown, entering wipes).
@@ -1176,15 +1185,49 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   /**
-   * Alarm handler - runs game tick or countdown
-   * Using alarms instead of setInterval allows DO to hibernate between ticks
+   * Book the next tick against the previous deadline, so time spent on one tick
+   * or a late timer never slows the game. After a long stall, carry on from now
+   * and do not rush through the missed ticks.
    */
+  private scheduleTick() {
+    if (!this.game || !ACTIVE.has(this.game.status)) return
+    const interval = this.game.config.tickIntervalMs
+    const now = Date.now()
+    this.nextTickAt = Math.max(this.nextTickAt + interval, now)
+    if (this.nextTickAt > now + interval) this.nextTickAt = now + interval
+    this.armTickTimer(this.nextTickAt - now)
+  }
+
+  private armTickTimer(delay: number) {
+    this.stopTickTimer()
+    this.tickTimer = setTimeout(() => {
+      this.tickTimer = null
+      void this.guard(() => this.runTick())
+    }, delay)
+  }
+
+  private stopTickTimer() {
+    if (this.tickTimer !== null) clearTimeout(this.tickTimer)
+    this.tickTimer = null
+  }
+
+  private runTick() {
+    this.tick()
+    this.scheduleTick()
+  }
+
+  /** Alarm handler: countdown, cleanup, and the watchdog for a running match. */
   async alarm() {
-    // Alarm-driven wakes don't carry an HTTP request, so mint a requestId
-    // for any logEvent() reached during this alarm pass.
+    await this.guard(() => this.runAlarm())
+  }
+
+  /** Contain a fault in a tick or an alarm, then retry with a backoff. */
+  private async guard(work: () => void | Promise<void>) {
+    // Neither timers nor alarms carry an HTTP request, so mint a requestId
+    // for any logEvent() reached from here.
     this.currentRequestId = getRequestId()
     try {
-      await this.runAlarm()
+      await work()
       this.alarmErrorCount = 0
     } catch (err) {
       this.alarmErrorCount++
@@ -1198,7 +1241,8 @@ export class GameRoom extends DurableObject<Env> {
       const active = this.game && (ACTIVE.has(this.game.status) || this.game.status === 'countdown')
       if (active && this.alarmErrorCount < ALARM_MAX_CONSECUTIVE_ERRORS) {
         // Re-arm deliberately with a backoff instead of letting Cloudflare
-        // retry the alarm blindly at the original 30Hz cadence (an error storm).
+        // retry blindly. The alarm restarts the tick timer.
+        this.stopTickTimer()
         await this.ctx.storage.setAlarm(Date.now() + ALARM_ERROR_BACKOFF_MS)
       } else if (active) {
         // Bounded failure: a persistently faulting room halts rather than
@@ -1212,7 +1256,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   /**
-   * The actual alarm work: game tick, countdown ticks, and empty-room cleanup.
+   * The actual alarm work: countdown ticks, the watchdog, and empty-room cleanup.
    * Wrapped by alarm() in an error boundary so a fault can't trigger a platform
    * retry storm against poisoned state.
    */
@@ -1277,11 +1321,11 @@ export class GameRoom extends DurableObject<Env> {
       return
     }
 
-    this.tick()
-
-    // Schedule next tick if still in an active status
+    // The timer died with the last instance, or never fired. Take over from it.
+    if (this.tickTimer === null || Date.now() - this.nextTickAt > TIMER_LOST_MS) this.runTick()
     if (this.game && ACTIVE.has(this.game.status)) {
-      await this.ctx.storage.setAlarm(Date.now() + this.game.config.tickIntervalMs)
+      // Nothing sent meanwhile depends on this write, so don't hold it back.
+      await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS, { allowUnconfirmed: true })
     }
   }
 
@@ -1386,15 +1430,16 @@ export class GameRoom extends DurableObject<Env> {
       return
     }
 
+    // Refresh the baseline every ten seconds in addition to lifecycle events.
+    this.broadcastState(this.game.tick % 300 !== 0)
+
+    // Save after sending. A storage write holds back every message behind it.
     if (tickResult.persist || this.game.tick % CHECKPOINT_TICKS === 0) this.persistState()
 
     // 4. Heartbeat: update registry every ~60s (1800 ticks at 30Hz)
     if (this.game.tick % 1800 === 0) {
       this.refreshRegistry()
     }
-
-    // Refresh the baseline every ten seconds in addition to lifecycle events.
-    this.broadcastState(this.game.tick % 300 !== 0)
   }
 
   private broadcastState(allowCompact = false) {
@@ -1483,6 +1528,7 @@ export class GameRoom extends DurableObject<Env> {
       ending,
       difficultyConfigName: this.game.difficulty.name,
       survivalTicks: this.game.tick,
+      ticksPerSecond: this.record && Math.round((this.game.tick * 10000) / (Date.now() - this.record.startedAt)) / 10,
       playerCount: this.record?.playerCount,
       livesLostByWave: this.record?.livesLostByWave,
       waveClearTicks: this.record?.waveClearTicks,
@@ -1568,6 +1614,7 @@ export class GameRoom extends DurableObject<Env> {
     if (this.game) {
       this.fireAndForget('unregister_room', this.matchmakerStub().unregister(this.game.roomCode, this.logContext()))
     }
+    this.stopTickTimer()
     await this.ctx.storage.deleteAlarm()
     this.ctx.storage.sql.exec('DELETE FROM game_state')
     // Drop the room's rejoin tokens too. They were only ever deleted on

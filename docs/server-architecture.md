@@ -75,7 +75,7 @@ The core game server. Each room is a separate Durable Object instance.
 |---------|----------------|
 | **Hibernatable WebSockets** | DO sleeps between messages/alarms; connections stay open |
 | **SQLite Storage** | Persists game state across hibernation |
-| **Alarm-based Timing** | Uses `ctx.storage.setAlarm()` instead of `setInterval` |
+| **Timer with an alarm watchdog** | A timer in memory paces a running match. An alarm restarts it after an eviction |
 | **WebSocket Attachments** | Stores `playerId` with each WebSocket (survives hibernation) |
 
 #### State Structure
@@ -216,10 +216,17 @@ See the **Phantom-player defence** section below for the full rationale.
 
 ## Game Loop
 
-The game runs at **30Hz** (33ms tick interval) using the `alarm()` handler.
+The game runs at **30Hz** (33ms tick interval) on a timer in memory. Each tick
+is booked against the previous deadline, so slow work never stretches the pace.
+
+Alarms must not pace the loop. Each `setAlarm()` is a storage write, and
+outgoing messages wait for it. On 22 December 2026 the live server measured
+12.5 ticks a second that way, while localhost ran at full speed. An alarm still
+fires every five seconds as a watchdog. It restarts the timer if the room was
+evicted.
 
 ```
-alarm() fires every 33ms
+timer fires every 33ms
     │
     ▼
 ┌────────────────────────────────┐
@@ -239,7 +246,9 @@ alarm() fires every 33ms
 ├────────────────────────────────┤
 │  7. Broadcast full state       │  ← all clients get GameState
 ├────────────────────────────────┤
-│  8. Schedule next alarm        │  ← now + 33ms
+│  8. Checkpoint every 15 ticks  │  ← after sending: a write delays messages
+├────────────────────────────────┤
+│  9. Schedule next tick         │  ← previous deadline + 33ms
 └────────────────────────────────┘
 ```
 
@@ -777,10 +786,11 @@ tick()             → process inputQueue in FIFO order
 ### Alarm Scheduling
 
 ```typescript
-// Only one alarm pending at a time
-setAlarm(now + 33ms) → wakes DO
-                     → calls alarm()
-                     → reschedules if still playing
+// Only one alarm pending at a time: countdown, watchdog or cleanup
+setAlarm(now + 5s) → wakes DO, even after an eviction
+                   → calls alarm()
+                   → restarts the tick timer if it has died
+                   → reschedules if still playing
 ```
 
 ---

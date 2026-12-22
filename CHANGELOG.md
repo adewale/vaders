@@ -4,6 +4,11 @@ All notable changes to Vaders are documented in this file.
 
 ## [Unreleased]
 
+### Game speed (both frontends)
+
+- The live game ran at about 12.5 ticks a second instead of 30, so everything moved at under half speed and in visible jerks, worst in the terminal. A timer now paces each match, and storage writes no longer slow it.
+- The `game_over` log line records the tick rate the match really had.
+
 ### Difficulty (both frontends)
 
 - New default difficulty, `ship-v6`. Waves 1 to 3 are calm at every crew size. Tension starts at wave 4, rests in the wave 6 bonus round and peaks at the flagship. Each later set of eight waves is harder, up to the fourth. Before, every set was the same.

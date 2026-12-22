@@ -249,6 +249,8 @@ export class GameRoom extends DurableObject<Env> {
 }
 ```
 
+> **Superseded on 22 December 2026.** Pacing ticks with alarms ran the live game at 12.5Hz, not 30Hz. Each `setAlarm()` is a storage write, and production added about 45ms to each one. Localhost ran at full speed, so no local test showed it. A timer now paces the match and an alarm only restarts it. **Measure the tick rate on the live server, not only locally.**
+
 Use alarms instead of `setInterval` for the game tick. Alarms are hibernation-compatible:
 
 ```typescript

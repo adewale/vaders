@@ -954,39 +954,26 @@ describe('WebSocket Close Handling', () => {
     expect((gameRoom as unknown as { game: GameState | null }).game).toBeNull()
   })
 
-  it('a mid-game reconnect does not clobber the game-tick alarm (no 5s freeze)', async () => {
-    // Regression for the single-alarm clobber: a Durable Object has ONE alarm
-    // and setAlarm overwrites. ensureUnauthenticatedSocketAlarm fired on every
-    // WS upgrade and set now+5s unconditionally — so a player reconnecting
-    // mid-match (the ?rejoin upgrade is allowed during `playing`) pushed the
-    // pending ~33ms game-tick alarm out to +5s, freezing the whole room's loop
-    // for 5 seconds. Cloudflare's documented "Multiple Events (Single Alarm)"
-    // pattern is to min-merge via getAlarm() — never replace a sooner alarm.
+  it('a socket that joins during the countdown does not push out its alarm', async () => {
+    // A Durable Object has ONE alarm and setAlarm overwrites. The five-second
+    // limit on unauthenticated sockets must not replace the sooner countdown
+    // alarm, or everyone waits for it. Min-merge via getAlarm() instead.
     const { gameRoom, ctx } = await createInitializedGameRoom()
-    const ws = createMockWebSocket()
-    ctx._webSockets.push(ws)
-    await joinPlayer(gameRoom, ws, 'Player1')
-    await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'start_solo' }))
-    await completeWipePhases(gameRoom)
-    expect((gameRoom as unknown as { game: GameState }).game.status).toBe('playing')
+    for (const name of ['Player1', 'Player2']) {
+      const ws = createMockWebSocket()
+      ctx._webSockets.push(ws)
+      await joinPlayer(gameRoom, ws, name)
+      await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'ready' }))
+    }
+    expect((gameRoom as unknown as { game: GameState }).game.status).toBe('countdown')
+    const deadline = ctx._alarm()
+    expect(deadline! - Date.now()).toBeLessThanOrEqual(1000)
 
-    // A game-tick alarm is pending ~33ms out.
-    const tickDeadline = ctx._alarm()
-    expect(tickDeadline).not.toBeNull()
-    expect(tickDeadline! - Date.now()).toBeLessThan(1000)
-
-    // A fresh, not-yet-authenticated socket upgrades mid-game (reconnect that
-    // hasn't sent rejoin/join yet), triggering the unauthenticated-socket alarm.
-    const pending = createMockWebSocket() // no attachment -> unauthenticated
-    ctx._webSockets.push(pending)
+    ctx._webSockets.push(createMockWebSocket()) // no attachment -> unauthenticated
     await (
       gameRoom as unknown as { ensureUnauthenticatedSocketAlarm(): Promise<void> }
     ).ensureUnauthenticatedSocketAlarm()
-
-    // The sooner game-tick alarm must survive — not be pushed out to +5s.
-    const after = ctx._alarm()
-    expect(after).toBe(tickDeadline)
-    expect(after! - Date.now()).toBeLessThan(1000)
+    expect(ctx._alarm()).toBe(deadline)
   })
 
   it('keeps the DO alive for background registry updates via ctx.waitUntil', async () => {
