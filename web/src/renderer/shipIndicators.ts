@@ -172,9 +172,14 @@ export function emitShipIndicators(
   if (fightAlpha) {
     const fontSize = smallScreen ? 26 : 20
     const half = 3 * fontSize + 10
-    const x = [boardWidth / 2, half, boardWidth - half].find((cx) =>
-      labels.every((l) => cx + half < l.x || cx - half > l.x + l.width),
-    )
+    const middle = boardWidth / 2
+    // Cel keeps as near the middle as the labels let it, not off in a corner.
+    const spots = cel
+      ? [middle, ...labels.flatMap((l) => [l.x - half - 12, l.x + l.width + half + 12])]
+          .filter((cx) => cx >= half && cx <= boardWidth - half)
+          .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))
+      : [middle, half, boardWidth - half]
+    const x = spots.find((cx) => labels.every((l) => cx + half < l.x || cx - half > l.x + l.width))
     if (x !== undefined && cel) {
       commands.push({
         type: 'cel',

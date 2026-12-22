@@ -34,7 +34,7 @@ export function celAlien(
 
 const hulls: Record<string, string> = {
   octopus: '#4fd873',
-  crab: '#ffb43a',
+  crab: '#ffe03a',
   squid: '#f2503c',
   diver: '#f0563a',
   hunter: '#fb417d',
@@ -205,6 +205,35 @@ export function drawCelActor(
   }
 }
 
+/** One hull in several liveries, cut on the same slant as the number plates. */
+export function drawCelCrew(
+  ctx: CanvasRenderingContext2D,
+  crew: CelActor[],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  flash = 0,
+): void {
+  const slice = width / crew.length
+  const slant = height * 0.12
+  for (const [i, actor] of crew.entries()) {
+    // The outer slices keep the whole wing tip.
+    const left = i ? x + i * slice : x - slant
+    const right = i < crew.length - 1 ? x + (i + 1) * slice : x + width + slant
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(left + slant, y)
+    ctx.lineTo(right + slant, y)
+    ctx.lineTo(right - slant, y + height)
+    ctx.lineTo(left - slant, y + height)
+    ctx.closePath()
+    ctx.clip()
+    drawCelActor(ctx, actor, x, y, width, height, flash)
+    ctx.restore()
+  }
+}
+
 const shapes = new Map<string, TileCanvas>()
 
 /** The actor's outline filled with one flat colour. There are only a few players, so keep them all. */
@@ -242,8 +271,10 @@ export function drawCelHalo(
     ] as const) {
       const solid = shape(bare, actor, tint)
       if (!solid) return
-      for (let i = 0; i < 24; i++) {
-        const turn = (i * Math.PI) / 12
+      // Wide rings need closer steps, or their edge scallops.
+      const steps = r > 6 ? 48 : 24
+      for (let i = 0; i < steps; i++) {
+        const turn = (i * 2 * Math.PI) / steps
         ctx.drawImage(solid, x + Math.cos(turn) * r, y + Math.sin(turn) * r, width, height)
       }
     }

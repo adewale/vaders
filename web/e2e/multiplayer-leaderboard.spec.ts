@@ -43,7 +43,7 @@ test.describe('Multiplayer leaderboard', () => {
       // ── Player 1: create a room ─────────────────────────────────────────
       await page1.goto('/')
       await page1.locator('text=SOLO GAME').waitFor({ state: 'visible' })
-      // `page.click('body')` would land on the centred SOLO GAME button and
+      // `page.click('body', { position: { x: 5, y: 5 } })` would land on the centred SOLO GAME button and
       // start a solo match — rely on the default keydown target being the
       // document body, which is all LaunchScreen's `window` listener needs.
       await page1.keyboard.press('2') // CREATE ROOM

@@ -495,7 +495,7 @@ function GameContainer({
             const isReady = curPlayerId ? curState.readyPlayerIds.includes(curPlayerId) : false
             if (isReady) send({ type: 'unready' })
             else requestStart('ready')
-          }
+          } else if (curState?.status === 'countdown') send({ type: 'unready' })
           return
         }
         if (key === 'solo') {
@@ -734,7 +734,8 @@ function GameContainer({
     </>
   )
 
-  if (state.status === 'waiting') {
+  // Count down in the lobby: the board has nothing to show until the first wave.
+  if (state.status === 'waiting' || state.status === 'countdown') {
     if (pendingStart && blocked) {
       return (
         <PlayPrompt>
@@ -780,14 +781,13 @@ function GameContainer({
     )
   }
 
-  // countdown, wipe_exit, wipe_hold, wipe_reveal, playing
+  // wipe_exit, wipe_hold, wipe_reveal, playing
   const board = <GameScreen state={state} getRenderState={getRenderState} playerId={playerId} prevState={prevState} />
   return (
     <ErrorBoundary name="Game">
       {touch ? (
         <TouchGame
           audio={audioControls}
-          countdown={state.status === 'countdown'}
           multiplayer={multiplayer}
           confirming={forfeit !== 'idle'}
           playing={state.status === 'playing' && !!playerId && !!state.players[playerId]?.alive}

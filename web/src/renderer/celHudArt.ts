@@ -6,7 +6,7 @@ export const YELLOW = '#ffeb62'
 /** Face and shade of each player's colour. */
 export const CEL_CHIPS = {
   1: ['#56eeef', '#1f90bb'],
-  2: ['#ffbe39', '#e97d17'],
+  2: ['#ffa02e', '#d9601a'],
   3: ['#ff83d8', '#b03c90'],
   4: ['#b6fb66', '#52ad43'],
 } as const

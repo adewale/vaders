@@ -233,3 +233,20 @@ it('rings each covered ship in its own colour and never moves a hull to do it', 
   // Contact starts thin, so a ship passing by doesn't flash.
   expect(halos([46.9, 40, 80, 100])[0]?.width).toBeLessThan(0.3)
 })
+
+it('shares the top hull between ships parked together, but not with one flying through', () => {
+  const at = (xs: number[]) => {
+    const state = coopState(4)
+    Object.values(state.players).forEach((p, i) => {
+      p.x = xs[i]
+    })
+    return state
+  }
+  const crews = (now: number[], before: number[]) =>
+    buildDrawCommands(at(now), 'player-2', at(before), 1, 0.5, 'cel').flatMap((c) =>
+      c.type === 'sprite' && c.pixels === PIXEL_ART.player ? [c.crew?.length ?? 0] : [],
+    )
+  expect(crews([40, 40, 40, 40], [40, 40, 40, 40])).toEqual([0, 0, 0, 4])
+  expect(crews([20, 40, 40, 80], [20, 40, 40, 80])).toEqual([0, 0, 0, 2])
+  expect(crews([20, 40, 40, 80], [20, 39, 41, 80])).toEqual([0, 0, 0, 0])
+})

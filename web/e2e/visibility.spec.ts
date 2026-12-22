@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 test('tab hidden releases held keys and notifies server', async ({ page }) => {
   await page.goto('/')
   await page.locator('text=SOLO GAME').waitFor({ state: 'visible' })
-  await page.click('body')
+  await page.click('body', { position: { x: 5, y: 5 } })
   await page.keyboard.press('1')
   await expect(page.locator('[data-testid="game-canvas"]')).toBeVisible({ timeout: 15000 })
 

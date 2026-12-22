@@ -21,7 +21,7 @@ test.describe('Launch screen shortcuts', () => {
 
     await page.goto('/')
     await page.locator('text=SOLO GAME').waitFor({ state: 'visible' })
-    // Do NOT use `page.click('body')` here. The launch menu fills the viewport
+    // Do NOT use `page.click('body', { position: { x: 5, y: 5 } })` here. The launch menu fills the viewport
     // centre, so clicking body lands on the SOLO GAME button and starts a game
     // before we've tested anything. page.keyboard.press targets the focused
     // element — after goto, focus defaults to the document body, so the

@@ -11,7 +11,8 @@ collision rules are shared with Classic.
   and the 16 reactor frames to their cells. The browser uses the shared
   formation pose and paints each ship inside its ordinary logical rectangle.
   While the sheet loads, the original bitmaps remain playable.
-- `heroes.webp` holds the launch screen's large cast, from the same drawings.
+- `heroes.webp` holds the large cast for the launch, lobby and results screens,
+  from the same drawings.
 - Our side is pale metal, theirs is solid colour. Keep a new enemy clear of the
   four player colours, and give it a face of its own.
 - The three `sky-*.webp` paintings are the background plates from the concept

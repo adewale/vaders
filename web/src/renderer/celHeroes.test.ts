@@ -16,4 +16,7 @@ it('gives way to the menu and always fits beside it', () => {
     expect(420 * scale).toBeLessThanOrEqual((width - 740) / 2)
     expect(900 * scale).toBeLessThanOrEqual(height)
   }
+  // A full scoreboard is wider, so its flanks shrink or go.
+  expect(heroScale(1440, 900, 1000)).toBeLessThan(heroScale(1440, 900))
+  expect(heroScale(1280, 720, 1000)).toBe(0)
 })

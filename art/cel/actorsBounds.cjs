@@ -18,11 +18,11 @@ const bounds = {
   pilot: [-63, -58, 63, 45],
 }
 
-// Body, shadow and highlight in PlayerSlot order. The first two palettes
-// come straight from the film, extended here for magenta and lime.
+// Body, shadow and highlight in PlayerSlot order. Player 2 leans to orange,
+// well clear of the lemon crabs.
 const liveries = [
   ['#24dfea', '#2278b5', '#95fff6'],
-  ['#ffac19', '#bf4727', '#ffe98a'],
+  ['#ff9420', '#b83a24', '#ffd59a'],
   ['#ff55eb', '#a12a94', '#ffbaff'],
   ['#99f424', '#368d46', '#e3ff93'],
 ]

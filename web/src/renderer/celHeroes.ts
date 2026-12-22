@@ -40,6 +40,19 @@ const fleet: Actor[] = [
 let sheet: HTMLImageElement | undefined
 let loading: Promise<void> | undefined
 
+// The results screen: the fleet that won closes in from both sides.
+const victors: Actor[] = [
+  { name: 'escort', x: 286, y: 150, width: 116, turn: 0.14 },
+  { name: 'weaver', x: 130, y: 232, width: 162, turn: -0.1 },
+  { name: 'squid', x: 296, y: 340, width: 168, turn: 0.12 },
+  { name: 'octopus', x: 128, y: 470, width: 214, turn: -0.08 },
+  { name: 'crab', x: 224, y: 690, width: 318, turn: 0.09 },
+]
+
+export function celHeroesReady(): boolean {
+  return !!sheet
+}
+
 export function preloadCelHeroes(): Promise<void> {
   if (sheet || typeof Image === 'undefined') return Promise.resolve()
   loading ??= (async () => {
@@ -58,8 +71,8 @@ export function preloadCelHeroes(): Promise<void> {
 }
 
 /** One card's scale on this screen, or 0 where the menu needs the room. */
-export function heroScale(width: number, height: number): number {
-  const flank = (width - MENU_WIDTH) / 2
+export function heroScale(width: number, height: number, menu = MENU_WIDTH): number {
+  const flank = (width - menu) / 2
   return flank < 170 ? 0 : Math.min(flank / CARD_W, height / CARD_H, 1.7)
 }
 
@@ -88,7 +101,7 @@ function flames(ctx: CanvasRenderingContext2D, size: number, slot: PlayerSlot, t
 }
 
 function perform(ctx: CanvasRenderingContext2D, cast: Actor[], tick: number, still: boolean, side: -1 | 1) {
-  const pilot = side < 0
+  const pilot = cast === pilots
   const art = sheet
   if (!art) return
   // Every shot goes behind every ship, or a leader seems to fire on its own wing.
@@ -124,6 +137,8 @@ function perform(ctx: CanvasRenderingContext2D, cast: Actor[], tick: number, sti
   }
 }
 
+export type HeroScene = 'launch' | 'defeat'
+
 /** Paint both flanks of a menu `width` by `height` CSS pixels. */
 export function drawCelHeroes(
   ctx: CanvasRenderingContext2D,
@@ -131,14 +146,16 @@ export function drawCelHeroes(
   height: number,
   tick: number,
   still: boolean,
+  scene: HeroScene = 'launch',
+  menu = MENU_WIDTH,
 ): void {
   ctx.clearRect(0, 0, width, height)
-  const scale = heroScale(width, height)
+  const scale = heroScale(width, height, menu)
   if (!scale || !sheet) return
   ctx.lineJoin = 'round'
-  const flank = (width - MENU_WIDTH) / 2
+  const flank = (width - menu) / 2
   for (const [cast, side] of [
-    [pilots, -1],
+    [scene === 'launch' ? pilots : victors, -1],
     [fleet, 1],
   ] as const) {
     ctx.save()
@@ -148,4 +165,28 @@ export function drawCelHeroes(
     perform(ctx, cast, tick, still, side)
     ctx.restore()
   }
+}
+
+/** One pilot's ship for a lobby bay or a result card. Engines burn once `lit`. */
+export function drawCelPortrait(
+  ctx: CanvasRenderingContext2D,
+  slot: PlayerSlot,
+  width: number,
+  height: number,
+  tick: number,
+  lit: boolean,
+): boolean {
+  ctx.clearRect(0, 0, width, height)
+  if (!sheet) return false
+  const [sx, sy, w, h] = layout[`pilot${slot}`][0]
+  // Leave room under the hull for a full flame, so a bay's ship never shifts.
+  const across = Math.min(width * 0.94, (height * 0.76 * w) / h)
+  const down = (across * h) / w
+  ctx.save()
+  ctx.lineJoin = 'round'
+  ctx.translate(width / 2, height * 0.02 + down / 2 + (lit ? Math.sin(tick / 9 + slot) * height * 0.012 : 0))
+  if (lit) flames(ctx, across / 140, slot, tick)
+  ctx.drawImage(sheet, sx, sy, w, h, -across / 2, -down / 2, across, down)
+  ctx.restore()
+  return true
 }

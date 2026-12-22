@@ -46,8 +46,8 @@ module.exports = function cast(brush) {
       oval(side * 18 + pose * 4.5 - 2, -0.5, 2, 2.2, white)
     }
     mirror(() => {
-      outline('M1 1 L2 -12 32 -20 39 -10 20 -7Z', '#f08a1c', 2.8)
-      paint('M4 -10 L31 -18 34 -14 8 -7Z', '#ffe762')
+      outline('M1 1 L2 -12 32 -20 39 -10 20 -7Z', '#b9860f', 2.8)
+      paint('M4 -10 L31 -18 34 -14 8 -7Z', '#fff58c')
     })
   }
 
@@ -125,27 +125,27 @@ module.exports = function cast(brush) {
       oval(10, -19, 5, 5, yellow, 2.8)
       back()
       place(34, 1, 1, -pose * 0.29)
-      outline('M-10 8 L15 12 17 -5 28 -11 26 16 19 23 -12 19Z', '#e76b1a', 3.8)
+      outline('M-10 8 L15 12 17 -5 28 -11 26 16 19 23 -12 19Z', '#c08a10', 3.8)
       place(21, -5, 1, 0.4 * pose)
-      outline('M-9 15 Q-18 0 -10 -17 L-4 -9 -1 1 L5 -19 13 -26 Q17 -2 9 9 L4 15Z', '#ffb71b', 3.6)
-      paint('M-8 10 Q-14 -4 -10 -12 L-6 0 L1 6 L10 -9 9 4 4 11Z', '#ec6926')
+      outline('M-9 15 Q-18 0 -10 -17 L-4 -9 -1 1 L5 -19 13 -26 Q17 -2 9 9 L4 15Z', '#ffe02b', 3.6)
+      paint('M-8 10 Q-14 -4 -10 -12 L-6 0 L1 6 L10 -9 9 4 4 11Z', '#c9930f')
       paint('M3 0 L8 -17 12 -22 11 -14Z', milk)
       back()
       back()
       for (let i = 0; i < 2; i++) {
         place(11 + i * 19, 13, 1, pose * (i ? 0.43 : -0.31))
-        outline('M-7 -3 L6 -2 L13 13 L10 20 L-1 18 L2 13Z', '#fa9219', 3.6)
+        outline('M-7 -3 L6 -2 L13 13 L10 20 L-1 18 L2 13Z', '#e8b81a', 3.6)
         paint('M0 0 L5 1 11 13 6 11Z', yellow)
         back()
       }
     })
-    outline('M-48 -8 L-33 -22 Q0 -28 33 -22 L48 -8 38 15 25 20 -25 20 -38 15Z', '#ffbe1d', 4.5)
-    paint('M10 -23 L32 -20 L45 -7 L35 14 24 17 -26 17 -37 10 22 6 16 -12Z', '#d96123')
-    paint('M-44 -9 L-32 -20 Q-13 -25 27 -21 L14 -15 -30 -12Z', '#ffe762')
+    outline('M-48 -8 L-33 -22 Q0 -28 33 -22 L48 -8 38 15 25 20 -25 20 -38 15Z', '#ffe632', 4.5)
+    paint('M10 -23 L32 -20 L45 -7 L35 14 24 17 -26 17 -37 10 22 6 16 -12Z', '#c99a12')
+    paint('M-44 -9 L-32 -20 Q-13 -25 27 -21 L14 -15 -30 -12Z', '#fff58c')
     paint('M-35 -16 L-26 -21 -5 -21 -17 -17Z', white)
     goggles(pose)
     mirror(() => {
-      paint('M27 9 L39 6 L33 14 22 15Z', '#ffdb4e')
+      paint('M27 9 L39 6 L33 14 22 15Z', '#fff06a')
       line('M36 -13 L40 -7', 2.5, '#fffbcb')
     })
     polygon([-9, 12, 1, 14, 10, 12, 6, 20, -5, 20], gold, 2)

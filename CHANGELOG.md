@@ -8,8 +8,11 @@ All notable changes to Vaders are documented in this file.
 
 - The Cel skies move. Planets turn under fixed light, rocks float, cables sway, and near things shift as you steer. Reduced motion, or a browser without a GPU, keeps them still.
 - Cel has its own lettering, one slim score line on desktop, redrawn explosions, barrier damage, tractor beams, warnings and wave-clear fireworks, and matching phone controls.
-- Every Cel enemy has its own face, and none wears a player's colour. Shelters are steel. When ships overlap, each one behind shows a ring of its own colour.
+- Every Cel enemy has its own face, and none wears a player's colour. Shelters are steel. When ships overlap, each one behind shows a ring of its own colour, and ships parked in one spot split the hull between their colours.
 - The Cel launch screen shows all four ships facing the fleet on wide windows.
+- The Cel lobby gives every seat a launch bay with its ship, and the results screen gives every pilot a card beside the fleet that won. Smaller windows and phones keep the rows.
+- Fixed: team games spent the countdown on an empty board with the wrong lives. The lobby now stays up until launch and still lets anyone call it off (both styles).
+- Cel call-outs such as COMMANDER DOWN and PERFECT WAVE have their own plates and lettering, and FIGHT! stays near the middle.
 - Cel draws divers, saucers and enemy fire smoothly between grid cells, within half a cell of the hull or shot that counts. The rules, the Classic style and the terminal are unchanged.
 - Launch, room, help and results screens now share the Cel artwork and lettering. The results screen keeps the sky from the last wave.
 - Held steering moves between server updates. Cel lowers resolution under load. Both styles fall back to 30 FPS if rendering stays slow. See [browser frame pacing](docs/browser-frame-pacing.md) for measurements and the replay benchmark.

@@ -9,7 +9,6 @@ interface TouchGameProps {
   children: ReactNode
   audio: ReactNode
   playing: boolean
-  countdown: boolean
   multiplayer: boolean
   confirming: boolean
   onMove: (held: InputState) => void
@@ -24,7 +23,6 @@ export function TouchGame({
   children,
   audio,
   playing,
-  countdown,
   multiplayer,
   confirming,
   onMove,
@@ -96,11 +94,9 @@ export function TouchGame({
             <button type="button" onClick={onLeave}>
               Leave
             </button>
-            {!countdown && (
-              <button type="button" className="danger" onClick={onForfeit}>
-                {multiplayer ? 'Forfeit for all' : 'Forfeit'}
-              </button>
-            )}
+            <button type="button" className="danger" onClick={onForfeit}>
+              {multiplayer ? 'Forfeit for all' : 'Forfeit'}
+            </button>
           </div>
           <button type="button" className="primary" onClick={() => setMenu(false)}>
             Resume

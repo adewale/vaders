@@ -108,12 +108,14 @@
 }
 .cel-ui button:disabled { cursor: default; opacity: .6; }
 .cel-ui .pilot-icon { width: 56px; height: 32px; flex: none; }
+.cel-ui .pilot-portrait { width: 44px; height: 38px; flex: none; }
+.cel-ui .room-pass { display: contents; }
 .cel-ui .parade canvas { width: min(450px, 100%); height: auto; }
 .cel-ui .parade { width: 100%; }
 
 /* Launch */
-.launch-heroes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.cel-ui .launch-heroes + .launch-screen { position: relative; }
+.menu-heroes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cel-ui .menu-heroes + .launch-screen { position: relative; }
 .cel-ui .launch-screen { gap: clamp(7px, 1.45dvh, 17px); }
 .cel-ui .cel-title { width: min(100%, 86dvh, 830px); margin: 0; }
 .cel-ui .player-name {
@@ -302,7 +304,7 @@
   min-width: 0;
 }
 .cel-ui [data-slot="1"] { --pilot: #56eeef; }
-.cel-ui [data-slot="2"] { --pilot: #ffbe39; }
+.cel-ui [data-slot="2"] { --pilot: #ffa02e; }
 .cel-ui [data-slot="3"] { --pilot: #ff83d8; }
 .cel-ui [data-slot="4"] { --pilot: #b6fb66; }
 .cel-ui .pilot-tag {
@@ -324,6 +326,8 @@
 }
 .cel-ui .seat[data-ready="true"] > :last-child { color: #b6fb66; }
 .cel-ui .open-seat { color: #b0b5d7; background: #1b1838; padding-left: 82px; }
+.cel-ui .desk .open-seat { padding-left: 14px; }
+.cel-ui .open-seat .pilot-portrait { opacity: .3; }
 .cel-ui .open-seat .pilot-tag { opacity: .55; }
 .cel-ui .lobby-actions > p, .cel-ui .rematch-status {
   flex-basis: 100%;
@@ -332,6 +336,10 @@
   text-shadow: 0 2px 3px var(--ink), 0 0 6px var(--ink);
 }
 .cel-ui .lobby-countdown { color: var(--gold); font: italic 900 44px/1 var(--font-body); }
+@media (prefers-reduced-motion: no-preference) {
+  .cel-ui .lobby-countdown { animation: count-in 260ms cubic-bezier(.2,.9,.3,1.25) both; }
+  @keyframes count-in { from { scale: 2.1; opacity: 0; } }
+}
 .cel-ui .match-score { text-shadow: 0 2px 4px var(--ink); }
 .cel-ui .match-score > p:first-child {
   color: var(--gold);
@@ -362,8 +370,8 @@
 }
 @media (min-width: 1080px) {
   /* The cast stands on both flanks here, at full size. */
-  .cel-ui .launch-heroes + .launch-screen .parade { display: none; }
-  .cel-ui .launch-heroes + .launch-screen { gap: clamp(9px, 2dvh, 24px); }
+  .cel-ui .menu-heroes + .launch-screen .parade { display: none; }
+  .cel-ui .menu-heroes + .launch-screen { gap: clamp(9px, 2dvh, 24px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .cel-ui .launch-options .choice-cursor { animation: none; }
@@ -373,6 +381,127 @@
   .cel-ui .launch-options .choice-cursor { display: none; }
 }
 
+
+/* With room for it, each seat becomes a launch bay and each result a pilot's card. */
+@media (min-width: 900px) and (min-height: 621px) {
+  .cel-ui .desk .lobby-title { width: min(100%, 54dvh, 600px); }
+  .cel-ui .desk .room-pass { display: flex; align-items: center; gap: 26px; margin-block: 1dvh; }
+  .cel-ui .desk .room-share { gap: 20px; }
+  .cel-ui .desk .room-share p { font-size: clamp(30px, 5dvh, 46px); }
+  .cel-ui .desk :is(.lobby-seats, .scoreboard) {
+    width: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 12px clamp(8px, 1.2vw, 18px);
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+  .cel-ui .desk :is(.lobby-seats p, .scoreboard > :first-child) {
+    flex: 0 0 100%;
+    padding: 0 0 6px;
+    text-shadow: 0 2px 4px var(--ink);
+  }
+  .cel-ui .desk :is(.seat, .score-row) {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template: auto auto / auto minmax(0, 1fr);
+    justify-items: start;
+    align-content: start;
+    gap: 7px 9px;
+    width: clamp(176px, min(17.6vw, 29dvh), 290px);
+    padding: 0 20px 12px;
+    background: none;
+    font-size: 18px;
+    font-weight: 800;
+  }
+  .cel-ui .desk :is(.seat, .score-row)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border: 3px solid var(--ink);
+    background:
+      radial-gradient(80% 46% at 50% 34%, color-mix(in srgb, var(--pilot) 46%, transparent), transparent),
+      linear-gradient(168deg, #35336d 52%, #2a2757 52%);
+    box-shadow: inset 0 3px var(--pilot), inset 0 -5px #1b173b, 0 3px 0 var(--ink);
+    transform: skewX(-4deg);
+  }
+  .cel-ui .desk .pilot-portrait { grid-column: 1 / -1; width: 100%; height: auto; margin-top: -14px; }
+  .cel-ui .desk .seat > .player-label { align-self: center; max-width: 100%; }
+  .cel-ui .desk .seat > :last-child {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    margin: 2px 0 0;
+    padding: 7px 0 8px;
+    font: italic 900 15px/1 var(--font-body);
+    text-align: center;
+    text-transform: uppercase;
+    background: #15122f;
+    transform: skewX(-4deg);
+  }
+  .cel-ui .desk .seat[data-ready="true"] > :last-child { color: var(--ink); background: var(--pilot); }
+  .cel-ui .desk .seat[data-ready="true"]::before {
+    box-shadow: inset 0 0 0 3px var(--pilot), inset 0 -6px color-mix(in srgb, var(--pilot) 55%, #14112e), 0 3px 0 var(--ink);
+  }
+  .cel-ui .desk .open-seat::before { background: #141130b8; border: 3px dashed #3a3670; box-shadow: none; }
+  .cel-ui .desk .open-seat .pilot-portrait { filter: brightness(0) invert(.32) sepia(.5) saturate(3) hue-rotate(205deg); opacity: .5; }
+
+  /* The number takes the room code's place, so the bays hold still. */
+  .cel-ui .desk[data-countdown] .room-pass { visibility: hidden; }
+  .cel-ui .desk .lobby-seats { position: relative; }
+  .cel-ui .desk .lobby-seats .lobby-countdown {
+    position: absolute;
+    inset: auto 0 calc(100% + 1.8dvh);
+    padding: 0;
+    font-size: clamp(100px, 17dvh, 180px);
+    line-height: .8;
+    text-align: center;
+    color: #fff16b;
+    text-shadow: 0 .02em #ff821d, 0 .04em #fa502a, 0 .07em #8f1c3a, 0 0 .06em var(--ink), 0 0 .1em var(--ink);
+  }
+
+  .cel-ui .desk .score-row { width: clamp(176px, min(16vw, 27dvh), 240px); padding: 0 15px 14px 17px; }
+  .cel-ui .desk .score-row > .rank {
+    position: absolute;
+    top: 9px;
+    left: 20px;
+    width: auto;
+    font: italic 900 24px/1 var(--font-display);
+    text-shadow: 0 2px var(--ink);
+  }
+  .cel-ui .desk .score-row .score-pilot { display: contents; }
+  .cel-ui .desk .score-pilot > :first-child { align-self: center; max-width: 100%; }
+  .cel-ui .desk .score-row .match-highlight { grid-column: 1 / -1; justify-self: center; color: var(--gold); font-size: 14px; white-space: nowrap; }
+  .cel-ui .desk .score-row > .kills {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    text-align: center;
+    font-size: 34px;
+    text-shadow: 0 3px var(--ink);
+  }
+  .cel-ui .desk .kills::after {
+    content: " kills";
+    font: italic 800 14px/1 var(--font-body);
+    text-transform: uppercase;
+    color: var(--pale);
+  }
+  /* The best pilot stands taller. */
+  .cel-ui .desk .score-row[data-rank="1"] { padding-bottom: 26px; }
+  .cel-ui .desk .score-row[data-rank="1"] > .rank { font-size: 32px; }
+}
+@media (min-width: 900px) and (min-height: 621px) and (prefers-reduced-motion: no-preference) {
+  /* On the last count they leave. */
+  .cel-ui .desk[data-countdown="1"] .seat:not(.open-seat) .pilot-portrait { animation: scramble 1s cubic-bezier(.7,-.1,.9,.4) both; }
+  @keyframes scramble { to { translate: 0 -120dvh; } }
+}
+@media (min-width: 1080px) {
+  .cel-ui .menu-heroes + .results-screen { position: relative; }
+}
 
 /* Temporary screens and dialogs */
 .cel-ui .device-prompt, .cel-ui .connection-screen {

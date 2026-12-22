@@ -10,7 +10,7 @@ test.describe('Full user journey', () => {
     // 1. Launch screen
     await page.goto('/')
     await expect(page.locator('text=SOLO GAME')).toBeVisible()
-    await page.click('body')
+    await page.click('body', { position: { x: 5, y: 5 } })
 
     // 2. Start solo
     await page.keyboard.press('1')

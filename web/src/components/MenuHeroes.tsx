@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
-import { drawCelHeroes, heroScale, preloadCelHeroes } from '../renderer/celHeroes'
+import { drawCelHeroes, type HeroScene, heroScale, preloadCelHeroes } from '../renderer/celHeroes'
 
-/** Decoration for wide Cel launch screens. Narrow ones keep the small parade. */
-export function LaunchHeroes() {
+/** Decoration for wide Cel menus. `menu` is the width their middle column needs. */
+export function MenuHeroes({ scene = 'launch', menu }: { scene?: HeroScene; menu?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -29,12 +29,12 @@ export function LaunchHeroes() {
           canvas.height = h
         }
         ctx.setTransform(density, 0, 0, density, 0, 0)
-        drawCelHeroes(ctx, width, height, tick, still)
+        drawCelHeroes(ctx, width, height, tick, still, scene, menu)
       }
-      if (!still && heroScale(canvas.clientWidth, canvas.clientHeight)) raf = requestAnimationFrame(frame)
+      if (!still && heroScale(canvas.clientWidth, canvas.clientHeight, menu)) raf = requestAnimationFrame(frame)
     }
     const refresh = () => {
-      if (disposed || !heroScale(canvas.clientWidth, canvas.clientHeight)) return
+      if (disposed || !heroScale(canvas.clientWidth, canvas.clientHeight, menu)) return
       void preloadCelHeroes().then(() => {
         if (disposed) return
         cancelAnimationFrame(raf)
@@ -51,6 +51,6 @@ export function LaunchHeroes() {
       window.removeEventListener('resize', refresh)
       motion?.removeEventListener?.('change', refresh)
     }
-  }, [])
-  return <canvas ref={ref} className="launch-heroes" data-testid="launch-heroes" />
+  }, [scene, menu])
+  return <canvas ref={ref} className="menu-heroes" data-testid="menu-heroes" data-scene={scene} />
 }

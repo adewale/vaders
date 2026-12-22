@@ -6,7 +6,7 @@ import { MenuBackground } from './MenuBackground'
 import { ArtStyleButton, useArtStyle } from './ArtStyle'
 import { CelHeading } from './CelHeading'
 import { AlienParade } from './AlienParade'
-import { LaunchHeroes } from './LaunchHeroes'
+import { MenuHeroes } from './MenuHeroes'
 import { BUILD_INFO } from '../buildInfo'
 
 interface LaunchScreenProps {
@@ -306,7 +306,7 @@ export function LaunchScreen({
   return (
     <MenuBackground>
       {!cel && <style>{STYLESHEET}</style>}
-      {cel && !touch && <LaunchHeroes />}
+      {cel && !touch && <MenuHeroes />}
       <div
         className="vaders-screen launch-screen"
         style={

@@ -1,7 +1,7 @@
 // web/src/renderer/canvasRenderer.ts
 // Canvas renderer: converts GameState to draw commands, then paints to canvas 2D context.
 
-import type { AlienEntity, BulletEntity, GameState, Player } from '../../../shared/types'
+import type { AlienEntity, BulletEntity, GameState, Player, PlayerSlot } from '../../../shared/types'
 import { chapterWave, clearTitle, lastStand, waveBrief, waveTitle } from '../../../shared/chapter'
 import {
   getAliens,
@@ -47,6 +47,7 @@ import {
   celPilot,
   celSaucer,
   drawCelActor,
+  drawCelCrew,
   drawCelHalo,
 } from './celActors'
 import { displayedWave } from './celHud'
@@ -100,6 +101,8 @@ export type DrawCommand =
       celActor?: CelActor
       bank?: number
       halo?: { color: string; width: number }
+      /** Everyone flying this exact cell. The hull is shared out between them. */
+      crew?: CelActor[]
       fleetTile?: number
       fleetFlash?: number
       gradientColors?: { bright: string; dark: string }
@@ -1149,6 +1152,7 @@ export function buildDrawCommands(
       pixels: PIXEL_ART.player,
       celActor: inked ? celPilot(player.slot, effectTick) : undefined,
       halo: inked ? stackHalo(player, ships.slice(index + 1), smallScreen) : undefined,
+      crew: inked ? stackCrew(player, ships, index, prevState)?.map((slot) => celPilot(slot, effectTick)) : undefined,
       fleetTile: pilotTile(fleetWave, player.slot),
       fleetFlash: isInvuln ? tint : undefined,
       color: isInvuln ? blendHex(baseColor, '#ffffff', tint) : baseColor,
@@ -2252,6 +2256,26 @@ function stackHalo(player: Player, over: Player[], small: boolean) {
   return width > 0 ? { color: CEL_CHIPS[player.slot][0], width } : undefined
 }
 
+/**
+ * Pilots parked in one cell share the top hull in their number plates' order.
+ * Colour still reads on a phone, where rings alone are too fine. A ship that
+ * only flies through never lingers for two ticks, so nothing flashes.
+ */
+function stackCrew(
+  player: Player,
+  ships: Player[],
+  index: number,
+  prevState?: GameState | null,
+): PlayerSlot[] | undefined {
+  const parked = (other: Player) => {
+    const before = prevState?.players
+    return other.x === player.x && (!before || before[other.id]?.x === before[player.id]?.x)
+  }
+  if (ships.slice(index + 1).some(parked)) return
+  const crew = ships.filter(parked).map((p) => p.slot)
+  return crew.length > 1 ? crew.sort() : undefined
+}
+
 /** The wave title sweeps in as its hold begins and is gone before the first playing tick. */
 function celAnnounceCommand(state: GameState, wave: number, lerpT: number, small: boolean): DrawCommand {
   const left = Math.max(0, (state.wipeTicksRemaining ?? 0) + 1 - lerpT)
@@ -2486,7 +2510,8 @@ function renderSprite(ctx: CanvasRenderingContext2D, cmd: Extract<DrawCommand, {
     if (cmd.halo) {
       drawCelHalo(ctx, cmd.celActor, cmd.x, cmd.y, cmd.width, cmd.height, cmd.halo.color, cmd.halo.width)
     }
-    drawCelActor(ctx, cmd.celActor, cmd.x, cmd.y, cmd.width, cmd.height, cmd.fleetFlash)
+    if (cmd.crew) drawCelCrew(ctx, cmd.crew, cmd.x, cmd.y, cmd.width, cmd.height, cmd.fleetFlash)
+    else drawCelActor(ctx, cmd.celActor, cmd.x, cmd.y, cmd.width, cmd.height, cmd.fleetFlash)
     if (cmd.bank) ctx.restore()
     return
   }

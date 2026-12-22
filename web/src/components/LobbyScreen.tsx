@@ -4,6 +4,7 @@ import QRCode from 'qrcode'
 import type { GameState, Player, PlayerSlot } from '../../../shared/types'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
+import { PilotPortrait } from './PilotPortrait'
 import { PlayerShipIcon } from './PlayerShipIcon'
 import { useArtStyle } from './ArtStyle'
 import { CelHeading } from './CelHeading'
@@ -110,19 +111,20 @@ export function LobbyScreen({
   //   countdown  → "Starting in 3…"
   //   alone      → "Waiting for another player…"  (no "1/1 ready" — that's misleading)
   //   ≥2 players → "N/playerCount ready — starting when all ready"
-  const tickerText =
-    state.status === 'countdown' && state.countdownRemaining != null
-      ? `Starting in ${state.countdownRemaining}…`
-      : isAlone
-        ? 'Waiting for another player…'
-        : `${readyCount}/${playerCount} ready — starting when all ready`
+  const counting = state.status === 'countdown' && state.countdownRemaining != null
+  const tickerText = counting
+    ? `Starting in ${state.countdownRemaining}…`
+    : isAlone
+      ? 'Waiting for another player…'
+      : `${readyCount}/${playerCount} ready — starting when all ready`
 
   const tickerColor = state.status === 'countdown' ? COLORS.ui.warning : COLORS.ui.label
 
   return (
     <MenuBackground>
       <div
-        className="vaders-screen lobby-screen"
+        className={cel && !touch ? 'vaders-screen lobby-screen desk' : 'vaders-screen lobby-screen'}
+        data-countdown={counting ? state.countdownRemaining : undefined}
         style={
           cel
             ? undefined
@@ -138,57 +140,61 @@ export function LobbyScreen({
       >
         {cel && (
           <h2 className="lobby-title">
-            <CelHeading title="LOBBY" />
+            <CelHeading title={counting ? 'GET READY' : 'LOBBY'} />
           </h2>
         )}
         {!touch && !cel && (
           <h2 style={cel ? undefined : { color: COLORS.ui.title, textAlign: 'center', fontSize: 28 }}>LOBBY</h2>
         )}
-        <div
-          className="room-share"
-          style={
-            cel ? undefined : { display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 8 }
-          }
-        >
-          <p style={cel ? undefined : { color: COLORS.ui.wave, fontSize: touch ? 20 : 24, margin: 0 }}>
-            {touch ? state.roomCode : `Room: ${state.roomCode}`}
-          </p>
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="vaders-menu-item"
+        <div className="room-pass" style={cel ? undefined : { display: 'contents' }}>
+          <div
+            className="room-share"
             style={
               cel
                 ? undefined
-                : {
-                    padding: '4px 12px',
-                    fontSize: 16,
-                    cursor: 'pointer',
-                    width: 'auto',
-                    display: 'inline-block',
-                    color: COLORS.ui.selectedText,
-                    background: 'rgba(0, 0, 0, 0.55)',
-                    margin: 0,
-                  }
+                : { display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 8 }
             }
           >
-            {copyStatus ?? 'Copy Link'}
-          </button>
-        </div>
-        {!touch && (
-          <div
-            className="room-qr"
-            style={cel ? undefined : { display: 'flex', justifyContent: 'center', marginTop: 12 }}
-          >
-            <canvas
-              ref={qrCanvasRef}
-              data-testid="room-qr"
-              width={96}
-              height={96}
-              style={cel ? undefined : { background: '#fff', borderRadius: 4, imageRendering: 'pixelated' }}
-            />
+            <p style={cel ? undefined : { color: COLORS.ui.wave, fontSize: touch ? 20 : 24, margin: 0 }}>
+              {touch ? state.roomCode : `Room: ${state.roomCode}`}
+            </p>
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className="vaders-menu-item"
+              style={
+                cel
+                  ? undefined
+                  : {
+                      padding: '4px 12px',
+                      fontSize: 16,
+                      cursor: 'pointer',
+                      width: 'auto',
+                      display: 'inline-block',
+                      color: COLORS.ui.selectedText,
+                      background: 'rgba(0, 0, 0, 0.55)',
+                      margin: 0,
+                    }
+              }
+            >
+              {copyStatus ?? 'Copy Link'}
+            </button>
           </div>
-        )}
+          {!touch && (
+            <div
+              className="room-qr"
+              style={cel ? undefined : { display: 'flex', justifyContent: 'center', marginTop: 12 }}
+            >
+              <canvas
+                ref={qrCanvasRef}
+                data-testid="room-qr"
+                width={96}
+                height={96}
+                style={cel ? undefined : { background: '#fff', borderRadius: 4, imageRendering: 'pixelated' }}
+              />
+            </div>
+          )}
+        </div>
         <div
           className="lobby-seats"
           style={
@@ -206,6 +212,17 @@ export function LobbyScreen({
           <p style={cel ? undefined : { color: COLORS.ui.label, margin: '0 0 8px 0' }}>
             Players ({occupied.length}/{maxPlayers}):
           </p>
+
+          {counting && (
+            <p
+              key={state.countdownRemaining}
+              className="lobby-countdown"
+              aria-hidden="true"
+              style={cel ? undefined : { color: COLORS.ui.warning, textAlign: 'center', fontSize: 40, marginTop: 24 }}
+            >
+              {cel && state.countdownRemaining === 1 ? 'GO!' : state.countdownRemaining}
+            </p>
+          )}
 
           {occupied.map(([slot, p]) => {
             const slotColor = COLORS.player[slot] ?? COLORS.ui.selectedText
@@ -230,7 +247,7 @@ export function LobbyScreen({
                       }
                 }
               >
-                <PlayerShipIcon slot={slot} />
+                {cel && !touch ? <PilotPortrait slot={slot} lit={ready} /> : <PlayerShipIcon slot={slot} />}
                 <span className="pilot-tag" style={cel ? undefined : { color: slotColor, fontWeight: 700 }}>
                   {cel ? `P${slot}` : `[${slot}]`}
                 </span>
@@ -270,6 +287,7 @@ export function LobbyScreen({
             >
               {cel ? (
                 <>
+                  {!touch && <PilotPortrait slot={slot} />}
                   <span className="pilot-tag">P{slot}</span>
                   <span>Open seat</span>
                 </>
@@ -284,15 +302,6 @@ export function LobbyScreen({
             </div>
           ))}
         </div>
-
-        {state.status === 'countdown' && state.countdownRemaining != null && (
-          <p
-            className="lobby-countdown"
-            style={cel ? undefined : { color: COLORS.ui.warning, textAlign: 'center', fontSize: 40, marginTop: 24 }}
-          >
-            {state.countdownRemaining}
-          </p>
-        )}
 
         <div className="lobby-actions" style={cel ? undefined : { textAlign: 'center', marginTop: touch ? 0 : 24 }}>
           <p

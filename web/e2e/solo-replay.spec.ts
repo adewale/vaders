@@ -15,7 +15,7 @@ test.describe('Solo replay', () => {
     // ── First match ───────────────────────────────────────────────────────
     await page.goto('/')
     await page.locator('text=SOLO GAME').waitFor({ state: 'visible' })
-    await page.click('body')
+    await page.click('body', { position: { x: 5, y: 5 } })
     await page.keyboard.press('1')
     await expect(page.locator('[data-testid="game-canvas"]')).toBeVisible({ timeout: 15000 })
 

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useDevice } from './DeviceGate'
 import type { GameState, Player, PlayerSlot } from '../../../shared/types'
-import { matchHighlight } from '../../../shared/chapter'
+import { matchHighlight, waveTitle } from '../../../shared/chapter'
 import { teamSummary } from '../../../shared/team'
 import { COLORS } from '../../../client-core/src/sprites/colors'
+import { MenuHeroes } from './MenuHeroes'
+import { PilotPortrait } from './PilotPortrait'
 import { MenuBackground } from './MenuBackground'
 import { CelHeading } from './CelHeading'
 import { useArtStyle } from './ArtStyle'
@@ -119,8 +121,9 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
 
   return (
     <MenuBackground wave={state.wave}>
+      {cel && !touch && !isVictory && <MenuHeroes scene="defeat" menu={leaderboard.length > 2 ? 1000 : 740} />}
       <div
-        className="vaders-screen results-screen"
+        className={cel && !touch ? 'vaders-screen results-screen desk' : 'vaders-screen results-screen'}
         style={
           touch || cel
             ? undefined
@@ -190,6 +193,7 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
           <div className="match-stats" style={cel ? undefined : { color: COLORS.ui.label }}>
             <span>
               {touch || cel ? 'Wave' : 'Wave reached:'} {state.wave}
+              {cel && !touch && <em> {waveTitle(state.wave)}</em>}
             </span>
             {player && (
               <span>
@@ -265,6 +269,7 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
                   }
                 >
                   <span
+                    className="rank"
                     style={
                       cel
                         ? undefined
@@ -277,7 +282,8 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
                   >
                     {rankGlyph}
                   </span>
-                  {cel && p.slot && <PlayerShipIcon slot={p.slot} />}
+                  {cel && !touch && p.slot && <PilotPortrait slot={p.slot} lit={isTopScorer} />}
+                  {cel && touch && p.slot && <PlayerShipIcon slot={p.slot} />}
                   <span
                     className="pilot-tag"
                     data-testid="slot-badge"
@@ -300,6 +306,7 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
                     )}
                   </span>
                   <span
+                    className="kills"
                     style={
                       cel
                         ? undefined
