@@ -130,12 +130,19 @@ export function MenuBackground({ children, wave = 1 }: MenuBackgroundProps) {
 
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     if (cel) {
+      // Give large screens real detail. The painting holds about twice the grid.
+      const cover = Math.max(canvas.clientWidth / WIDTH, canvas.clientHeight / HEIGHT)
+      const density = Math.min(2, Math.max(1, Math.ceil(cover * (window.devicePixelRatio || 1) * 4) / 4)) || 1
+      canvas.width = WIDTH * density
+      canvas.height = HEIGHT * density
+      ctx.setTransform(density, 0, 0, density, 0, 0)
       let disposed = false
       let raf = 0
       const start = performance.now()
       let previous = -1
       const paint = (now: number) => {
-        const tick = motion?.matches ? 0 : Math.max(0, Math.floor((now - start) * 0.03))
+        // Half the game's tick rate is plenty for clouds.
+        const tick = motion?.matches ? 0 : Math.max(0, Math.floor((now - start) * 0.015) * 2)
         if (previous !== tick) {
           previous = tick
           drawCelBackdrop(ctx, wave, tick)

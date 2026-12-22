@@ -401,6 +401,20 @@ const confettiSystem = new ConfettiSystem(
   { useAscii: true, particlesPerBurst: 30, maxParticles: 150 },
 )
 
+// The eased place of the local ship, -1 to 1. It leans the scenery very gently.
+let skyLean = 0
+let skyLeanTick = -1
+
+function easeSkyLean(player: Player | null | undefined, tick: number): number {
+  if (reduceMotion) return 0
+  const target = player?.alive ? 1 - player.x / (STANDARD_WIDTH / 2) : skyLean
+  const passed = tick - skyLeanTick
+  if (skyLeanTick < 0 || passed < 0) skyLean = target
+  else skyLean += (target - skyLean) * (1 - Math.exp(-passed / 22))
+  skyLeanTick = tick
+  return skyLean
+}
+
 // Tick tracking to only advance systems on frame changes
 let lastProcessedTick = -1
 let confettiStarted = false
@@ -420,6 +434,7 @@ const barrierShimmers = new Map<number, number>()
 /** Reset all stateful effect systems. Call between unrelated test runs. */
 export function resetEffects(): void {
   lastProcessedTick = -1
+  skyLeanTick = -1
   confettiStarted = false
   seenDeadAlienIds.clear()
   seenDeadUfoIds.clear()
@@ -493,7 +508,8 @@ export function buildDrawCommands(
   if (cel) {
     // Drift between snapshots even though the actual drawings change on twos.
     const skyTick = reduceMotion ? 0 : state.tick + (lerpT ?? 0)
-    commands.push({ type: 'cel', kind: 'sky', wave: visibleWave, tick: skyTick })
+    const lean = easeSkyLean(playerId ? state.players[playerId] : null, skyTick)
+    commands.push({ type: 'cel', kind: 'sky', wave: visibleWave, tick: skyTick, lean })
   } else {
     // 1a. Nebula parallax clouds (drawn under stars)
     for (const call of nebula.getDrawCalls(state.tick)) {

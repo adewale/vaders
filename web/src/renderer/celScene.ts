@@ -14,7 +14,7 @@ export type ArtStyle = 'classic' | 'cel'
 // Only the paint instructions differ. The shared builder still positions the
 // ships, interpolates shots, tracks kills and decides when to show warnings.
 export type CelCommand = { type: 'cel' } & (
-  | { kind: 'sky'; wave: number; tick: number }
+  | { kind: 'sky'; wave: number; tick: number; lean: number }
   | { kind: 'bunkers'; state: GameState }
   | { kind: 'bolt'; x: number; y: number; tint: string | null; heavy: boolean; small: boolean }
   | { kind: 'burst'; x: number; y: number; progress: number; radius: number; seed: number }
@@ -86,7 +86,7 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
   ctx.save()
   switch (c.kind) {
     case 'sky':
-      drawCelBackdrop(ctx, c.wave, c.tick)
+      drawCelBackdrop(ctx, c.wave, c.tick, c.lean)
       break
     case 'bunkers':
       drawCelBarriers(ctx, c.state)
