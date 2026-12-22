@@ -60,7 +60,8 @@ export function createWave(state: GameState, scaled: ScaledConfig): AlienEntity[
       a.x += (2 - a.col) * (LAYOUT.ALIEN_COL_SPACING - LAYOUT.ALIEN_WIDTH)
       const core = a.col === 2
       specialise(a, core ? 'core' : 'wing', core ? 500 : 100)
-      a.hp = core ? 6 : 3
+      a.hp = Math.round((core ? 6 : 3) * scaled.flagshipHull)
+      a.maxHp = a.hp
     }
     const escorts = grid(7, 2)
     for (const a of escorts) {
@@ -121,8 +122,10 @@ function launch(a: AlienEntity, target: Player, tick: number, bend: number) {
   }
 }
 
-function sendRaid(state: GameState, aliens: AlienEntity[], age: number, stage: number) {
-  const cadence = stage === 4 ? 150 : stage === 7 ? 135 : 114
+function sendRaid(state: GameState, aliens: AlienEntity[], age: number, stage: number, pace: number) {
+  // Raids pick one target at a time, so a bigger crew needs them more often
+  // to share the danger. A dive always lands before the next one commits.
+  const cadence = Math.max(DIVE_TICKS, Math.round((stage === 4 ? 150 : stage === 7 ? 135 : 114) / pace))
   if (age < 45 || (age - 45) % cadence !== 0) return
   const crew = Object.values(state.players).filter((p) => p.alive && p.rejoinUntil == null)
   if (!crew.length) return
@@ -184,7 +187,7 @@ function fly(a: AlienEntity, f: Flight, state: GameState) {
   if (a.role === 'captor' && age >= DIVE_TICKS) a.beamUntil = state.tick + BEAM_TICKS
 }
 
-export function moveRaid(state: GameState, aliens: AlienEntity[]) {
+export function moveRaid(state: GameState, aliens: AlienEntity[], pace = 1) {
   const chapter = state.chapter
   if (!chapter) return
   const age = state.tick - chapter.started
@@ -194,7 +197,7 @@ export function moveRaid(state: GameState, aliens: AlienEntity[]) {
     for (const a of aliens) sweep(a, age)
     return
   }
-  if (state.tick >= (chapter.disruptedUntil ?? 0)) sendRaid(state, aliens, age, stage)
+  if (state.tick >= (chapter.disruptedUntil ?? 0)) sendRaid(state, aliens, age, stage, pace)
   let lockedHunter: Flight | undefined
   for (const a of aliens) {
     if (!a.flight) continue
@@ -344,14 +347,14 @@ export function onDestroyed(state: GameState, alien: AlienEntity, shooter: Playe
 
 // Alternating batteries leave lanes open. As the wings fall, the core
 // quickens and fires a three-lane fan. Every shot still travels vertically.
-export function fireFlagship(state: GameState, aliens: AlienEntity[], canFire: boolean) {
+export function fireFlagship(state: GameState, aliens: AlienEntity[], canFire: boolean, pace = 1) {
   const chapter = state.chapter
   if (!chapter) return
   if (!chapter.salvo) {
     if (!canFire) return
     const ageAtFire = state.tick - chapter.started + CHARGE_TICKS
     const fan = aliens.filter((a) => a.role === 'wing').length <= 2
-    const interval = fan ? 36 : 54
+    const interval = Math.max(CHARGE_TICKS + 1, Math.round((fan ? 36 : 54) / pace))
     if (ageAtFire % interval === 0 && aliens.some((a) => a.hp)) {
       chapter.salvo = { at: state.tick + CHARGE_TICKS, outer: (ageAtFire / interval) % 2 === 0, fan }
     }

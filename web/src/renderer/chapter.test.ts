@@ -196,6 +196,15 @@ it('counts armour on each surviving flagship section', () => {
   expect(pips).toHaveLength(8)
 })
 
+it('shares heavier armour between the pips, so the row empties steadily to the last hit', () => {
+  const count = (hp: number) =>
+    rects(
+      buildDrawCommands(coopState(2, { entities: [alien({ id: 'core', role: 'core', x: 57, hp, maxHp: 30 })] }), null),
+      'flagship-hp',
+    ).length
+  expect([30, 26, 25, 13, 2, 1].map(count)).toEqual([6, 6, 5, 3, 1, 1])
+})
+
 it('pulses under the last standing teammate only, with a static cue for reduced motion', () => {
   const state = coopState(2, { teamStats: createTeamStats() })
   const p = state.players['player-1']

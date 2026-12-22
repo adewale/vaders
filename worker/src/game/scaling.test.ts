@@ -3,7 +3,11 @@
 
 import { describe, it, expect } from 'vitest'
 import { getScaledConfig, getPlayerSpawnX } from './scaling'
+import { peakRush } from '../../../shared/chapter'
+import shipV4 from '../sim/configs/ship-v4.json'
 import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, STANDARD_WIDTH, type DifficultyConfig } from '../../../shared/types'
+
+const SHIP_V4 = shipV4 as DifficultyConfig
 
 // ============================================================================
 // getScaledConfig Tests
@@ -11,7 +15,7 @@ import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, STANDARD_WIDTH, type DifficultyConf
 
 describe('getScaledConfig', () => {
   // Pin the shipped geometry and timing, including the 3p/4p formation fix.
-  describe('DEFAULT_DIFFICULTY reproduces shipped values (golden)', () => {
+  describe('ship-v4 and earlier keep their constant pressure (golden)', () => {
     const golden = {
       1: { alienMoveIntervalTicks: 18, shootMult: 1.0, alienCols: 7, alienRows: 5, lives: 3, barriers: 3 },
       2: { alienMoveIntervalTicks: 14, shootMult: 1.25, alienCols: 11, alienRows: 5, lives: 5, barriers: 4 },
@@ -22,7 +26,7 @@ describe('getScaledConfig', () => {
     for (const playerCount of [1, 2, 3, 4] as const) {
       it(`${playerCount} player(s): exact ship-v4 values`, () => {
         const expected = golden[playerCount]
-        const scaled = getScaledConfig(playerCount, 1, DEFAULT_DIFFICULTY)
+        const scaled = getScaledConfig(playerCount, 1, SHIP_V4)
 
         expect(scaled.alienMoveIntervalTicks).toBe(expected.alienMoveIntervalTicks)
         expect(scaled.alienShootProbability).toBe(DEFAULT_CONFIG.baseAlienShootRate * expected.shootMult)
@@ -34,21 +38,21 @@ describe('getScaledConfig', () => {
     }
 
     it('shoot probabilities are the documented 0.016 / 0.020 / 0.024 / 0.028 per tick', () => {
-      expect(getScaledConfig(1, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.016, 10)
-      expect(getScaledConfig(2, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.02, 10)
-      expect(getScaledConfig(3, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.024, 10)
-      expect(getScaledConfig(4, 1, DEFAULT_DIFFICULTY).alienShootProbability).toBeCloseTo(0.028, 10)
+      expect(getScaledConfig(1, 1, SHIP_V4).alienShootProbability).toBeCloseTo(0.016, 10)
+      expect(getScaledConfig(2, 1, SHIP_V4).alienShootProbability).toBeCloseTo(0.02, 10)
+      expect(getScaledConfig(3, 1, SHIP_V4).alienShootProbability).toBeCloseTo(0.024, 10)
+      expect(getScaledConfig(4, 1, SHIP_V4).alienShootProbability).toBeCloseTo(0.028, 10)
     })
 
-    it('DEFAULT_DIFFICULTY base rates match DEFAULT_CONFIG base rates', () => {
-      expect(DEFAULT_DIFFICULTY.base.alienShootRate).toBe(DEFAULT_CONFIG.baseAlienShootRate)
-      expect(DEFAULT_DIFFICULTY.base.alienMoveIntervalTicks).toBe(DEFAULT_CONFIG.baseAlienMoveIntervalTicks)
+    it('base rates match DEFAULT_CONFIG base rates', () => {
+      expect(SHIP_V4.base.alienShootRate).toBe(DEFAULT_CONFIG.baseAlienShootRate)
+      expect(SHIP_V4.base.alienMoveIntervalTicks).toBe(DEFAULT_CONFIG.baseAlienMoveIntervalTicks)
     })
 
     it('is named ship-v4 with shared lives and only a solo formation ramp', () => {
-      expect(DEFAULT_DIFFICULTY.name).toBe('ship-v4')
-      expect(DEFAULT_DIFFICULTY.livesMode).toBe('shared')
-      expect(DEFAULT_DIFFICULTY.waveRamp).toEqual({
+      expect(SHIP_V4.name).toBe('ship-v4')
+      expect(SHIP_V4.livesMode).toBe('shared')
+      expect(SHIP_V4.waveRamp).toEqual({
         soloStartCols: 7,
         speedPctPerWave: 0,
         shootPctPerWave: 0,
@@ -105,16 +109,16 @@ describe('getScaledConfig', () => {
   })
 
   describe('wave ramp', () => {
-    /** A copy of DEFAULT_DIFFICULTY with a non-zero ramp for the math tests. */
+    /** A copy of SHIP_V4 with a non-zero ramp for the math tests. */
     function rampedConfig(speedPctPerWave: number, shootPctPerWave: number, maxWaveForRamp: number): DifficultyConfig {
-      const config = structuredClone(DEFAULT_DIFFICULTY)
+      const config = structuredClone(SHIP_V4)
       config.name = 'ramp-test'
       config.waveRamp = { speedPctPerWave, shootPctPerWave, maxWaveForRamp }
       return config
     }
 
     it('only the solo width changes, reaching full strength in wave 3', () => {
-      const opening = getScaledConfig(1, 1, DEFAULT_DIFFICULTY)
+      const opening = getScaledConfig(1, 1, SHIP_V4)
       for (const [wave, alienCols] of [
         [1, 7],
         [2, 9],
@@ -122,12 +126,12 @@ describe('getScaledConfig', () => {
         [4, 11],
         [50, 11],
       ]) {
-        expect(getScaledConfig(1, wave, DEFAULT_DIFFICULTY)).toEqual({ ...opening, alienCols })
+        expect(getScaledConfig(1, wave, SHIP_V4)).toEqual({ ...opening, alienCols })
       }
     })
 
     it('keeps the configured width when the solo ramp is absent', () => {
-      const config = structuredClone(DEFAULT_DIFFICULTY)
+      const config = structuredClone(SHIP_V4)
       delete config.waveRamp.soloStartCols
       config.perPlayerCount[1].cols = 9
       expect(getScaledConfig(1, 1, config).alienCols).toBe(9)
@@ -136,9 +140,7 @@ describe('getScaledConfig', () => {
 
     it('keeps co-op difficulty constant across waves', () => {
       for (const playerCount of [2, 3, 4]) {
-        expect(getScaledConfig(playerCount, 5, DEFAULT_DIFFICULTY)).toEqual(
-          getScaledConfig(playerCount, 1, DEFAULT_DIFFICULTY),
-        )
+        expect(getScaledConfig(playerCount, 5, SHIP_V4)).toEqual(getScaledConfig(playerCount, 1, SHIP_V4))
       }
     })
 
@@ -181,6 +183,55 @@ describe('getScaledConfig', () => {
       const config = rampedConfig(10, 0, 8)
       const scaled = getScaledConfig(4, 8, config)
       expect(scaled.alienMoveIntervalTicks).toBe(1)
+    })
+  })
+
+  describe('chapter arc', () => {
+    const at = (wave: number, players = 1, rush = 0) =>
+      getScaledConfig(players, wave, DEFAULT_DIFFICULTY, players === 1, rush)
+    const fire = (wave: number, players = 1) => at(wave, players).alienShootProbability
+
+    it('opens calmly at every crew size and keeps rising until the bonus wave', () => {
+      for (const players of [1, 2, 3, 4]) {
+        const before = getScaledConfig(players, 1, SHIP_V4).alienShootProbability
+        expect(fire(1, players)).toBeLessThan(before / 5)
+        for (const wave of [2, 3, 4, 5]) expect(fire(wave, players)).toBeGreaterThan(fire(wave - 1, players))
+        // No wave jumps by more than the opening's own steps after wave 3.
+        expect(fire(4, players) / fire(3, players)).toBeLessThan(1.5)
+        expect(fire(8, players)).toBeGreaterThan(fire(7, players))
+      }
+    })
+
+    it('never quickens a fleet in the opening, then does so from wave 4', () => {
+      for (const wave of [1, 2, 3, 6]) expect(peakRush(wave, DEFAULT_DIFFICULTY)).toBe(0)
+      for (const wave of [4, 5, 7, 8, 10, 11]) expect(peakRush(wave, DEFAULT_DIFFICULTY)).toBeGreaterThan(0)
+    })
+
+    it('starts every later chapter easier than it ended and harder than the last one began', () => {
+      for (const players of [1, 4]) {
+        expect(fire(9, players)).toBeLessThan(fire(8, players))
+        for (const wave of [1, 4, 5, 7, 8, 12, 16]) {
+          expect(fire(wave + 8, players)).toBeGreaterThan(fire(wave, players))
+          expect(peakRush(wave + 8, DEFAULT_DIFFICULTY)).toBeGreaterThanOrEqual(peakRush(wave, DEFAULT_DIFFICULTY))
+        }
+      }
+      expect(at(8 * 9)).toEqual(at(8 * 4)) // Growth stops, so a long match stays playable.
+    })
+
+    it('adds the same number of steps per second for the last alien at every crew size', () => {
+      for (const players of [1, 2, 3, 4] as const) {
+        const { speedMult } = DEFAULT_DIFFICULTY.perPlayerCount[players]
+        expect(at(7, players, 1).alienMoveIntervalTicks).toBe(Math.floor(18 / (speedMult + 1)))
+      }
+    })
+
+    it('scales the flagship and the pace of attacks with the crew and the chapter', () => {
+      expect(at(8)).toMatchObject({ flagshipHull: 2.5, attackPace: 1 })
+      expect(at(8, 4).flagshipHull).toBeCloseTo(4.9)
+      expect(at(8, 4).attackPace).toBe(1.75)
+      expect(at(16, 4).flagshipHull).toBeCloseTo(5.9)
+      expect(at(16, 4).attackPace).toBe(2)
+      expect(getScaledConfig(4, 16, SHIP_V4)).toMatchObject({ flagshipHull: 1, attackPace: 1 })
     })
   })
 

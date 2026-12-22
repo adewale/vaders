@@ -324,6 +324,22 @@ test.describe('Matchmake multiplayer', () => {
     const alice = await aliceCtx.newPage()
     const bob = await bobCtx.newPage()
 
+    // The countdown lasts a second, less than a stable screenshot can take.
+    // Pass Alice its first message, then keep the rest back until it is shot.
+    let held: (() => void)[] | undefined
+    let counted = false
+    await alice.routeWebSocket(/\/ws/, (page) => {
+      const server = page.connectToServer()
+      server.onMessage((message) => {
+        if (held) return void held.push(() => page.send(message))
+        page.send(message)
+        if (!counted && message.toString().includes('"status":"countdown"')) {
+          counted = true
+          held = []
+        }
+      })
+    })
+
     try {
       // ── Moment 1: launch screen (Alice, pre-matchmake) ─────────────
       await alice.goto('/')
@@ -363,24 +379,14 @@ test.describe('Matchmake multiplayer', () => {
       // ── Moment 4: mid-countdown (after both readied) ───────────────
       await alice.keyboard.press('Enter')
       await bob.keyboard.press('Enter')
-      await expect(
-        alice
-          .getByTestId('lobby-ready-ticker')
-          .filter({ hasText: /starting in \d/i })
-          .or(alice.getByTestId('game-canvas')),
-      ).toBeVisible({ timeout: 5000 })
-      const countdownVisible = await alice
-        .getByTestId('lobby-ready-ticker')
-        .filter({ hasText: /starting in \d/i })
-        .isVisible()
-        .catch(() => false)
-      if (countdownVisible) {
-        await expect(alice).toHaveScreenshot('matchmake-4-countdown.png', {
-          maxDiffPixelRatio: 0.08, // countdown number changes across the window
-          animations: 'disabled',
-          mask: [alice.getByTestId('room-qr'), alice.locator('[data-testid="homepage-footer"]')],
-        })
-      }
+      await expect(alice.getByTestId('lobby-ready-ticker')).toContainText(/starting in \d/i, { timeout: 5000 })
+      await expect(alice).toHaveScreenshot('matchmake-4-countdown.png', {
+        maxDiffPixelRatio: 0.05,
+        animations: 'disabled',
+        mask: [alice.getByTestId('room-qr'), alice.locator('[data-testid="homepage-footer"]')],
+      })
+      for (const send of held ?? []) send()
+      held = undefined
 
       // ── Moment 5: mid-game (aliens visible, ships visible) ─────────
       await expect(alice.getByTestId('game-canvas')).toBeVisible({ timeout: 10000 })

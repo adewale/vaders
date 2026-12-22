@@ -19,6 +19,7 @@ import { detectAudioTriggers } from '../../client-core/src/audio/triggers'
 import { didFormationStep } from '../../client-core/src/animation/formation'
 import { createHeldKeysTracker } from '../../client-core/src/input/heldKeys'
 import { createShotGate, shotGateTimingFromConfig, canLocalPlayerShoot } from '../../client-core/src/input/shotGate'
+import { fleetRush } from '../../shared/chapter'
 import { DEFAULT_CONFIG } from '../../shared/types'
 import { WebInputAdapter } from './adapters/WebInputAdapter'
 import { WebAudioAdapter } from './adapters/WebAudioAdapter'
@@ -610,6 +611,7 @@ function GameContainer({
       }
     }
     if (triggers.startMusic) audio.startMusic(serverState.wave, triggers.musicTrack)
+    audio.setMusicRush(fleetRush(serverState))
     if (triggers.stopMusic) audio.stopMusic()
   }, [serverState, prevState, playerId, getAudio])
 

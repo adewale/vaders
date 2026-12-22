@@ -164,8 +164,12 @@ export function emitAlienSignals(
   }
 
   if (alien.hp != null && (alien.role === 'core' || alien.role === 'wing')) {
-    // One pip per remaining hit. Even the six-hit core fits its own section.
-    const count = Math.min(alien.hp, Math.floor(sprite.width / 8))
+    // One pip per remaining hit while they fit the section. Heavier armour
+    // shares its hits between the pips, so the row still empties steadily.
+    // One place stays free, or neighbouring sections would read as one bar.
+    const fits = Math.floor(sprite.width / 8) - 1
+    const full = alien.maxHp ?? alien.hp
+    const count = full > fits ? Math.max(1, Math.ceil((alien.hp / full) * fits)) : alien.hp
     const tint = alien.hp === 1 ? '#ff7559' : alien.role === 'core' ? GOLD : '#b1d7ff'
     if (sprite.celActor) {
       commands.push({ type: 'cel', kind: 'flagship-hp', x: cx, y: bottom + 7, count, tint })

@@ -132,10 +132,14 @@ grep -r 'opentui' web/src/           # Should find nothing
 
 | Players | Lives | Alien Speed | Grid |
 |---------|-------|-------------|------|
-| 1 (solo) | 3 | 1.0× | 11×5 |
+| 1 (solo) | 3 | 1.0× | 7×5 → 9×5 → 11×5 |
 | 2 | 5 each | 1.25× | 11×5 |
-| 3 | 5 each | 1.5× | 13×5 |
-| 4 | 5 each | 1.75× | 13×6 |
+| 3 | 5 each | 1.5× | 11×5 |
+| 4 | 5 each | 1.75× | 11×6 |
+
+### Difficulty by wave
+
+Waves 1–3 stay calm. From wave 4 a fleet quickens as it thins (`fleetRush` in `shared/chapter.ts`), wave 6 is a rest and wave 8 is the peak. Each later chapter of eight waves is harder, up to the fourth. Tension must not start before wave 4. Tune the `arc` of `DEFAULT_DIFFICULTY` with the simulator, not by feel: see `specs/difficulty-tuning-spec.md` §8.
 
 ### WebSocket Protocol
 

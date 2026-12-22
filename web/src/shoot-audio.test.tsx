@@ -23,6 +23,7 @@ import type { GameState, Player, PlayerSlot } from '../../shared/types'
 // and tests can reach in to assert / reconfigure per test.
 const playSpy = vi.fn()
 const startMusicSpy = vi.fn()
+const setMusicRushSpy = vi.fn()
 const shootSpy = vi.fn()
 const sendSpy = vi.fn()
 const updateInputSpy = vi.fn()
@@ -72,6 +73,7 @@ vi.mock('./adapters/WebAudioAdapter', () => {
     setCelMode = vi.fn()
     play = playSpy
     startMusic = startMusicSpy
+    setMusicRush = setMusicRushSpy
     stopMusic = vi.fn()
     resume = vi.fn()
     setMuted = vi.fn()
@@ -195,6 +197,20 @@ describe('local shoot audio wiring', () => {
     view.rerender(<App />)
     expect(startMusicSpy).toHaveBeenLastCalledWith(8, 'normal')
     expect(playSpy).toHaveBeenCalledWith('rescue')
+  })
+
+  it('passes the pace of a thinning fleet to the music', () => {
+    const p1 = makePlayer()
+    const full = makeState({ wave: 7, players: { p1 }, march: { fleet: 4 }, entities: [] })
+    const alien = { kind: 'alien', type: 'crab', y: 5, row: 0, col: 0, points: 20, entering: false } as const
+    const fleet = [1, 2, 3, 4].map((n) => ({ ...alien, id: `e_${n}`, x: n * 9, alive: true }))
+    setConnection({ prevState: null, serverState: { ...full, entities: fleet }, playerId: 'p1' })
+    navigateToRoom()
+    const view = render(<App />)
+    expect(setMusicRushSpy).toHaveBeenLastCalledWith(0)
+    setConnection({ prevState: null, serverState: { ...full, entities: fleet.slice(2) }, playerId: 'p1' })
+    view.rerender(<App />)
+    expect(setMusicRushSpy).toHaveBeenLastCalledWith(0.25)
   })
 
   it('plays local shoot audio with panX≈0 when local player is centred (x=60)', () => {

@@ -809,8 +809,9 @@ describe('playable difficulty overrides', () => {
 
   test('checks base probabilities, the highest ramped rate and integral tick limits', () => {
     const config = structuredClone(DEFAULT_DIFFICULTY)
+    delete config.arc
     config.waveRamp.shootPctPerWave = 4
-    expect(validateDifficultyConfig(config)).toEqual([]) // The default peaks at 0.028 × 29 = 0.812
+    expect(validateDifficultyConfig(config)).toEqual([]) // The default peaks at 0.0288 × 29 = 0.835
     config.perPlayerCount[4].shootMult = 2.5 // A higher override reaches 0.040 × 29 = 1.16
     expect(validateDifficultyConfig(config)).toContain('perPlayerCount.4 shot probability exceeds 1')
     config.waveRamp.shootPctPerWave = 0
@@ -824,5 +825,28 @@ describe('playable difficulty overrides', () => {
         'waveRamp.maxWaveForRamp must be an integer',
       ]),
     )
+  })
+
+  test('checks every field of an optional chapter arc', () => {
+    const config = structuredClone(DEFAULT_DIFFICULTY)
+    delete config.arc
+    expect(validateDifficultyConfig(config)).toEqual([])
+    expect(validateDifficultyConfig({ ...config, arc: null })).toEqual(['arc must be an object'])
+    const { arc } = DEFAULT_DIFFICULTY
+    for (const key of Object.keys(arc!)) {
+      for (const bad of [-1, Number.NaN, 'fast', undefined]) {
+        const issues = validateDifficultyConfig({ ...config, arc: { ...arc, [key]: bad } })
+        expect(issues.join()).toContain(`arc.${key}`)
+      }
+    }
+    expect(validateDifficultyConfig({ ...config, arc: { ...arc, rush: [0, 1] } })).toEqual([
+      'arc.rush must list 8 finite numbers >= 0',
+    ])
+  })
+
+  test('rejects an arc whose last alien would fire on every tick', () => {
+    const config = structuredClone(DEFAULT_DIFFICULTY)
+    config.arc!.rushFire = 20
+    expect(validateDifficultyConfig(config)).toContain('perPlayerCount.4 shot probability exceeds 1')
   })
 })

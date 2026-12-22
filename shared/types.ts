@@ -161,6 +161,7 @@ export interface AlienEntity {
   role?: AlienRole
   flight?: Flight
   hp?: number
+  maxHp?: number // Armour at launch, when it can exceed one pip per hit
   hitTick?: number // Last non-lethal armour hit
   beamUntil?: number
   captive?: PlayerSlot
@@ -388,9 +389,14 @@ export interface ScaledConfig {
   alienRows: number // Grid rows (5-6 based on player count)
   lives: number // Starting lives per player (3 solo, 5 coop with DEFAULT_DIFFICULTY)
   barriers: number // Number of barriers placed at game start
+  flagshipHull: number // Multiplies the hits each flagship section takes
+  attackPace: number // Divides the ticks between raids and flagship volleys
 }
 
 // ─── Difficulty Config ────────────────────────────────────────────────────────
+
+/** Encounters in a chapter, from First Contact to The Flagship. */
+export const CHAPTER_WAVES = 8
 
 /** Complete difficulty tuning surface. One document = one named config. */
 export interface DifficultyConfig {
@@ -417,20 +423,47 @@ export interface DifficultyConfig {
     shootPctPerWave: number // 0 = current behavior
     maxWaveForRamp: number // ramp caps here (classic SI capped at wave 8)
   }
+  /** Shape of the eight-wave chapter. Absent in configs before ship-v5. */
+  arc?: DifficultyArc
 }
 
-/** ship-v4 introduces centred solo waves of 7, 9, then 11 columns. */
+/**
+ * Tension across a chapter, and how much of it each later chapter adds.
+ * "Rush" is how much an encounter quickens as its fleet is destroyed:
+ * 0 keeps a steady march, 1 adds the full solo speed for the last alien.
+ */
+export interface DifficultyArc {
+  opening: number[] // Fire multipliers for a match's first waves, whose fleets never quicken
+  fire: number[] // Fire multiplier for each of the eight encounters
+  rush: number[] // Peak rush for each of the eight encounters
+  rushFire: number // Extra fire per unit of current rush
+  chapterFire: number // Extra fire per completed chapter, as a fraction
+  chapterRush: number // Extra rush per completed chapter, as a fraction
+  maxChapters: number // Completed chapters after which the growth stops
+  flagshipHull: number // Hull multiplier for a solo first flagship
+  flagshipHullPerPlayer: number // Added to that multiplier per teammate
+  flagshipHullPerChapter: number // The same for each completed chapter
+  attackPacePerPlayer: number // More frequent raids and volleys per teammate, as a fraction
+  attackPacePerChapter: number // The same for each completed chapter
+  repairShelters: boolean // Rebuild every shelter after a flagship
+}
+
+/**
+ * ship-v5 keeps the first three waves calm, then builds to the flagship with
+ * a rest at each bonus wave. Every later chapter starts and peaks higher.
+ * Measured in specs/difficulty-tuning-spec.md §8.
+ */
 export const DEFAULT_DIFFICULTY: DifficultyConfig = {
-  name: 'ship-v4',
+  name: 'ship-v5',
   base: {
     alienShootRate: 0.016, // matches DEFAULT_CONFIG.baseAlienShootRate
     alienMoveIntervalTicks: 18, // matches DEFAULT_CONFIG.baseAlienMoveIntervalTicks
   },
   perPlayerCount: {
     1: { speedMult: 1.0, shootMult: 1.0, cols: 11, rows: 5, lives: 3, barriers: 3 }, // base rate
-    2: { speedMult: 1.25, shootMult: 1.25, cols: 11, rows: 5, lives: 5, barriers: 4 },
-    3: { speedMult: 1.5, shootMult: 1.5, cols: 11, rows: 5, lives: 5, barriers: 4 },
-    4: { speedMult: 1.75, shootMult: 1.75, cols: 11, rows: 6, lives: 5, barriers: 4 },
+    2: { speedMult: 1.25, shootMult: 1.4, cols: 11, rows: 5, lives: 5, barriers: 4 },
+    3: { speedMult: 1.5, shootMult: 1.6, cols: 11, rows: 5, lives: 5, barriers: 4 },
+    4: { speedMult: 1.75, shootMult: 1.8, cols: 11, rows: 6, lives: 5, barriers: 4 },
   },
   livesMode: 'shared',
   waveRamp: {
@@ -438,6 +471,21 @@ export const DEFAULT_DIFFICULTY: DifficultyConfig = {
     speedPctPerWave: 0,
     shootPctPerWave: 0,
     maxWaveForRamp: 8,
+  },
+  arc: {
+    opening: [0.15, 0.35, 0.65], // a calm first three waves
+    fire: [0.6, 0.8, 0.9, 0.85, 1, 1, 1.1, 1.4],
+    rush: [0, 0.3, 0.4, 0.4, 0.55, 0, 1, 0.6], // the last aliens hurry from wave 4
+    rushFire: 0.8,
+    chapterFire: 0.5,
+    chapterRush: 0.3,
+    maxChapters: 3,
+    flagshipHull: 2.5, // 15 hits for the core, 8 for each wing
+    flagshipHullPerPlayer: 0.8,
+    flagshipHullPerChapter: 1.0,
+    attackPacePerPlayer: 0.25,
+    attackPacePerChapter: 0.25,
+    repairShelters: true,
   },
 }
 
@@ -507,6 +555,36 @@ export function validateDifficultyConfig(value: unknown): string[] {
     if (!isFinitePositive(waveRamp.maxWaveForRamp)) issues.push('waveRamp.maxWaveForRamp must be a finite number > 0')
   }
 
+  if (c.arc !== undefined) {
+    const arc = c.arc as Record<string, unknown> | null
+    if (typeof arc !== 'object' || arc === null) {
+      issues.push('arc must be an object')
+    } else {
+      if (!Array.isArray(arc.opening) || !arc.opening.every(isFiniteNonNegative))
+        issues.push('arc.opening must list finite numbers >= 0')
+      for (const key of ['fire', 'rush'] as const) {
+        const values = arc[key]
+        if (!Array.isArray(values) || values.length !== CHAPTER_WAVES || !values.every(isFiniteNonNegative))
+          issues.push(`arc.${key} must list ${CHAPTER_WAVES} finite numbers >= 0`)
+      }
+      for (const key of [
+        'rushFire',
+        'chapterFire',
+        'chapterRush',
+        'flagshipHullPerPlayer',
+        'flagshipHullPerChapter',
+        'attackPacePerPlayer',
+        'attackPacePerChapter',
+      ] as const) {
+        if (!isFiniteNonNegative(arc[key])) issues.push(`arc.${key} must be a finite number >= 0`)
+      }
+      if (!isFiniteNonNegative(arc.maxChapters) || !Number.isSafeInteger(arc.maxChapters))
+        issues.push('arc.maxChapters must be an integer >= 0')
+      if (!isFinitePositive(arc.flagshipHull)) issues.push('arc.flagshipHull must be a finite number > 0')
+      if (typeof arc.repairShelters !== 'boolean') issues.push('arc.repairShelters must be a boolean')
+    }
+  }
+
   if (issues.length) return issues
 
   const config = value as DifficultyConfig
@@ -518,6 +596,14 @@ export function validateDifficultyConfig(value: unknown): string[] {
   ) {
     issues.push('waveRamp.soloStartCols must be an integer between 1 and the solo grid width')
   }
+  // The most the arc can ever multiply fire by: the last chapter's last alien.
+  const { arc } = config
+  const growth = (perChapter: number) => 1 + perChapter * (arc?.maxChapters ?? 0)
+  const arcFire = arc
+    ? Math.max(...arc.opening, ...arc.fire) *
+      growth(arc.chapterFire) *
+      (1 + arc.rushFire * Math.max(...arc.rush) * growth(arc.chapterRush))
+    : 1
   if (alienShootRate > 1) issues.push('base.alienShootRate must be at most 1')
   if (!Number.isSafeInteger(alienMoveIntervalTicks)) issues.push('base.alienMoveIntervalTicks must be an integer')
   if (!Number.isSafeInteger(maxWaveForRamp)) issues.push('waveRamp.maxWaveForRamp must be an integer')
@@ -538,7 +624,7 @@ export function validateDifficultyConfig(value: unknown): string[] {
       issues.push(`${path}.barriers exceeds screen width`)
     }
     const ramp = maxWaveForRamp - 1
-    const chance = alienShootRate * (entry.shootMult * (1 + shootPctPerWave * ramp))
+    const chance = alienShootRate * (entry.shootMult * (1 + shootPctPerWave * ramp)) * arcFire
     if (!Number.isFinite(chance) || chance > 1) issues.push(`${path} shot probability exceeds 1`)
     if (
       !Number.isFinite(entry.speedMult * (1 + speedPctPerWave * ramp)) ||
@@ -604,6 +690,11 @@ export interface GameState {
     notice?: ChapterNotice
     disruptedUntil?: number
     salvo?: FlagshipSalvo
+  }
+  // Present while a fleet that quickens is in play (see fleetRush).
+  march?: {
+    fleet: number // Aliens in the formation at the start of the wave
+    at?: number // Tick of the last formation step
   }
   roomCode: string // 6-char base36 (0-9, A-Z) user-visible room code
   mode: 'solo' | 'coop'

@@ -83,10 +83,14 @@ TUI and browser players can share the same room. The server is authoritative at 
 
 Solo games start with seven centred columns of five aliens. Wave 2 adds a
 column on each side for nine columns. Wave 3 introduces the full eleven.
-Each occupied column in the classic formation keeps its 1.6% chance to fire per tick.
 
-Co-op games start at full width. Each additional player adds 25% of the
-solo alien fire rate. The room and simulator use the final roster to
+The first three waves are calm. From wave 4 a fleet marches and fires faster as
+it thins, and the browser's music follows. Wave 6 is a bonus round and wave 8 is
+the flagship. Shelters are then rebuilt, and each later set of eight waves is
+harder, up to the fourth.
+
+Co-op games start at full width. Bigger crews face more fire, more frequent
+raids and a tougher flagship. The room and simulator use the final roster to
 distribute ships.
 
 ### The first chapter
@@ -158,8 +162,8 @@ CI mode skips the platform-specific visual snapshots.
 
 ### Difficulty and rematches
 
-The simulator defaults to `ship-v4`. Use `--configs ship-v3,ship-v4` to
-compare the previous and current openings with the same bots. Live
+The simulator defaults to `ship-v5`. Use `--configs ship-v4,ship-v5` to
+compare the previous and current curves with the same bots. Live
 overrides must leave space for a move in both directions.
 
 Choose **Leave** to exit individually. To end a team game, press **X** and
