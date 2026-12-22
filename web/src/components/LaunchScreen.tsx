@@ -5,8 +5,8 @@ import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuBackground } from './MenuBackground'
 import { ArtStyleButton, useArtStyle } from './ArtStyle'
 import { CelHeading } from './CelHeading'
-import { PlayerShipIcon } from './PlayerShipIcon'
 import { AlienParade } from './AlienParade'
+import { LaunchHeroes } from './LaunchHeroes'
 import { BUILD_INFO } from '../buildInfo'
 
 interface LaunchScreenProps {
@@ -306,6 +306,7 @@ export function LaunchScreen({
   return (
     <MenuBackground>
       {!cel && <style>{STYLESHEET}</style>}
+      {cel && !touch && <LaunchHeroes />}
       <div
         className="vaders-screen launch-screen"
         style={
@@ -661,7 +662,7 @@ function MenuItem({
           {!touch && <span className="choice-number">{hotkey}</span>}
           <strong>{label}</strong>
           {!touch && <span className="choice-explainer">{desc}</span>}
-          {selected && !touch && <PlayerShipIcon slot={1} />}
+          {selected && !touch && <span className="choice-cursor" data-testid="menu-cursor" aria-hidden="true" />}
         </>
       ) : touch ? (
         label

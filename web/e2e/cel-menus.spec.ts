@@ -7,7 +7,7 @@ test('Cel and Classic carry through the keyboard menu, help and return to launch
   const logo = page.getByTestId('vaders-logo')
   await expect(logo.locator('canvas')).toHaveAttribute('data-painted', 'true')
   await page.keyboard.press('ArrowDown')
-  await expect(page.getByTestId('menu-item').nth(1).getByTestId('player-ship-icon')).toBeVisible()
+  await expect(page.getByTestId('menu-item').nth(1).getByTestId('menu-cursor')).toBeVisible()
   await page.keyboard.press('?')
   const help = page.getByTestId('controls-cheatsheet')
   await expect(help.locator('canvas')).toHaveAttribute('data-painted', 'true')

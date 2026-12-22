@@ -37,9 +37,9 @@ const hulls: Record<string, string> = {
   crab: '#ffb43a',
   squid: '#f2503c',
   diver: '#f0563a',
-  hunter: '#62a8f2',
-  escort: '#ec4a83',
-  weaver: '#4bd3ea',
+  hunter: '#fb417d',
+  escort: '#6f6cf5',
+  weaver: '#ffd83d',
   splitter: '#a77bf0',
   commander: '#ffc52e',
   captor: '#a77bf0',
@@ -62,6 +62,9 @@ export function celSaucer(tick: number): CelActor {
 
 let sheet: HTMLImageElement | HTMLCanvasElement | OffscreenCanvas | undefined
 const joined = new Set([...flagship, ...reactor])
+const seamless = new Set([...joined].map((index) => tiles[index]))
+// The drawings before their rim, which is cut flat at the edge of a tile.
+let bare: HTMLImageElement | undefined
 let loading: Promise<void> | undefined
 
 /** Keep the bitmap paint path active until the complete sheet is usable. */
@@ -83,6 +86,7 @@ async function decodeSheet(): Promise<void> {
     image.src = sheetUrl
     await image.decode()
     if (image.naturalWidth === columns * tileWidth && image.naturalHeight === rows * tileHeight) {
+      bare = image
       sheet = image
       sheet = rimmed(image) ?? image
     }
@@ -181,9 +185,69 @@ export function drawCelActor(
     }
   }
   try {
-    ctx.drawImage(sheet, actor.sx, actor.sy, tileWidth, tileHeight, x, y, width, height)
+    // Sample just inside the tile, or its neighbour leaves a hairline along the
+    // edge. The flagship's sections run to their edges, so they need all of it.
+    const inset = seamless.has(actor) ? 0 : 0.5
+    ctx.drawImage(
+      sheet,
+      actor.sx + inset,
+      actor.sy + inset,
+      tileWidth - 2 * inset,
+      tileHeight - 2 * inset,
+      x,
+      y,
+      width,
+      height,
+    )
   } catch {
     // An unusable image must not break the game loop. Revert to bitmaps next frame.
     sheet = undefined
+  }
+}
+
+const shapes = new Map<string, TileCanvas>()
+
+/** The actor's outline filled with one flat colour. There are only a few players, so keep them all. */
+function shape(image: CanvasImageSource, actor: CelActor, color: string) {
+  const key = `${actor.sx},${actor.sy},${color}`
+  const cached = shapes.get(key)
+  if (cached) return cached
+  const canvas = makeCanvas()
+  const ctx = canvas.getContext('2d')
+  if (!ctx || !('drawImage' in ctx)) return
+  ctx.drawImage(image, actor.sx, actor.sy, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, tileWidth, tileHeight)
+  shapes.set(key, canvas)
+  return canvas
+}
+
+/** A flat band of colour around an actor, with an ink edge. Draw it before the actor itself. */
+export function drawCelHalo(
+  ctx: CanvasRenderingContext2D,
+  actor: CelActor,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: string,
+  reach: number,
+): void {
+  if (!bare) return
+  try {
+    for (const [tint, r] of [
+      ['#100e25', reach + RIM_WIDTH / 2 + 1.4],
+      [color, reach + RIM_WIDTH / 2],
+    ] as const) {
+      const solid = shape(bare, actor, tint)
+      if (!solid) return
+      for (let i = 0; i < 24; i++) {
+        const turn = (i * Math.PI) / 12
+        ctx.drawImage(solid, x + Math.cos(turn) * r, y + Math.sin(turn) * r, width, height)
+      }
+    }
+  } catch {
+    // The number plates still tell the ships apart.
   }
 }

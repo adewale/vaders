@@ -34,27 +34,27 @@ function rivet(ctx: Context, x: number, y: number, r: number) {
 
 function flank(ctx: Context) {
   // Recessed armour behind the roof bevel and down the inside of the arch.
-  path(ctx, 'M22 5 L32 16 V44 H22Z', '#238268')
-  path(ctx, 'M23 9 L26 14 V40 L23 43Z', '#6fdd84')
-  path(ctx, 'M26 24 H32 M26 29 H32 M26 34 H32', null, 2.3, '#21414a')
-  path(ctx, 'M42 -45 L54 -25 68 -14 68 25 M39 18 L67 16 M68 -14 L89 -18', null, 2.1, '#21414a')
-  path(ctx, 'M70 -12 L86 -15 86 5 78 8Z', '#6fdd84')
+  path(ctx, 'M22 5 L32 16 V44 H22Z', '#4d5c94')
+  path(ctx, 'M23 9 L26 14 V40 L23 43Z', '#b3c3ea')
+  path(ctx, 'M26 24 H32 M26 29 H32 M26 34 H32', null, 2.3, '#2b3158')
+  path(ctx, 'M42 -45 L54 -25 68 -14 68 25 M39 18 L67 16 M68 -14 L89 -18', null, 2.1, '#2b3158')
+  path(ctx, 'M70 -12 L86 -15 86 5 78 8Z', '#b3c3ea')
   path(ctx, 'M36 25 L91 24 91 39 36 39Z', '#1d2739', 2.5)
   path(ctx, 'M38 37 L44 27 H54 L48 37Z M55 37 L61 27 H71 L65 37Z M72 37 L78 27 H88 L82 37Z', '#ffbe27')
   rivet(ctx, 76, 16, 2.8)
   rivet(ctx, 52, -13, 2.6)
-  path(ctx, 'M55 -37 L67 -24 M51 -38 L58 -30 M82 10 L76 6', null, 1.5, '#446753')
+  path(ctx, 'M55 -37 L67 -24 M51 -38 L58 -30 M82 10 L76 6', null, 1.5, '#5b678f')
 }
 
 const OUTLINE = 'M-93 -20 L-65 -48 H65 L93 -20 V48 H21 V-2 H-21 V48 H-93Z'
 
 function plating(ctx: Context) {
-  path(ctx, OUTLINE, '#183f4c', 4.5)
-  path(ctx, 'M-90 37 V-18 L-60 -47 H60 L90 -18 V37 H36 V15 L19 -6 H-19 L-36 15 V37Z', '#3cba73', 3.5)
-  path(ctx, 'M-86 -18 L-58 -45 H59 L83 -22 -62 -27 -86 -6Z', '#a4e672')
-  path(ctx, 'M-84 -19 L-58 -45 H53 L-50 -40 -70 -25Z', '#e2ffac')
-  path(ctx, 'M-88 24 H-68 V-7 L-43 -21 H67 V24 H88 V35 H40 V13 L21 -9 H-21 L-40 13 V35 H-88Z', '#238268')
-  path(ctx, 'M-52 -23 H52 L66 -12 57 -7 H-57 L-66 -12Z', '#45bf70')
+  path(ctx, OUTLINE, '#262c52', 4.5)
+  path(ctx, 'M-90 37 V-18 L-60 -47 H60 L90 -18 V37 H36 V15 L19 -6 H-19 L-36 15 V37Z', '#7f92c4', 3.5)
+  path(ctx, 'M-86 -18 L-58 -45 H59 L83 -22 -62 -27 -86 -6Z', '#c3d2f3')
+  path(ctx, 'M-84 -19 L-58 -45 H53 L-50 -40 -70 -25Z', '#f4f8ff')
+  path(ctx, 'M-88 24 H-68 V-7 L-43 -21 H67 V24 H88 V35 H40 V13 L21 -9 H-21 L-40 13 V35 H-88Z', '#4d5c94')
+  path(ctx, 'M-52 -23 H52 L66 -12 57 -7 H-57 L-66 -12Z', '#93a6d6')
   for (const side of [-1, 1]) {
     ctx.save()
     ctx.scale(side, 1)
@@ -62,7 +62,7 @@ function plating(ctx: Context) {
     ctx.restore()
   }
 
-  path(ctx, 'M-28 -41 H28 L36 -29 24 -10 H-24 L-36 -29Z', '#166062', 2.8)
+  path(ctx, 'M-28 -41 H28 L36 -29 24 -10 H-24 L-36 -29Z', '#232a55', 2.8)
 }
 
 // Damage, drawn on a 38 x 50 cell. A first hit gouges the paint. A second
@@ -97,22 +97,22 @@ function scorch(ctx: Context, { offsetX: col, offsetY: row, health }: BarrierSeg
   ctx.scale(flip, 1)
   if (health === 3) {
     ctx.rotate(cut * 0.4 - 0.9)
-    path(ctx, 'M-12 1 L-4 -3 9 -2 13 0 5 3 -5 3Z', '#17534f', 1.6)
-    path(ctx, 'M-9 4.6 L-3 5 6 4.8 11 2.6 6 6.4 -4 6.8Z', '#c4f48a')
-    path(ctx, 'M-4 -7 L5 -8 9 -7 2 -6Z', '#17534f')
+    path(ctx, 'M-12 1 L-4 -3 9 -2 13 0 5 3 -5 3Z', '#3a4678', 1.6)
+    path(ctx, 'M-9 4.6 L-3 5 6 4.8 11 2.6 6 6.4 -4 6.8Z', '#f4f8ff')
+    path(ctx, 'M-4 -7 L5 -8 9 -7 2 -6Z', '#3a4678')
   } else {
     const size = health === 2 ? 0.74 : 1.08
     ctx.scale(size, size)
     path(ctx, CRACKS[cut], INK)
     // A lit burr below the hole, then the wall of the plate, then the dark.
     ctx.translate(0.8, 1.8)
-    path(ctx, HOLES[cut], health === 2 ? '#b4ea7c' : '#ff9436')
+    path(ctx, HOLES[cut], health === 2 ? '#dbe6ff' : '#ff9436')
     ctx.translate(-0.8, -1.8)
     path(ctx, HOLES[cut], '#0f1b33', 1.8)
     ctx.clip(new Path2D(HOLES[cut]))
     if (health === 2) {
       ctx.translate(1.5, 4)
-      path(ctx, HOLES[cut], '#1b4c55')
+      path(ctx, HOLES[cut], '#2d3768')
     } else {
       path(ctx, cut % 2 ? 'M-15 5 L15 -4' : 'M-3 -14 L5 14', null, 3.6, '#2f4663')
       path(ctx, 'M-9 11 Q-5 4 -1 6 Q4 2 8 9 L4 13Z', '#d8452a')
@@ -127,9 +127,9 @@ function tornEdge(ctx: Context, col: number, row: number) {
   ctx.save()
   ctx.translate(col * 38 - 95, row * 50 - 50)
   const edge = 'M0 0 H11 L16 -3 19 0 H38 V17 L41 22 38 26 V50 H22 L19 53 14 50 H0 V36 L-3 28 0 25Z'
-  path(ctx, edge, null, 9, '#164d4c')
+  path(ctx, edge, null, 9, '#2b3565')
   path(ctx, edge, null, 5)
-  path(ctx, 'M7 -4 L16 -7 12 -4Z M41 27 L45 22 41 35Z M29 53 L19 57 23 53Z M-4 17 L-7 28 -4 24Z', '#9ccd67')
+  path(ctx, 'M7 -4 L16 -7 12 -4Z M41 27 L45 22 41 35Z M29 53 L19 57 23 53Z M-4 17 L-7 28 -4 24Z', '#b3c3ea')
   ctx.restore()
 }
 
@@ -197,7 +197,7 @@ function shear(ctx: Context, missing: BarrierSegment[], serial: number) {
     holes += `M${trace(outline)}Z`
   }
   ctx.save()
-  path(ctx, holes, '#1f7560', 4)
+  path(ctx, holes, '#5a6aa3', 4)
   ctx.clip(new Path2D(holes))
   ctx.translate(-1.6, -6.4)
   path(ctx, holes, null, 3.6)
@@ -233,7 +233,7 @@ export function drawShelter(
   }
   ctx.save()
   ctx.transform(1.05, 0, 0.04, 1, -1, -16)
-  ctx.fillStyle = '#c2ff8c'
+  ctx.fillStyle = '#ffe27a'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
   ctx.font = `italic 900 28px ${CEL_TYPE}`

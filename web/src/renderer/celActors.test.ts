@@ -83,7 +83,9 @@ it('keeps the fallback on failure or wrong dimensions and shares a retry across 
   expect(celActorsReady()).toBe(true)
   expect(decode).toHaveBeenCalledTimes(3)
   drawCelActor(ctx, celPilot(1, 0), 10.25, 20, 28, 16)
-  expect(drawImage).toHaveBeenCalledWith(expect.objectContaining({ src: sheetUrl }), 0, 192, 112, 64, 10.25, 20, 28, 16)
+  // Half a pixel inside the tile, so its neighbour can't bleed in.
+  const tile = [0.5, 192.5, 111, 63]
+  expect(drawImage).toHaveBeenCalledWith(expect.objectContaining({ src: sheetUrl }), ...tile, 10.25, 20, 28, 16)
   drawImage.mockImplementationOnce(() => {
     throw new Error('image unavailable')
   })

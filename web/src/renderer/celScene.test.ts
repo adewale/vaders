@@ -4,6 +4,8 @@ import { createAlienFormation, createBarrierSegments, LAYOUT, type GameState } f
 import { coopBullet, coopState } from '../testing/coopFixture'
 import { buildDrawCommands, CELL_H, CELL_W, resetEffects, setReduceMotion } from './canvasRenderer'
 import * as actors from './celActors'
+import { CEL_CHIPS } from './celHudArt'
+import { PIXEL_ART } from '../../../client-core/src/sprites/bitmaps'
 
 beforeEach(() => {
   vi.spyOn(actors, 'celActorsReady').mockReturnValue(true)
@@ -207,4 +209,27 @@ it('keeps one steady score line on desktop, and lets the saucer cross in front o
     expect(passing.ship).toBeGreaterThan(-1)
     expect(passing.at > passing.ship).toBe(scale > 1)
   }
+})
+
+it('rings each covered ship in its own colour and never moves a hull to do it', () => {
+  const state = coopState(4)
+  const pilots = Object.values(state.players)
+  const halos = (xs: number[]) => {
+    pilots.forEach((p, i) => {
+      p.x = xs[i]
+    })
+    const hulls = draw(state).filter((c) => c.type === 'sprite' && c.pixels === PIXEL_ART.player)
+    expect(hulls).toHaveLength(4)
+    return hulls.map((c) => (c.type === 'sprite' ? { x: c.x / CELL_W + 3, ...c.halo } : undefined))
+  }
+  expect(halos([10, 30, 50, 70]).every((h) => h?.width === undefined)).toBe(true)
+  // Drawn 1, 3, 4, then the local ship 2 on top. The deeper the wider.
+  const pile = halos([40, 40, 40, 40])
+  expect(pile.map((h) => h?.x)).toEqual([40, 40, 40, 40])
+  expect(pile.map((h) => h?.color)).toEqual([CEL_CHIPS[1][0], CEL_CHIPS[3][0], CEL_CHIPS[4][0], undefined])
+  const widths = pile.slice(0, 3).map((h) => h?.width ?? 0)
+  expect(widths[0]).toBeGreaterThan(widths[1])
+  expect(widths[1]).toBeGreaterThan(widths[2])
+  // Contact starts thin, so a ship passing by doesn't flash.
+  expect(halos([46.9, 40, 80, 100])[0]?.width).toBeLessThan(0.3)
 })

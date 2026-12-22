@@ -11,6 +11,9 @@ collision rules are shared with Classic.
   and the 16 reactor frames to their cells. The browser uses the shared
   formation pose and paints each ship inside its ordinary logical rectangle.
   While the sheet loads, the original bitmaps remain playable.
+- `heroes.webp` holds the launch screen's large cast, from the same drawings.
+- Our side is pale metal, theirs is solid colour. Keep a new enemy clear of the
+  four player colours, and give it a face of its own.
 - The three `sky-*.webp` paintings are the background plates from the concept
   film. The blue planet spans waves 1–5, the red system 6–7 and the orbital
   station wave 8. The cycle repeats. Only the current painting and a new one
@@ -40,6 +43,8 @@ needs no art tools. From the repository root, with Node and
 ```sh
 node art/cel/actors.cjs
 node art/cel/actors.cjs --check
+node art/cel/heroes.cjs
+node art/cel/heroes.cjs --check
 ```
 
 To regenerate the MP3 files and cue table, use Python with NumPy and SciPy,

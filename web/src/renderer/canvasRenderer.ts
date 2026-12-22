@@ -38,7 +38,17 @@ import { ShootingStarSystem } from './shootingStars'
 import { getDistantPlanetImage, getDistantPlanetPosition, DISTANT_PLANET_ALPHA } from './distantPlanet'
 import { getBitmapImage, getFleetMask } from './spriteAtlas'
 import { alienTile, pilotTile, saucerTile } from './fleet'
-import { type CelActor, celActorsReady, celAlien, celHull, celPilot, celSaucer, drawCelActor } from './celActors'
+import { CEL_CHIPS } from './celHudArt'
+import {
+  type CelActor,
+  celActorsReady,
+  celAlien,
+  celHull,
+  celPilot,
+  celSaucer,
+  drawCelActor,
+  drawCelHalo,
+} from './celActors'
 import { displayedWave } from './celHud'
 import { type ArtStyle, type CelCommand, diveBank, paintCel } from './celScene'
 import { getSchemeOverride, getCurrentScheme } from './colorSchemes'
@@ -89,6 +99,7 @@ export type DrawCommand =
       color: string
       celActor?: CelActor
       bank?: number
+      halo?: { color: string; width: number }
       fleetTile?: number
       fleetFlash?: number
       gradientColors?: { bright: string; dark: string }
@@ -1093,7 +1104,7 @@ export function buildDrawCommands(
     .filter((p) => p.alive)
     .sort((a, b) => Number(a.id === playerId) - Number(b.id === playerId) || a.slot - b.slot)
   const engineTick = effectTick
-  for (const player of ships) {
+  for (const [index, player] of ships.entries()) {
     // A respawn re-arms the death effect for the next life.
     seenDeadPlayerIds.delete(player.id)
 
@@ -1137,6 +1148,7 @@ export function buildDrawCommands(
       height: spriteH,
       pixels: PIXEL_ART.player,
       celActor: inked ? celPilot(player.slot, effectTick) : undefined,
+      halo: inked ? stackHalo(player, ships.slice(index + 1), smallScreen) : undefined,
       fleetTile: pilotTile(fleetWave, player.slot),
       fleetFlash: isInvuln ? tint : undefined,
       color: isInvuln ? blendHex(baseColor, '#ffffff', tint) : baseColor,
@@ -2221,6 +2233,25 @@ function cycleGradient(
   }
 }
 
+/**
+ * Ships can share a cell, and hulls never leave their hitbox to make room.
+ * Each one behind wears a thin band of its own colour instead. Where ships
+ * coincide the band moves out a step for every ship drawn over it, so a pile
+ * shows as rings around the ship in front.
+ */
+function stackHalo(player: Player, over: Player[], small: boolean) {
+  let contact = 0
+  let depth = 0
+  for (const other of over) {
+    const apart = Math.abs(player.x - other.x)
+    // Both terms grow from nothing, so a passing ship never makes a band pop.
+    contact = Math.max(contact, Math.min(1, (LAYOUT.PLAYER_WIDTH - apart) / 2))
+    depth += Math.max(0, 1 - apart / 2.5)
+  }
+  const width = Math.max(contact, depth) * (small ? 3.8 : 2.9)
+  return width > 0 ? { color: CEL_CHIPS[player.slot][0], width } : undefined
+}
+
 /** The wave title sweeps in as its hold begins and is gone before the first playing tick. */
 function celAnnounceCommand(state: GameState, wave: number, lerpT: number, small: boolean): DrawCommand {
   const left = Math.max(0, (state.wipeTicksRemaining ?? 0) + 1 - lerpT)
@@ -2451,6 +2482,9 @@ function renderSprite(ctx: CanvasRenderingContext2D, cmd: Extract<DrawCommand, {
       ctx.translate(cx, cy)
       ctx.rotate(cmd.bank)
       ctx.translate(-cx, -cy)
+    }
+    if (cmd.halo) {
+      drawCelHalo(ctx, cmd.celActor, cmd.x, cmd.y, cmd.width, cmd.height, cmd.halo.color, cmd.halo.width)
     }
     drawCelActor(ctx, cmd.celActor, cmd.x, cmd.y, cmd.width, cmd.height, cmd.fleetFlash)
     if (cmd.bank) ctx.restore()

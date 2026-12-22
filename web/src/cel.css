@@ -112,6 +112,8 @@
 .cel-ui .parade { width: 100%; }
 
 /* Launch */
+.launch-heroes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cel-ui .launch-heroes + .launch-screen { position: relative; }
 .cel-ui .launch-screen { gap: clamp(7px, 1.45dvh, 17px); }
 .cel-ui .cel-title { width: min(100%, 86dvh, 830px); margin: 0; }
 .cel-ui .player-name {
@@ -183,13 +185,24 @@
 }
 .cel-ui .launch-options [data-selected="true"] .choice-number { color: #981e34; }
 .cel-ui [data-selected="true"] .choice-explainer { color: #4c2635; }
-.cel-ui .launch-options .pilot-icon {
+.cel-ui .launch-options .choice-cursor {
   position: absolute;
-  left: -60px;
-  width: clamp(46px, 7dvh, 62px);
-  height: auto;
-  transform: rotate(90deg);
+  left: -54px;
+  width: 52px;
+  height: 34px;
+  filter: drop-shadow(0 3px 0 #ac3038) drop-shadow(0 0 1px var(--ink)) drop-shadow(0 0 1.5px var(--ink));
+  animation: choice-nudge .7s steps(4) infinite alternate;
 }
+.cel-ui .choice-cursor::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#fff6a0, #ffd43f 50%, #ff9a2c);
+  clip-path: polygon(6% 0, 24% 0, 42% 50%, 18% 100%, 0 100%, 24% 50%, 6% 0, 50% 0, 74% 0, 96% 50%, 68% 100%, 44% 100%, 72% 50%, 50% 0);
+}
+@keyframes choice-nudge { to { translate: 15px 0; } }
+.cel-ui .launch-options .vaders-menu-item > *, .cel-ui .launch-options .vaders-menu-item::before { transition: translate 140ms ease-out; }
+.cel-ui .launch-options button[data-selected="true"] > *, .cel-ui .launch-options button[data-selected="true"]::before { translate: 10px 0; }
 .cel-ui #room-code-input {
   font: bold 18px/1 var(--font-body);
   text-transform: uppercase;
@@ -347,8 +360,17 @@
   .cel-ui .parade { width: min(100%, 350px); }
   .cel-ui .launch-credit, .cel-ui .launch-meta { line-height: 1; }
 }
+@media (min-width: 1080px) {
+  /* The cast stands on both flanks here, at full size. */
+  .cel-ui .launch-heroes + .launch-screen .parade { display: none; }
+  .cel-ui .launch-heroes + .launch-screen { gap: clamp(9px, 2dvh, 24px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cel-ui .launch-options .choice-cursor { animation: none; }
+  .cel-ui .launch-options .vaders-menu-item > *, .cel-ui .launch-options .vaders-menu-item::before { transition: none; }
+}
 @media (max-width: 735px) {
-  .cel-ui .launch-options .pilot-icon { display: none; }
+  .cel-ui .launch-options .choice-cursor { display: none; }
 }
 
 
@@ -485,6 +507,8 @@
   font-size: clamp(17px, 3vw, 22px);
   min-height: clamp(46px, 14dvh, 66px);
 }
+.cel-ui .touch-layout .launch-options .vaders-menu-item strong { flex: 0 1 auto; }
+.cel-ui .touch-layout .launch-options button[data-selected="true"] > *, .cel-ui .touch-layout .launch-options button[data-selected="true"]::before { translate: none; }
 .cel-ui .touch-layout #player-name { width: min(62%, 200px); }
 .cel-ui .touch-layout .launch-options .vaders-menu-item.join-code { padding-inline: 20px; gap: 6px; }
 .cel-ui .touch-layout #room-code-input { flex: 1; font-size: 16px; min-height: 44px; }
