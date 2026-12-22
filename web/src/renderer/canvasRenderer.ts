@@ -623,7 +623,7 @@ export function buildDrawCommands(
 
   if (state.status === 'wipe_hold' && state.wipeWaveNumber != null) {
     if (cel) {
-      commands.push({ type: 'cel', kind: 'announce', wave: state.wipeWaveNumber, tick: effectTick, small: smallScreen })
+      commands.push(celAnnounceCommand(state, state.wipeWaveNumber, lerpT ?? 0.5, smallScreen))
       const elapsed = WIPE_TIMING.HOLD_TICKS - (state.wipeTicksRemaining ?? 0)
       if (!reduceMotion && elapsed < 8 && state.wave > 1) {
         commands.push({ type: 'cel', kind: 'wipe', wave: state.wave, progress: 1 + elapsed / 8 })
@@ -1689,7 +1689,7 @@ export function buildDrawCommands(
   if (cel) {
     if (!smallScreen) commands.push(celHudCommand(state, playerId, false))
     if (announcingWave && state.wipeWaveNumber != null) {
-      commands.push({ type: 'cel', kind: 'announce', wave: state.wipeWaveNumber, tick: effectTick, small: smallScreen })
+      commands.push(celAnnounceCommand(state, state.wipeWaveNumber, lerpT ?? 0.5, smallScreen))
     }
     if (state.status === 'wipe_exit') {
       const remaining = state.wipeTicksRemaining
@@ -2218,6 +2218,23 @@ function cycleGradient(
   return {
     bright: scaleHexBrightness(base.bright, factor),
     dark: base.dark,
+  }
+}
+
+/** The wave title sweeps in as its hold begins and is gone before the first playing tick. */
+function celAnnounceCommand(state: GameState, wave: number, lerpT: number, small: boolean): DrawCommand {
+  const left = Math.max(0, (state.wipeTicksRemaining ?? 0) + 1 - lerpT)
+  const holding = state.status === 'wipe_hold'
+  const here = Math.min(1, holding ? (WIPE_TIMING.HOLD_TICKS + 1 - left) / 8 : (left - 1) / 8)
+  const away = Math.min(1, Math.max(0, 1 - here))
+  return {
+    type: 'cel',
+    kind: 'announce',
+    wave,
+    tick: reduceMotion ? 0 : state.tick,
+    small,
+    away: holding ? -away : away,
+    reduced: reduceMotion,
   }
 }
 

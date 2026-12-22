@@ -19,6 +19,10 @@ export function drawCelFireworks(ctx: CanvasRenderingContext2D, age: number): vo
     const t = (age - shell.at) / LIFE
     if (t <= 0 || t >= 1) continue
     ctx.save()
+    // Bursts go off behind the score line.
+    ctx.beginPath()
+    ctx.rect(0, 30, 960, 546)
+    ctx.clip()
     ctx.translate(shell.x, shell.y)
     if (t < 0.16) {
       const flash = shell.size * 0.46 * (1 - t / 0.16)

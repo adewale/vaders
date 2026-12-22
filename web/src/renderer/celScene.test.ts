@@ -122,6 +122,19 @@ it('keeps the old sky through wave exit and changes it behind the wipe, with a s
   expect(still.at(-1)).toMatchObject({ kind: 'announce', wave: 9, tick: 0 })
 })
 
+it('sweeps the wave title in and has it off the board before play starts', () => {
+  const state = coopState(2, { wave: 2, wipeWaveNumber: 2, tick: 205 })
+  const away = (status: GameState['status'], wipeTicksRemaining: number, t: number) =>
+    buildDrawCommands({ ...state, status, wipeTicksRemaining }, 'player-2', undefined, 1, t, 'cel').find(
+      (c) => c.type === 'cel' && c.kind === 'announce',
+    )
+  expect(away('wipe_hold', 45, 0)).toMatchObject({ away: -1 })
+  expect(away('wipe_hold', 20, 0.5)).toMatchObject({ away: -0 })
+  expect(away('wipe_reveal', 45, 0)).toMatchObject({ away: 0 })
+  expect(away('wipe_reveal', 5, 1)).toMatchObject({ away: 0.5 })
+  expect(away('wipe_reveal', 1, 1)).toMatchObject({ away: 1 })
+})
+
 it('can play while the sheet is unavailable and upgrade on the next paint without a server update', () => {
   const state = coopState(2, { wave: 1, entities: createAlienFormation(1, 1) })
   const sprite = () => draw(state).find((c) => c.type === 'sprite')

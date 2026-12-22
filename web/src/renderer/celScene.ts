@@ -28,7 +28,7 @@ export type CelCommand = { type: 'cel' } & (
   | { kind: 'flagship-charge' | 'dive-warning'; x: number; y: number; tick: number }
   | { kind: 'impact'; x: number; y: number; tint: string }
   | { kind: 'hud'; state: GameState; local: string | null; compact: boolean; small: boolean; bump: boolean }
-  | { kind: 'announce'; wave: number; tick: number; small: boolean }
+  | { kind: 'announce'; wave: number; tick: number; small: boolean; away: number; reduced: boolean }
   | { kind: 'clear'; wave: number; remaining: number | null; reduced: boolean }
   | { kind: 'wipe'; wave: number; progress: number }
   | CelSignal
@@ -179,7 +179,7 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
       drawCelHud(ctx, c.state, c.local, c.compact, c.small, c.bump)
       break
     case 'announce':
-      drawCelAnnouncement(ctx, c.wave, c.tick, c.small)
+      drawCelAnnouncement(ctx, c.wave, c.tick, c.small, c.away, c.reduced)
       break
     case 'clear':
       drawClear(ctx, c.wave, c.remaining, c.reduced)

@@ -59,12 +59,28 @@ export function drawCelTitle(ctx: CanvasRenderingContext2D, title: string, tick:
   ctx.restore()
 }
 
-export function drawCelAnnouncement(ctx: CanvasRenderingContext2D, wave: number, tick: number, small: boolean): void {
+/** `away` runs from -1 (still off to the left) through 0 (in place) to 1 (gone to the right). */
+export function drawCelAnnouncement(
+  ctx: CanvasRenderingContext2D,
+  wave: number,
+  tick: number,
+  small: boolean,
+  away = 0,
+  reduced = false,
+): void {
+  const far = Math.abs(away)
+  if (far >= 1) return
   const brief = waveBrief(wave)
   const scale = small ? 0.55 : 0.5
   ctx.save()
   ctx.translate(480, 288)
   ctx.rotate(-0.07)
+  // A fast sweep along its own slant, stretched and thinned by the speed.
+  if (reduced) ctx.globalAlpha *= 1 - far
+  else {
+    ctx.translate(Math.sign(away) * far ** 3 * 1250, 0)
+    ctx.scale(1 + 0.7 * far ** 2, 1 - 0.55 * far ** 2)
+  }
   ctx.scale(scale, scale)
   ctx.lineJoin = 'round'
   drawCelTitle(ctx, waveTitle(wave), tick)
