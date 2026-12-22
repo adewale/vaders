@@ -835,6 +835,8 @@ describe('playable difficulty overrides', () => {
     const { arc } = DEFAULT_DIFFICULTY
     for (const key of Object.keys(arc!)) {
       for (const bad of [-1, Number.NaN, 'fast', undefined]) {
+        // Absent in ship-v5, whose saved matches must still load.
+        if (key === 'flagshipEscortsPerChapter' && bad === undefined) continue
         const issues = validateDifficultyConfig({ ...config, arc: { ...arc, [key]: bad } })
         expect(issues.join()).toContain(`arc.${key}`)
       }

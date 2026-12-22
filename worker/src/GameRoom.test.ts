@@ -1104,6 +1104,65 @@ describe('WebSocket Close Handling', () => {
     })
   })
 
+  it('logs how each match went wave by wave, in the shape the difficulty report reads', async () => {
+    const { gameRoom, ctx } = await createInitializedGameRoom()
+    const ws = createMockWebSocket()
+    ctx._webSockets.push(ws)
+    await joinPlayer(gameRoom, ws, 'Solo')
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const send = (type: string) => gameRoom.webSocketMessage(ws as any, JSON.stringify({ type }))
+    const room = gameRoom as unknown as { game: GameState }
+    const playerId = Object.keys(room.game.players)[0]
+    const run = async (done: () => boolean) => {
+      for (let i = 0; i < 900 && !done(); i++) await gameRoom.alarm()
+      expect(done()).toBe(true)
+    }
+    const shootAtPlayer = () => {
+      const p = room.game.players[playerId]
+      p.invulnerableUntilTick = null
+      const id = `test_${room.game.tick}`
+      room.game.entities.push({ kind: 'bullet', id, ownerId: null, x: p.x, y: LAYOUT.PLAYER_Y - 1, dy: 1 })
+    }
+    const overs = () => logSpy.mock.calls.map(([line]) => JSON.parse(line)).filter((e) => e.event === 'game_over')
+    try {
+      await send('start_solo')
+      await run(() => room.game.status === 'playing')
+      room.game.alienShootingDisabled = true
+      room.game.entities = room.game.entities.filter((e) => e.kind !== 'alien')
+      await run(() => room.game.wave === 2 && room.game.status === 'playing')
+      while (room.game.status === 'playing') {
+        if (room.game.players[playerId].alive) shootAtPlayer()
+        await gameRoom.alarm()
+      }
+      expect(overs()).toHaveLength(1)
+      expect(overs()[0]).toMatchObject({
+        ending: 'lives',
+        playerCount: 1,
+        finalWave: 2,
+        difficultyConfigName: room.game.difficulty.name,
+        survivalTicks: room.game.tick,
+        livesLostByWave: [0, 0, 3],
+      })
+      expect(overs()[0].waveClearTicks).toEqual([0, 1])
+    } finally {
+      logSpy.mockRestore()
+    }
+  })
+
+  it('tells a forfeit apart from a defeat in the log', async () => {
+    const { gameRoom, ctx } = await createInitializedGameRoom()
+    const ws = createMockWebSocket()
+    ctx._webSockets.push(ws)
+    await joinPlayer(gameRoom, ws, 'Solo')
+    await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'start_solo' }))
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    await gameRoom.alarm()
+    await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'forfeit' }))
+    const over = logSpy.mock.calls.map(([line]) => JSON.parse(line)).find((e) => e.event === 'game_over')
+    logSpy.mockRestore()
+    expect(over).toMatchObject({ outcome: 'defeat', ending: 'forfeit', livesLostByWave: [0, 0], waveClearTicks: [0] })
+  })
+
   it('schedules room cleanup when last player leaves', async () => {
     const { gameRoom, ctx } = await createInitializedGameRoom()
     const ws = createMockWebSocket()

@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest'
 import { getScaledConfig, getPlayerSpawnX } from './scaling'
 import { peakRush } from '../../../shared/chapter'
 import shipV4 from '../sim/configs/ship-v4.json'
+import shipV5 from '../sim/configs/ship-v5.json'
 import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, STANDARD_WIDTH, type DifficultyConfig } from '../../../shared/types'
 
 const SHIP_V4 = shipV4 as DifficultyConfig
@@ -196,8 +197,8 @@ describe('getScaledConfig', () => {
         const before = getScaledConfig(players, 1, SHIP_V4).alienShootProbability
         expect(fire(1, players)).toBeLessThan(before / 5)
         for (const wave of [2, 3, 4, 5]) expect(fire(wave, players)).toBeGreaterThan(fire(wave - 1, players))
-        // No wave jumps by more than the opening's own steps after wave 3.
-        expect(fire(4, players) / fire(3, players)).toBeLessThan(1.5)
+        // Wave 4 is no bigger a step up than the ones before it.
+        expect(fire(4, players) / fire(3, players)).toBeLessThan(fire(3, players) / fire(2, players))
         expect(fire(8, players)).toBeGreaterThan(fire(7, players))
       }
     })
@@ -226,11 +227,13 @@ describe('getScaledConfig', () => {
     })
 
     it('scales the flagship and the pace of attacks with the crew and the chapter', () => {
-      expect(at(8)).toMatchObject({ flagshipHull: 2.5, attackPace: 1 })
-      expect(at(8, 4).flagshipHull).toBeCloseTo(4.9)
-      expect(at(8, 4).attackPace).toBe(1.75)
-      expect(at(16, 4).flagshipHull).toBeCloseTo(5.9)
-      expect(at(16, 4).attackPace).toBe(2)
+      expect(at(8)).toMatchObject({ flagshipHull: 1.8, attackPace: 1, escortRows: 2 })
+      expect(at(8, 4)).toMatchObject({ flagshipHull: 4.8, attackPace: 1.75, escortRows: 2 })
+      expect(at(16, 4)).toMatchObject({ attackPace: 2.25, escortRows: 3 })
+      expect(at(16, 4).flagshipHull).toBeCloseTo(6.4)
+      for (const old of [SHIP_V4, shipV5 as DifficultyConfig]) {
+        expect(getScaledConfig(4, 16, old).escortRows).toBe(2)
+      }
       expect(getScaledConfig(4, 16, SHIP_V4)).toMatchObject({ flagshipHull: 1, attackPace: 1 })
     })
   })
@@ -238,7 +241,7 @@ describe('getScaledConfig', () => {
   describe('livesMode', () => {
     it("'shared' uses the configured pool as-is", () => {
       expect(getScaledConfig(1, 1, DEFAULT_DIFFICULTY).lives).toBe(3)
-      expect(getScaledConfig(2, 1, DEFAULT_DIFFICULTY).lives).toBe(5)
+      expect(getScaledConfig(2, 1, DEFAULT_DIFFICULTY).lives).toBe(4)
       expect(getScaledConfig(3, 1, DEFAULT_DIFFICULTY).lives).toBe(5)
       expect(getScaledConfig(4, 1, DEFAULT_DIFFICULTY).lives).toBe(5)
     })
@@ -247,7 +250,7 @@ describe('getScaledConfig', () => {
       const config = structuredClone(DEFAULT_DIFFICULTY)
       config.livesMode = 'per-player'
       expect(getScaledConfig(1, 1, config).lives).toBe(3) // 3 × 1
-      expect(getScaledConfig(2, 1, config).lives).toBe(10) // 5 × 2
+      expect(getScaledConfig(2, 1, config).lives).toBe(8) // 4 × 2
       expect(getScaledConfig(3, 1, config).lives).toBe(15) // 5 × 3
       expect(getScaledConfig(4, 1, config).lives).toBe(20) // 5 × 4
     })

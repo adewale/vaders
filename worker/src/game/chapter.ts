@@ -63,11 +63,11 @@ export function createWave(state: GameState, scaled: ScaledConfig): AlienEntity[
       a.hp = Math.round((core ? 6 : 3) * scaled.flagshipHull)
       a.maxHp = a.hp
     }
-    const escorts = grid(7, 2)
+    const escorts = grid(7, scaled.escortRows)
     for (const a of escorts) {
       a.row += 2
       a.y += 2 * LAYOUT.ALIEN_ROW_SPACING
-      specialise(a, a.row === 2 ? 'escort' : 'hunter', 40)
+      specialise(a, a.row === scaled.escortRows + 1 ? 'hunter' : 'escort', 40)
     }
     return [...ship, ...escorts]
   }

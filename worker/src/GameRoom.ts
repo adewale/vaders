@@ -53,6 +53,7 @@ import { createDefaultGameState, migrateGameState } from '../../shared/state-def
 import type { Env, MatchmakerStub } from './env'
 import type { MatchmakerLogContext } from './Matchmaker'
 import { logEvent } from './logger'
+import { type MatchRecord, recordTick, startRecord } from './matchRecord'
 
 export type { Env }
 
@@ -221,6 +222,9 @@ export class GameRoom extends DurableObject<Env> {
   // user's region — the Worker-isolate global the logger used to read is never
   // visible here.
   private currentRegion: string | null = null
+  // Wave-by-wave record of the running match. In memory only: a room evicted
+  // in the middle of a match logs its ending without the breakdown.
+  private record: MatchRecord | null = null
   // Consecutive alarm() failures (in-memory; resets on success or eviction).
   private alarmErrorCount = 0
 
@@ -318,7 +322,7 @@ export class GameRoom extends DurableObject<Env> {
           }
           const remaining = Object.keys(this.game.players).length
           if (!remaining && ACTIVE.has(this.game.status)) {
-            this.endGame('defeat')
+            this.endGame('defeat', 'abandoned')
           } else {
             if (this.returnToLobbyIfReady()) this.broadcastState()
             this.persistState()
@@ -730,7 +734,7 @@ export class GameRoom extends DurableObject<Env> {
           // A legacy client or accidental single key press must never end a team's match.
           if ((this.game.mode === 'coop' || this.game.teamStats) && msg.confirmTeam !== true) break
           if (playerId && this.game.players[playerId] && ACTIVE.has(this.game.status)) {
-            this.endGame('defeat')
+            this.endGame('defeat', 'forfeit')
           }
           break
         }
@@ -1148,6 +1152,7 @@ export class GameRoom extends DurableObject<Env> {
       }
     }
     this.game.tick = 0
+    this.record = startRecord(playerCount)
     this.game.wipeTicksRemaining = WIPE_TIMING.HOLD_TICKS
     this.game.wipeWaveNumber = 1
     // Note: alienShootingDisabled is set via GAME_STATE_DEFAULTS in state-defaults.ts
@@ -1200,7 +1205,7 @@ export class GameRoom extends DurableObject<Env> {
         // spinning forever.
         this.log('alarm_error_giving_up', { consecutiveErrors: this.alarmErrorCount, status: this.game?.status })
         try {
-          this.endGame('defeat')
+          this.endGame('defeat', 'error')
         } catch {}
       }
     }
@@ -1341,7 +1346,7 @@ export class GameRoom extends DurableObject<Env> {
       // playing_with_zero_players invariant and the room never cleans up.
       if (Object.keys(this.game.players).length === 0 && ACTIVE.has(this.game.status)) {
         this.log('reap_emptied_room', { wasStatus: this.game.status })
-        this.endGame('defeat')
+        this.endGame('defeat', 'abandoned')
         return
       }
       // Registry counts changed — refresh matchmaker asynchronously.
@@ -1363,6 +1368,7 @@ export class GameRoom extends DurableObject<Env> {
 
     // 2. Run TICK action via reducer
     const tickResult = gameReducer(this.game, { type: 'TICK' })
+    if (this.record) recordTick(this.record, this.game, tickResult.state, tickResult.events)
     this.game = tickResult.state
     for (const event of tickResult.events) {
       // endGame owns the one terminal event for every exit path.
@@ -1375,7 +1381,8 @@ export class GameRoom extends DurableObject<Env> {
 
     // 3. Handle game_over status
     if (this.game.status === 'game_over') {
-      this.endGame(this.game.result ?? 'defeat')
+      const invaded = Object.values(this.game.players).some((p) => p.lives > 0)
+      this.endGame(this.game.result ?? 'defeat', invaded ? 'invaded' : 'lives')
       return
     }
 
@@ -1449,7 +1456,7 @@ export class GameRoom extends DurableObject<Env> {
     })
   }
 
-  private endGame(result: 'victory' | 'defeat') {
+  private endGame(result: 'victory' | 'defeat', ending: 'lives' | 'invaded' | 'forfeit' | 'abandoned' | 'error') {
     if (!this.game) return
     this.game.status = 'game_over'
     this.game.result = result
@@ -1473,7 +1480,14 @@ export class GameRoom extends DurableObject<Env> {
       finalScore: this.game.score,
       finalWave: this.game.wave,
       playerKills,
+      ending,
+      difficultyConfigName: this.game.difficulty.name,
+      survivalTicks: this.game.tick,
+      playerCount: this.record?.playerCount,
+      livesLostByWave: this.record?.livesLostByWave,
+      waveClearTicks: this.record?.waveClearTicks,
     })
+    this.record = null
 
     // With no game ticks left, a reservation needs its own wake before cleanup.
     const wake = Math.min(
@@ -1517,7 +1531,7 @@ export class GameRoom extends DurableObject<Env> {
     const playerCount = Object.keys(this.game.players).length
 
     if (playerCount === 0 && ACTIVE.has(this.game.status)) {
-      this.endGame('defeat')
+      this.endGame('defeat', 'abandoned')
       return
     }
     this.returnToLobbyIfReady()

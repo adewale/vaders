@@ -200,33 +200,34 @@ test.describe('Matchmake multiplayer', () => {
         expect(aliceTickAfter, "Alice's tick advanced").toBeGreaterThan(aliceTickBefore)
         expect(bobTickAfter, "Bob's tick advanced").toBeGreaterThan(bobTickBefore)
 
-        // Alice shoots. The bullet must appear in BOTH clients' state
-        // (proves the server broadcasts reach both WebSockets).
+        // Shots count only once play has started. The fleet is already on
+        // screen during the reveal before it.
+        await expect
+          .poll(() =>
+            alice.evaluate(() => (window as { __VADERS_STATE__?: { status?: string } }).__VADERS_STATE__?.status),
+          )
+          .toBe('playing')
+
+        // Alice shoots. Her own bullet must appear in BOTH clients' state
+        // (proves the server broadcasts reach both WebSockets). Alien fire
+        // doesn't count.
+        const aliceId = await alice.evaluate(
+          () => (window as { __VADERS_PLAYER_ID__?: string | null }).__VADERS_PLAYER_ID__,
+        )
+        expect(aliceId, "Alice's playerId is known").toBeTruthy()
+        const seesShot = (page: typeof alice) =>
+          page.waitForFunction(
+            (id) =>
+              (
+                window as { __VADERS_STATE__?: { entities?: { kind: string; ownerId?: string | null }[] } }
+              ).__VADERS_STATE__?.entities?.some((e) => e.kind === 'bullet' && e.ownerId === id),
+            aliceId,
+            { timeout: 3000 },
+          )
+        // Watch both before the press. A shot can land within half a second.
+        const seen = Promise.all([seesShot(alice), seesShot(bob)])
         await alice.keyboard.press('Space')
-        await expect
-          .poll(
-            async () => {
-              const n = await alice.evaluate(() => {
-                const s = (window as { __VADERS_STATE__?: { entities?: { kind: string }[] } }).__VADERS_STATE__
-                return s?.entities?.filter((e) => e.kind === 'bullet').length ?? 0
-              })
-              return n
-            },
-            { timeout: 3000, message: "Alice's shoot should spawn a bullet in her state" },
-          )
-          .toBeGreaterThan(0)
-        await expect
-          .poll(
-            async () => {
-              const n = await bob.evaluate(() => {
-                const s = (window as { __VADERS_STATE__?: { entities?: { kind: string }[] } }).__VADERS_STATE__
-                return s?.entities?.filter((e) => e.kind === 'bullet').length ?? 0
-              })
-              return n
-            },
-            { timeout: 3000, message: "Alice's bullet should also appear in Bob's state (coop sync)" },
-          )
-          .toBeGreaterThan(0)
+        await seen
 
         // Bob moves. His player.x in BOTH his own and Alice's view should
         // eventually differ from the starting position.

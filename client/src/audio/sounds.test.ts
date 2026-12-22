@@ -19,6 +19,7 @@ test('chapter cues and the last stand loop render once as playable mono PCM', ()
     'intercept',
     'rescue',
     'armour_hit',
+    'alien_step',
     'last_stand',
   ] as const) {
     const path = sound === 'last_stand' ? chapterAudioPath(sound) : SOUND_FILES[sound]
@@ -71,9 +72,10 @@ describe('Sound Definitions', () => {
       }
     })
 
-    test('all bell patterns are positive integers', () => {
+    test('every sound but the marching beat rings at least one bell', () => {
+      expect(BELL_PATTERNS.alien_step).toBe(0)
       for (const sound of ALL_SOUNDS) {
-        expect(BELL_PATTERNS[sound]).toBeGreaterThan(0)
+        if (sound !== 'alien_step') expect(BELL_PATTERNS[sound]).toBeGreaterThan(0)
         expect(Number.isInteger(BELL_PATTERNS[sound])).toBe(true)
       }
     })

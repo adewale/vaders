@@ -86,7 +86,16 @@ export function isChapterEffect(sound: string): sound is ChapterEffect {
   return Object.hasOwn(effects, sound)
 }
 
-export function renderChapterAudio(sound: ChapterEffect | 'last_stand'): Float32Array {
+/** Rendered by the terminal only. The browser synthesises its own step. */
+export type RenderedSound = ChapterEffect | 'alien_step' | 'last_stand'
+
+export function renderChapterAudio(sound: RenderedSound): Float32Array {
+  if (sound === 'alien_step') {
+    // One low thump per step of the fleet. The fleet sets the tempo.
+    const { samples, note } = synth(0.09)
+    note(0, 0.09, 156, 0.5, 70)
+    return samples
+  }
   if (sound !== 'last_stand') return effects[sound]()
 
   // Eight bars at 160 BPM. A double heartbeat under a minor-key bass line,

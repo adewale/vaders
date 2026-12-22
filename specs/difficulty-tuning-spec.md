@@ -5,8 +5,8 @@
 
 ## Overview
 
-The default `ship-v5` shapes tension across each eight-wave chapter (§8).
-It keeps the grid, march, lives and shelters of `ship-v4`, whose centred solo
+The default `ship-v6` shapes tension across each eight-wave chapter (§8).
+It keeps the grid, march and shelters of `ship-v4`, whose centred solo
 formation grows from 35 to 45 to 55 aliens over three waves. Barriers retain
 their damage within a chapter and are rebuilt after its flagship.
 
@@ -121,7 +121,7 @@ export interface DifficultyConfig {
 }
 ```
 
-The default `ship-v5` sets `soloStartCols` to 7. Both percentage ramps stay at
+The default `ship-v6` sets `soloStartCols` to 7. Both percentage ramps stay at
 zero. The starting width must be an integer from 1 to the solo grid width.
 Saved configurations without this field retain their fixed width.
 
@@ -315,7 +315,14 @@ Before trusting it for tuning:
 
 ### 4.1 Logging additions
 
-The wide events are close to sufficient. Additions:
+**Built.** `game_over` carries the match in the simulator's own result shape:
+`playerCount`, `difficultyConfigName`, `survivalTicks`, `livesLostByWave`,
+`waveClearTicks` and `ending` (`lives`, `invaded`, `forfeit`, `abandoned` or
+`error`). One line per match replaces items 2 to 4 below. Load an export of the
+logs into `tools/difficulty-report.html`. It counts forfeits and dropped
+matches as unfinished, and it leaves room codes and player names out.
+
+The original plan follows. The wide events are close to sufficient. Additions:
 
 1. `game_start`: add `difficultyConfigName`, `playerCount`, `mode` (some
    already present — make all three guaranteed).
@@ -459,7 +466,7 @@ in Phase 6 so candidates flow directly into the sim CLI.
 
 ---
 
-## 8. The Chapter Arc (`ship-v5`)
+## 8. The Chapter Arc (`ship-v6`)
 
 ### 8.1 Goals
 
@@ -487,6 +494,7 @@ alive at wave 24. The arc aims for this shape:
 | `chapterFire`, `chapterRush` | Growth of fire and rush per completed chapter |
 | `maxChapters` | Completed chapters after which growth stops |
 | `flagshipHull`, `flagshipHullPerPlayer`, `flagshipHullPerChapter` | Flagship armour multiplier, and what each teammate and chapter adds |
+| `flagshipEscortsPerChapter` | Extra ranks of escorts for each completed chapter. Absent in `ship-v5`. |
 | `attackPacePerPlayer`, `attackPacePerChapter` | How much more often raids and flagship volleys come |
 | `repairShelters` | Rebuild shelters after each flagship |
 
@@ -502,6 +510,15 @@ The square keeps the first half of a wave near its base speed.
   a dull stretch for players who had just beaten a flagship.
 - **Raids and volleys scale with the crew.** They pick one target or a few
   lanes, so four players used to share the danger that one player faced alone.
+- **Later chapters grow through aimed attacks more than random fire.** In
+  `ship-v5` random fire grew fastest, so ordinary waves overtook the second
+  co-op flagship. Raids and volleys show a warning, so they can be read.
+- **Solo fire is 0.4x, not 1x.** A lone ship has nobody to draw shots away or
+  to fight on while it respawns. This also carries most solo beginners to
+  wave 4, where the tension starts.
+- **Two players start with 4 lives.** That sits between 3 for solo and 5 for
+  larger crews. With 5, a skilled pair outlasted a skilled solo player by nine
+  waves.
 - **Steps are counted from the last step**, not from tick zero. Otherwise a
   shortened interval could make a fleet step twice in quick succession.
 
@@ -512,28 +529,36 @@ topped up, so later waves do not show survivors only.
 
 | Crew | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
 |------|---|---|---|---|---|---|---|---|---|----|----|----|----|----|----|----|
-| 1 | 0 | 0 | 0 | .33 | .62 | 0 | .92 | 1.31 | .02 | .27 | .79 | .62 | 1.04 | 0 | .85 | 1.21 |
-| 2 | 0 | 0 | .01 | .24 | .61 | 0 | .60 | .81 | .09 | .54 | .77 | .66 | .72 | 0 | .75 | .65 |
-| 3 | 0 | .01 | .01 | .27 | .43 | 0 | .32 | .52 | .08 | .25 | .43 | .43 | .47 | 0 | .74 | .42 |
-| 4 | 0 | .01 | .01 | .22 | .27 | 0 | .36 | .76 | .05 | .26 | .35 | .33 | .41 | 0 | .59 | .43 |
+| 1 | 0 | 0 | .02 | .19 | .56 | 0 | .21 | 1.02 | 0 | .06 | .15 | .44 | .79 | 0 | .42 | 1.35 |
+| 2 | 0 | 0 | 0 | .11 | .36 | 0 | .45 | .88 | .09 | .61 | .66 | .60 | .79 | 0 | .81 | 1.11 |
+| 3 | 0 | 0 | 0 | .17 | .26 | 0 | .51 | .59 | .23 | .58 | .68 | .49 | .48 | 0 | .72 | .82 |
+| 4 | 0 | 0 | .01 | .12 | .26 | 0 | .38 | .77 | .17 | .41 | .57 | .40 | .33 | 0 | .47 | .73 |
 
 Real games, with normal lives: 60 skilled and 100 beginner games per crew size.
+`ship-v5` figures are in brackets.
 
 | Crew | Skilled: median last wave | Beginner: lost on wave 1 | Beginner: median last wave | Beginner: lost to an invasion |
 |------|------|------|------|------|
-| 1 | 8 | 29% | 2 | 0% |
-| 2 | 17 | 0% | 3.5 | 0% |
-| 3 | 19 | 0% | 4 | 0% |
-| 4 | 20 | 0% | 5 | 7% |
+| 1 | 13 (8) | 2% (29%) | 4 (2) | 0% (0%) |
+| 2 | 13 (17) | 0% (0%) | 4 (3.5) | 0% (0%) |
+| 3 | 17.5 (19) | 0% (0%) | 5 (4) | 0% (0%) |
+| 4 | 18 (20) | 0% (0%) | 5 (5) | 14% (7%) |
+
+Bot policy version 3 fixes a stall. In the bonus round the skilled bot could
+wait behind an intact shelter forever. It now steps into the open and leads its
+shots. The `ship-v5` medians above did not change when re-measured with it.
 
 ### 8.5 Known limits
 
-- Bots are a screening tool. Only telemetry (§4) can show how people fare.
-- In co-op, the second flagship is not the hardest wave of its chapter.
-- Co-op crews still last longer than solo players, because each player has more
-  lives and teammates remove threats faster.
-- The terminal plays music through an external player at one tempo. Its fleet
-  quickens but its music does not.
+- Bots are a screening tool. Only real matches can show how people fare. The
+  `game_over` log line records each match wave by wave, and
+  `tools/difficulty-report.html` opens a log export of them. A room evicted in
+  the middle of a match logs its ending without the breakdown.
+- Crews of three and four still last about five waves longer than solo players
+  and pairs.
+- About one in seven four-player beginner games ends in an invasion, between
+  waves 4 and 7.
+- Solo waves 9 to 11 are gentle after the flagship.
 
 Reproduce a comparison with
-`cd worker && bun run sim -- --configs ship-v4,ship-v5`.
+`cd worker && bun run sim --configs ship-v5,ship-v6`.

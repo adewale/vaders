@@ -72,6 +72,47 @@
   }
 
   /**
+   * Turn an export of the Worker's logs into a results file, so real matches
+   * can sit beside simulated ones. Accepts one JSON object per line: either
+   * the log lines themselves or the wrapper `wrangler tail --format json`
+   * prints around them. Lines about anything else are skipped, and so are
+   * matches without a wave-by-wave record. Room codes are left behind.
+   */
+  function parseLogs(text) {
+    const results = [];
+    const add = (e) => {
+      if (!e || e.event !== "game_over" || !Array.isArray(e.livesLostByWave)) return;
+      results.push({
+        configName: e.difficultyConfigName,
+        playerCount: e.playerCount,
+        botPolicy: "people",
+        // Someone who gives up or drops out has not lost to the wave.
+        outcome: e.ending === "lives" || e.ending === "invaded" ? "defeat" : "cap",
+        finalWave: e.finalWave,
+        survivalTicks: e.survivalTicks,
+        livesLostByWave: e.livesLostByWave,
+        waveClearTicks: e.waveClearTicks,
+        totalPlayerDeaths: e.livesLostByWave.reduce((a, b) => a + b, 0),
+      });
+    };
+    const parse = (line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    };
+    for (const line of text.split("\n")) {
+      const entry = parse(line);
+      if (!entry) continue;
+      if (Array.isArray(entry.logs)) {
+        for (const log of entry.logs) for (const message of [].concat(log.message)) add(parse(message));
+      } else add(entry);
+    }
+    return { results };
+  }
+
+  /**
    * Discover the dimensions present in a result pool.
    * configs preserve first-seen order; playerCounts and policies are sorted.
    */
@@ -359,6 +400,7 @@
     TICK_HZ,
     LOW_CONFIDENCE_N,
     mergePools,
+    parseLogs,
     listDims,
     filterResults,
     median,

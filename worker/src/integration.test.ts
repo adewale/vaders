@@ -372,7 +372,7 @@ describe('Integration: Player Creates Room, Another Player Joins', () => {
     const state = JSON.parse(gameRoomCtx._sqlData.game_state.data) as GameState
     expect(state.status).toBe('playing')
     expect(state.mode).toBe('coop')
-    expect(state.lives).toBe(5) // Coop mode has 5 shared lives
+    expect(state.lives).toBe(4) // Each player of a pair starts with 4
   })
 
   it('Player 1 sees Player 2 leave during waiting', async () => {

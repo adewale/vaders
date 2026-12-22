@@ -6,10 +6,13 @@ All notable changes to Vaders are documented in this file.
 
 ### Difficulty (both frontends)
 
-- New default difficulty, `ship-v5`. Waves 1 to 3 are calm at every crew size. Tension starts at wave 4, rests in the wave 6 bonus round and peaks at the flagship. Each later set of eight waves is harder, up to the fourth. Before, every set was the same.
-- From wave 4 a fleet marches and fires faster as it thins. The browser's music speeds up with it.
+- New default difficulty, `ship-v6`. Waves 1 to 3 are calm at every crew size. Tension starts at wave 4, rests in the wave 6 bonus round and peaks at the flagship. Each later set of eight waves is harder, up to the fourth. Before, every set was the same.
+- From wave 4 a fleet marches and fires faster as it thins. The browser's music speeds up with it, and the terminal has a new marching beat that does the same.
 - The flagship takes more hits, and bigger crews and later chapters face tougher ones. Raids and flagship volleys come more often for bigger crews.
+- Later flagships bring more escorts. Later chapters add more aimed attacks and less random fire.
+- Solo games have much lighter enemy fire. Two-player games start with 4 lives each instead of 5.
 - Shelters are rebuilt after each flagship.
+- The `game_over` log line now records lives lost and time taken for each wave. `tools/difficulty-report.html` opens a log export and charts real matches beside simulated ones.
 - Matches saved before this change keep their original rules. See [the tuning spec](specs/difficulty-tuning-spec.md) for the measurements.
 
 ### Cel animation in the browser

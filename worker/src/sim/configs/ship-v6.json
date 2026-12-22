@@ -1,0 +1,64 @@
+{
+  "name": "ship-v6",
+  "base": {
+    "alienShootRate": 0.016,
+    "alienMoveIntervalTicks": 18
+  },
+  "perPlayerCount": {
+    "1": {
+      "speedMult": 1.0,
+      "shootMult": 0.4,
+      "cols": 11,
+      "rows": 5,
+      "lives": 3,
+      "barriers": 3
+    },
+    "2": {
+      "speedMult": 1.25,
+      "shootMult": 1.1,
+      "cols": 11,
+      "rows": 5,
+      "lives": 4,
+      "barriers": 4
+    },
+    "3": {
+      "speedMult": 1.5,
+      "shootMult": 1.5,
+      "cols": 11,
+      "rows": 5,
+      "lives": 5,
+      "barriers": 4
+    },
+    "4": {
+      "speedMult": 1.75,
+      "shootMult": 1.7,
+      "cols": 11,
+      "rows": 6,
+      "lives": 5,
+      "barriers": 4
+    }
+  },
+  "livesMode": "shared",
+  "waveRamp": {
+    "soloStartCols": 7,
+    "speedPctPerWave": 0.0,
+    "shootPctPerWave": 0.0,
+    "maxWaveForRamp": 8
+  },
+  "arc": {
+    "opening": [0.12, 0.25, 0.45],
+    "fire": [0.7, 0.85, 0.9, 0.8, 0.9, 1, 1, 1.5],
+    "rush": [0, 0.3, 0.4, 0.4, 0.55, 0, 1, 0.6],
+    "rushFire": 0.8,
+    "chapterFire": 1,
+    "chapterRush": 0.3,
+    "maxChapters": 3,
+    "flagshipHull": 1.8,
+    "flagshipHullPerPlayer": 1,
+    "flagshipHullPerChapter": 1.6,
+    "attackPacePerPlayer": 0.25,
+    "attackPacePerChapter": 0.5,
+    "repairShelters": true,
+    "flagshipEscortsPerChapter": 1
+  }
+}
