@@ -9,6 +9,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    // The game, and a page to preview its sounds and graphics at /gallery.
+    rollupOptions: { input: ['index.html', 'gallery.html'] },
   },
   test: {
     globals: true,

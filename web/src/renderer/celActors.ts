@@ -63,6 +63,15 @@ export function celSaucer(tick: number): CelActor {
 let sheet: HTMLImageElement | HTMLCanvasElement | OffscreenCanvas | undefined
 const joined = new Set([...flagship, ...reactor])
 const seamless = new Set([...joined].map((index) => tiles[index]))
+// Scaling reads a little past the edge of a tile, which would pick up a hairline
+// of its neighbour. The finished sheet keeps the drawings this far apart.
+const GUTTER = 4
+const spaced = (at: number, size: number) => at + GUTTER * (2 * (at / size) + 1)
+
+/** Where an actor's tile starts on the sheet in use. The plain image has no gutters. */
+function origin({ sx, sy }: CelActor, image: CanvasImageSource): [number, number] {
+  return image === bare ? [sx, sy] : [spaced(sx, tileWidth), spaced(sy, tileHeight)]
+}
 // The drawings before their rim, which is cut flat at the edge of a tile.
 let bare: HTMLImageElement | undefined
 let loading: Promise<void> | undefined
@@ -103,30 +112,37 @@ const RIM_WIDTH = 1.7
 function rimmed(image: HTMLImageElement): OffscreenCanvas | undefined {
   if (typeof OffscreenCanvas !== 'function') return
   const { naturalWidth: width, naturalHeight: height } = image
-  const shadow = new OffscreenCanvas(width, height).getContext('2d')
-  const out = new OffscreenCanvas(width, height).getContext('2d')
+  // One tile at a time, or a shifted copy drags in the edge of the next drawing.
+  const shadow = new OffscreenCanvas(tileWidth, tileHeight).getContext('2d')
+  const out = new OffscreenCanvas(width + 2 * GUTTER * columns, height + 2 * GUTTER * rows).getContext('2d')
   if (!shadow || !out || !('drawImage' in out)) return
-  shadow.drawImage(image, 0, 0)
-  shadow.globalCompositeOperation = 'source-in'
   shadow.fillStyle = RIM
-  shadow.fillRect(0, 0, width, height)
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < columns; col++) {
       // The flagship's sections meet edge to edge, so a rim would draw seams.
       const [x, y] = [col * tileWidth, row * tileHeight]
+      const [left, top] = [spaced(x, tileWidth), spaced(y, tileHeight)]
       out.save()
       out.beginPath()
-      out.rect(x, y, tileWidth, tileHeight)
+      out.rect(left, top, tileWidth, tileHeight)
       out.clip()
       if (!joined.has(row * columns + col)) {
+        shadow.globalCompositeOperation = 'copy'
+        shadow.drawImage(image, x, y, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
+        shadow.globalCompositeOperation = 'source-in'
+        shadow.fillRect(0, 0, tileWidth, tileHeight)
         for (let i = 0; i < 12; i++) {
           const turn = (i * Math.PI) / 6
           const [dx, dy] = [Math.cos(turn) * RIM_WIDTH, Math.sin(turn) * RIM_WIDTH]
-          out.drawImage(shadow.canvas, x, y, tileWidth, tileHeight, x + dx, y + dy, tileWidth, tileHeight)
+          out.drawImage(shadow.canvas, left + dx, top + dy)
         }
       }
-      out.drawImage(image, x, y, tileWidth, tileHeight, x, y, tileWidth, tileHeight)
+      out.drawImage(image, x, y, tileWidth, tileHeight, left, top, tileWidth, tileHeight)
       out.restore()
+      if (!joined.has(row * columns + col)) continue
+      // Carry the hull on into the gutters, so sections still meet without a gap.
+      out.drawImage(image, x, y, 1, tileHeight, left - GUTTER, top, GUTTER, tileHeight)
+      out.drawImage(image, x + tileWidth - 1, y, 1, tileHeight, left + tileWidth, top, GUTTER, tileHeight)
     }
   }
   return out.canvas
@@ -152,7 +168,7 @@ function flashed(image: CanvasImageSource, actor: CelActor, strength: number) {
   const canvas = makeCanvas()
   const ctx = canvas.getContext('2d')
   if (!ctx || !('drawImage' in ctx)) return
-  ctx.drawImage(image, actor.sx, actor.sy, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
+  ctx.drawImage(image, ...origin(actor, image), tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
   ctx.globalCompositeOperation = 'source-atop'
   ctx.globalAlpha = strength
   ctx.fillStyle = '#fff'
@@ -185,20 +201,11 @@ export function drawCelActor(
     }
   }
   try {
-    // Sample just inside the tile, or its neighbour leaves a hairline along the
-    // edge. The flagship's sections run to their edges, so they need all of it.
-    const inset = seamless.has(actor) ? 0 : 0.5
-    ctx.drawImage(
-      sheet,
-      actor.sx + inset,
-      actor.sy + inset,
-      tileWidth - 2 * inset,
-      tileHeight - 2 * inset,
-      x,
-      y,
-      width,
-      height,
-    )
+    // Without gutters, sample just inside the tile instead. The flagship's
+    // sections run to their edges, so they need all of it.
+    const inset = sheet !== bare || seamless.has(actor) ? 0 : 0.5
+    const [left, top] = origin(actor, sheet)
+    ctx.drawImage(sheet, left + inset, top + inset, tileWidth - 2 * inset, tileHeight - 2 * inset, x, y, width, height)
   } catch {
     // An unusable image must not break the game loop. Revert to bitmaps next frame.
     sheet = undefined

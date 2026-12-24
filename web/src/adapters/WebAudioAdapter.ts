@@ -39,7 +39,7 @@ export interface PlayOptions {
 }
 
 /** Sample filenames keyed by sound event. */
-const SAMPLE_FILES: Record<string, string> = {
+export const SAMPLE_FILES: Record<string, string> = {
   shoot: 'shoot.wav',
   alien_killed: 'alien_killed.wav',
   player_died: 'player_died.wav',
@@ -55,7 +55,7 @@ const SAMPLE_FILES: Record<string, string> = {
   menu_select: 'menu_select.wav',
 }
 
-const MUSIC_FILE = 'background-music.mp3'
+export const MUSIC_FILE = 'background-music.mp3'
 
 // How loud the oscillator layer is when a sample is also playing.
 const OSC_LAYER_VOLUME = 0.25
@@ -211,7 +211,7 @@ export class WebAudioAdapter implements AudioAdapter {
     if (this.musicGain) this.musicGain.gain.value = this.musicMuted || paused ? 0 : MUSIC_BUS_GAIN
     if (this.musicInterval !== null) void this.loadClassicMusic()
     if (!this.cel || paused) return
-    if (!this.muted) this.cel.preload('effects')
+    if (!this.muted) void this.cel.preload('effects')
     if (this.musicGain && !this.musicMuted) {
       const theme = celTheme(this.musicWave, this.musicTrack)
       this.cel.setRate(this.loopRate)
@@ -224,7 +224,7 @@ export class WebAudioAdapter implements AudioAdapter {
     // The clear cue precedes startMusic by the wave wipe. Use that time
     // to decode the incoming theme, even when only effects are muted.
     if (this.cel && sound === 'wave_complete' && this.musicGain && !this.musicMuted) {
-      this.cel.preload(celTheme(this.musicWave + 1, 'normal'))
+      void this.cel.preload(celTheme(this.musicWave + 1, 'normal'))
     }
     if (this.muted) return
 
@@ -328,7 +328,7 @@ export class WebAudioAdapter implements AudioAdapter {
   private async loadSample(file: string): Promise<void> {
     if (!this.ctx) return
     try {
-      const response = await fetch(`/sounds/${file}`)
+      const response = await fetch(`${import.meta.env.BASE_URL}sounds/${file}`)
       if (!response.ok) return
       const buffer = await this.ctx.decodeAudioData(await response.arrayBuffer())
       this.samples.set(file, buffer)
@@ -359,6 +359,11 @@ export class WebAudioAdapter implements AudioAdapter {
     if (!this.ctx) return
     this.effectsLoad ??= this.loadEffects()
     await Promise.all([this.effectsLoad, this.loadClassicMusic(includeMusic)])
+  }
+
+  /** Every effect of the current style is decoded. A cue played sooner falls back to another sound. */
+  async effectsReady(): Promise<void> {
+    await Promise.all([this.loadSamples({ includeMusic: false }), this.cel?.preload('effects')])
   }
 
   /** Steady for the three calm waves, then a little faster each wave to 200. */

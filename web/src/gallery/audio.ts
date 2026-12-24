@@ -1,0 +1,139 @@
+// Plays each sound through the adapter the game uses, so levels, echo and
+// layering match a real match. The terminal has no mixer: it plays plain files.
+import {
+  isChapterEffect,
+  type RenderedSound,
+  renderChapterAudio,
+  SAMPLE_RATE,
+} from '../../../client-core/src/audio/chapter'
+import cues from '../adapters/celAudioCues.json'
+import { MUSIC_FILE, SAMPLE_FILES, WebAudioAdapter, type WebSoundEvent } from '../adapters/WebAudioAdapter'
+import type { Look } from './stage'
+import type { Tune } from './sounds'
+
+/** What the adapters' mixers do to a recording, so terminal files sit beside them. */
+const TERMINAL_LEVEL = 0.2
+const RENDERED_GAIN = 0.5 // client/src/audio/chapterAudio.ts writes its files at half level.
+
+export interface Clip {
+  /** Peaks from 0 to 1, for the picture of the sound. */
+  peaks: number[]
+  seconds: number
+}
+
+export class GalleryAudio {
+  private readonly ctx = new AudioContext()
+  private readonly cel = new WebAudioAdapter(this.ctx)
+  private readonly classic = new WebAudioAdapter(this.ctx)
+  private readonly files = new Map<string, Promise<AudioBuffer>>()
+  private readonly ready: Promise<unknown>
+  private readonly terminalOut = this.ctx.createGain()
+  private source: AudioBufferSourceNode | null = null
+  private turn = 0
+
+  constructor() {
+    this.terminalOut.gain.value = TERMINAL_LEVEL
+    this.terminalOut.connect(this.ctx.destination)
+    this.cel.setCelMode(true)
+    this.ready = Promise.all([this.cel.effectsReady(), this.classic.effectsReady()])
+  }
+
+  private file(name: string): Promise<AudioBuffer> {
+    let buffer = this.files.get(name)
+    if (!buffer) {
+      buffer = fetch(`${import.meta.env.BASE_URL}sounds/${name}`)
+        .then((r) => {
+          if (!r.ok) throw new Error(`${name}: ${r.status}`)
+          return r.arrayBuffer()
+        })
+        .then((data) => this.ctx.decodeAudioData(data))
+      buffer.catch(() => this.files.delete(name))
+      this.files.set(name, buffer)
+    }
+    return buffer
+  }
+
+  private rendered(sound: RenderedSound, gain = 1): AudioBuffer {
+    const samples = renderChapterAudio(sound)
+    const buffer = this.ctx.createBuffer(1, samples.length, SAMPLE_RATE)
+    buffer.copyToChannel(gain === 1 ? new Float32Array(samples) : new Float32Array(samples.map((s) => s * gain)), 0)
+    return buffer
+  }
+
+  private terminalSound(id: WebSoundEvent): Promise<AudioBuffer> | AudioBuffer {
+    if (isChapterEffect(id) || id === 'alien_step') return this.rendered(id, RENDERED_GAIN)
+    return this.file(SAMPLE_FILES[id])
+  }
+
+  /** Browsers allow sound only from a click. Call this first, inside one. */
+  private async wake(): Promise<number> {
+    const turn = ++this.turn
+    await Promise.all([this.ctx.resume(), this.ready])
+    return turn
+  }
+
+  private startFile(buffer: AudioBuffer, loop = false): AudioBufferSourceNode {
+    const source = this.ctx.createBufferSource()
+    source.buffer = buffer
+    source.loop = loop
+    source.connect(this.terminalOut)
+    source.start()
+    return source
+  }
+
+  async effect(look: Look, id: WebSoundEvent): Promise<void> {
+    await Promise.all([this.ctx.resume(), this.ready])
+    if (look === 'terminal') this.startFile(await this.terminalSound(id))
+    else this[look].play(id)
+  }
+
+  async music(look: Look, tune: Tune): Promise<void> {
+    this.stop()
+    const turn = await this.wake()
+    if (turn !== this.turn) return
+    if (look === 'terminal') {
+      const buffer = tune.track === 'last_stand' ? this.rendered('last_stand') : await this.file(MUSIC_FILE)
+      if (turn === this.turn) this.source = this.startFile(buffer, true)
+      return
+    }
+    this[look].setMusicRush(tune.rush ?? 0)
+    this[look].startMusic(tune.wave, tune.track)
+  }
+
+  stop(): void {
+    this.turn++
+    this.cel.stopMusic()
+    this.classic.stopMusic()
+    this.source?.stop()
+    this.source = null
+  }
+
+  /** The recording behind an effect. Classic also layers a quiet synth note over some of them. */
+  async clip(look: Look, id: WebSoundEvent): Promise<Clip> {
+    if (look === 'cel' && Object.hasOwn(cues, id)) {
+      const [offset, seconds] = cues[id as keyof typeof cues]
+      return measure(await this.file('cel-effects.mp3'), offset, seconds)
+    }
+    if (look === 'terminal') return measure(await this.terminalSound(id))
+    if (isChapterEffect(id) || id === 'alien_step') return measure(this.rendered(id))
+    return measure(await this.file(SAMPLE_FILES[id]))
+  }
+}
+
+const BARS = 40
+
+function measure(buffer: AudioBuffer, offset = 0, seconds = buffer.duration): Clip {
+  const data = buffer.getChannelData(0)
+  const start = Math.round(offset * buffer.sampleRate)
+  const step = (seconds * buffer.sampleRate) / BARS
+  const peaks = Array.from({ length: BARS }, (_, bar) => {
+    let peak = 0
+    for (let i = Math.floor(start + bar * step); i < start + (bar + 1) * step; i++) {
+      peak = Math.max(peak, Math.abs(data[i] ?? 0))
+    }
+    return peak
+  })
+  // Each picture fills its own height. It shows the shape of a sound, not how loud it is.
+  const top = Math.max(...peaks, 1e-6)
+  return { peaks: peaks.map((p) => p / top), seconds }
+}

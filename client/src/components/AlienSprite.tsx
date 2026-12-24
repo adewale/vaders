@@ -1,52 +1,12 @@
-import { chapterBitmap, ROLE_COLORS, wingSection } from '../../../client-core/src/sprites/chapter'
+import { ROLE_COLORS } from '../../../client-core/src/sprites/chapter'
+import { alienFrame, beamRows, lockText } from '../../../client-core/src/sprites/terminal'
 import { beamRemaining, LOCK_Y } from '../../../client-core/src/animation/encounters'
 import { batteryPorts, diveLock } from '../../../shared/chapter'
-import { LAYOUT, type AlienEntity, type AlienRole, type FlagshipSalvo } from '../../../shared/types'
-import {
-  ASCII_SPRITES,
-  COLORS,
-  GRADIENT_COLORS,
-  SPRITES,
-  SPRITE_SIZE,
-  getPlayerColor,
-  pixelsToBraille,
-  type AnimatedSprite,
-} from '../sprites'
+import { LAYOUT, type AlienEntity, type FlagshipSalvo } from '../../../shared/types'
+import { COLORS, getPlayerColor, GRADIENT_COLORS, SPRITE_SIZE } from '../sprites'
 import { getTerminalCapabilities, supportsBraille } from '../terminal'
 
-const ASCII_CHAPTER: Record<AlienRole | ReturnType<typeof wingSection>, AnimatedSprite> = {
-  diver: { a: ['\\o===o/', ' \\_V_/ '], b: [' >===< ', '\\__V__/'] },
-  hunter: { a: ['\\o-^-o/', '=|=V=|='], b: ['<o-^-o>', '=/=V=\\='] },
-  escort: { a: [' /-^-\\ ', '=/===\\='], b: [' /-^-\\ ', '=\\===/='] },
-  weaver: { a: ['~<o=o>~', ' /~~~\\ '], b: ['~<o=o>~', ' \\~~~/ '] },
-  splitter: { a: ['(o> <o)', ' \\) (/ '], b: ['<o) (o>', '/_) (_\\'] },
-  shard: { a: ['  /o\\  ', '  \\v/  '], b: ['  <o>  ', '  /v\\  '] },
-  commander: { a: ['|^|^|^|', '<=o=o=>'], b: ['\\^|^|^/', '<=O=O=>'] },
-  captor: { a: [' /===\\ ', '(=o=o=)'], b: [' /===\\ ', '{=O=O=}'] },
-  wing: { a: ['  __/==', '<==#==='], b: ['  __/==', '<==#==='] },
-  port: { a: ['=|^|/==', '==#=#=='], b: ['=|^|/==', '==#=#=='] },
-  starboard: { a: ['==\\|^|=', '==#=#=='], b: ['==\\|^|=', '==#=#=='] },
-  tip: { a: ['==\\__  ', '===#==>'], b: ['==\\__  ', '===#==>'] },
-  core: { a: ['=([*])=', '##===##'], b: ['=([O])=', '##=*=##'] },
-}
-
-// The shared art reuses each bitmap. Convert once per pose, even across syncs.
-const brailleFrames = new WeakMap<number[][], string[]>()
-
-export function alienFrame(alien: AlienEntity, pose: 'a' | 'b', braille: boolean): readonly string[] {
-  const pixels = chapterBitmap(alien, pose)
-  if (!pixels || !alien.role) return (braille ? SPRITES : ASCII_SPRITES).alien[alien.type][pose]
-  if (!braille) {
-    const section = alien.role === 'wing' ? wingSection(alien.col) : alien.role
-    return ASCII_CHAPTER[section][pose]
-  }
-  let frame = brailleFrames.get(pixels)
-  if (!frame) {
-    frame = pixelsToBraille(pixels)
-    brailleFrames.set(pixels, frame)
-  }
-  return frame
-}
+export { alienFrame } from '../../../client-core/src/sprites/terminal'
 
 interface AlienSpriteProps {
   alien: AlienEntity
@@ -105,7 +65,7 @@ export function DiveLock({ alien, tick }: { alien: AlienEntity; tick: number }) 
     alien.role === 'captor' ? ROLE_COLORS.captor.bright : lock.committed ? COLORS.ui.lives : COLORS.ui.warning
   return (
     <text position="absolute" top={LOCK_Y} left={lock.x} fg={color} bg="#160c19">
-      <b>{lock.committed ? '[==v==]' : '[  v  ]'}</b>
+      <b>{lockText(lock.committed)}</b>
     </text>
   )
 }
@@ -116,13 +76,7 @@ export function TractorBeam({ alien, tick, motionTick }: { alien: AlienEntity; t
   const top = alien.y + SPRITE_SIZE.alien.height
   const height = LAYOUT.PLAYER_Y - top + 1
   if (height <= 0 || alien.beamUntil == null) return null
-  const remaining = beamRemaining(alien.beamUntil, tick)
-  const rail = supportsBraille() ? '│' : ':'
-  const rows = Array.from({ length: height }, (_, row) => {
-    if (top + row === LOCK_Y) return rail + '#'.repeat(remaining) + '-'.repeat(5 - remaining) + rail
-    const current = (row + Math.floor(motionTick / 4)) % 3 === 0 ? '^' : '.'
-    return `${rail}  ${current}  ${rail}`
-  })
+  const rows = beamRows(top, height, beamRemaining(alien.beamUntil, tick), motionTick, supportsBraille())
   return (
     <text position="absolute" top={top} left={alien.x} fg={ROLE_COLORS.captor.bright} bg="#37194d">
       {rows.join('\n')}
