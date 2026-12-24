@@ -5,7 +5,20 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { ServerMessage } from '../../../shared/protocol'
 import { DEFAULT_DIFFICULTY } from '../../../shared/types'
-import { playAddress, playSetup, screenAddress, screenChoice, spotAddress, spotAt } from './address'
+import { FEEL } from '../../../shared/feel'
+import { HITBOX } from '../../../shared/types'
+import { FIRST_FEEL } from './FeelRoom'
+import { drop, stage, trickById, TRICKS } from './game/tricks'
+import {
+  feelAddress,
+  feelChoice,
+  playAddress,
+  playSetup,
+  screenAddress,
+  screenChoice,
+  spotAddress,
+  spotAt,
+} from './address'
 import { gliding } from './game/boxes'
 import { apart, closest, contrast, PALETTES } from './colours'
 import { type Match, LocalRoom, newMatch, playedFor } from './game/room'
@@ -178,6 +191,8 @@ describe('Addresses', () => {
     expect(playSetup(playAddress(setup), SETUP)).toEqual({ ...setup, turn: SETUP.turn + 1 })
     const choice: ScreenChoice = { id: 'crash', style: 'all', device: 'narrow', calm: true }
     expect(screenChoice(screenAddress(choice))).toEqual(choice)
+    const feel = { trick: 'shield', style: 'classic', amount: 45, speed: 0.25 } as const
+    expect(feelChoice(feelAddress(feel))).toEqual(feel)
     expect(spotAt(spotAddress({ crew: 3, wave: 23, skill: 'novice' }))).toEqual({ crew: 3, wave: 23, skill: 'novice' })
   })
   it('stay short when nothing was changed, and ignore nonsense', () => {
@@ -185,6 +200,43 @@ describe('Addresses', () => {
     expect(screenAddress(FIRST_SCREEN)).toBe('#screens')
     expect(playSetup('#play?wave=99&crew=x&style=terminal&toString=1', SETUP).match).toEqual(SETUP.match)
     expect(screenChoice('#screens?show=nowhere')).toEqual(FIRST_SCREEN)
+    expect(feelAddress(FIRST_FEEL)).toBe('#feel')
+    // Only a trick's own numbers count.
+    expect(feelChoice('#feel?trick=hit-area&amount=45')).toEqual({ ...FIRST_FEEL, trick: 'hit-area' })
+  })
+})
+
+describe('Feel', () => {
+  it('starts each trick from the number the game uses', () => {
+    const used = structuredClone({ FEEL, HITBOX })
+    for (const { id, number } of TRICKS) {
+      if (!number) continue
+      expect(number.options, id).toContain(number.game)
+      const state = newMatch({ wave: 1, crew: 1, from: 'start' }, 1)
+      number.set(number.game, state)
+      expect({ FEEL, HITBOX }, id).toEqual(used)
+      expect(state.config, id).toEqual(newMatch({ wave: 1, crew: 1, from: 'start' }, 1).config)
+    }
+  })
+
+  it('drops its shots on the ship at the promised tick, and only a wide hull is hit by the near ones', () => {
+    const { number, ...trick } = trickById('hit-area')
+    const play = (columns: number) => {
+      number!.set(columns, undefined)
+      const room = new LocalRoom(stage(newMatch({ wave: 1, crew: 1, from: 'start' }, 7), trick, 500), match, () => {})
+      const hits: number[] = []
+      for (let t = 0; t < trick.lap; t++) {
+        const { lost } = room
+        drop(room.state, trick, t)
+        room.tick()
+        if (room.lost > lost) hits.push(t)
+      }
+      return hits
+    }
+    const wide = play(7)
+    expect(wide).toHaveLength(2)
+    for (const [i, { at }] of trick.falling!.entries()) expect(Math.abs(wide[i] - at)).toBeLessThan(5)
+    expect(play(number!.game)).toEqual([])
   })
 })
 

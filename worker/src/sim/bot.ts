@@ -29,7 +29,7 @@ export interface BotIntent {
   shoot: boolean // discrete shoot intent (PLAYER_SHOOT)
 }
 
-export const BOT_POLICY_VERSION = 3
+export const BOT_POLICY_VERSION = 4
 
 export type BotPolicyName = 'random' | 'novice' | 'competent'
 
@@ -160,6 +160,17 @@ const randomPolicy: BotPolicy = (state, slot, gameSeed) => {
   return { input, shoot }
 }
 
+/**
+ * A beginner fails to notice some shots, however slowly they fall. Without
+ * this the bot reacts to every one in time, which no beginner does, and the
+ * narrow hit area makes it all but immortal.
+ */
+const OVERLOOKED = 0.2
+
+function overlooked(b: BulletEntity, gameSeed: number, slot: number): boolean {
+  return botRand(gameSeed, slot, Number.parseInt(b.id.replace(/\D/g, ''), 10) || 0, 4) < OVERLOOKED
+}
+
 // ─── Policy: novice ──────────────────────────────────────────────────────────
 // Approximates a casual player: dodges the nearest alien bullet if within
 // 3 cells horizontally, else drifts toward the nearest alien column. Shoots
@@ -176,7 +187,7 @@ const novicePolicy: BotPolicy = (state, slot, gameSeed) => {
   // Dodge the nearest alien bullet within 3 cells horizontally — but only
   // once it is visibly approaching (lower half of the screen), like a casual
   // player reacting rather than tracking every spawn.
-  const bullets = alienBullets(state)
+  const bullets = alienBullets(state).filter((b) => !overlooked(b, gameSeed, slot))
   const threat = nearestThreat(bullets, me.x, DRAWN_HALF_WIDTH, 10)
   if (threat) {
     input = dodgeAway(me.x, threat.x)

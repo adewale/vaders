@@ -1285,11 +1285,11 @@ describe('Effect state cleanup', () => {
 describe('screen shake and damage flash', () => {
   // Import lazily so the shared beforeEach resets effects (including shake/flash).
   it('life loss triggers shake', async () => {
-    const { _getShakeStateForTests } = await import('./renderer/canvasRenderer')
+    const { shakeNow } = await import('./renderer/canvasRenderer')
     const prev = stateWith([], {}, { tick: 10, lives: 3 })
     const curr = stateWith([], {}, { tick: 11, lives: 2 })
     buildDrawCommands(curr, null, prev)
-    const shake = _getShakeStateForTests()
+    const shake = shakeNow()
     expect(shake.ticks).toBeGreaterThan(0)
     expect(shake.intensity).toBeGreaterThan(0)
   })
@@ -1333,11 +1333,11 @@ describe('screen shake and damage flash', () => {
   })
 
   it('shake decays over time across subsequent tick advances', async () => {
-    const { _getShakeStateForTests } = await import('./renderer/canvasRenderer')
+    const { shakeNow } = await import('./renderer/canvasRenderer')
     const prev = stateWith([], {}, { tick: 10, lives: 3 })
     const hit = stateWith([], {}, { tick: 11, lives: 2 })
     buildDrawCommands(hit, null, prev)
-    const before = _getShakeStateForTests().ticks
+    const before = shakeNow().ticks
     // Advance ticks without further damage
     let curr = hit
     for (let i = 12; i < 20; i++) {
@@ -1345,7 +1345,7 @@ describe('screen shake and damage flash', () => {
       buildDrawCommands(next, null, curr)
       curr = next
     }
-    const after = _getShakeStateForTests().ticks
+    const after = shakeNow().ticks
     expect(after).toBeLessThan(before)
   })
 

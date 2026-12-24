@@ -122,6 +122,7 @@ The core game server. Each room is a separate Durable Object instance.
 | `move` | Discrete movement for terminals without key release |
 | `shoot` | Fire player bullet (respects cooldown) |
 | `forfeit` | End active play or a wipe. Co-op requires `confirmTeam: true`. |
+| `pause` | Stop or resume a solo match. The match also pauses when the only player's connection drops. Moving or shooting resumes it. |
 | `rematch` | Set or withdraw a co-op replay vote while viewing results. |
 | `ping` | Liveness check, server responds with `pong` |
 
@@ -558,6 +559,7 @@ goes directly to `wipe_hold`.
 { type: 'unready' }
 { type: 'start_solo' }
 { type: 'forfeit', confirmTeam?: true }
+{ type: 'pause', on: boolean }
 { type: 'rematch', want: boolean }
 { type: 'input', held: { left: boolean, right: boolean } }
 { type: 'move', direction: 'left' | 'right' }
@@ -593,7 +595,7 @@ goes directly to `wipe_hold`.
 
 ## Scaling by Player Count
 
-The default `ship-v6` starts solo matches with seven centred columns and adds
+The default `ship-v7` starts solo matches with seven centred columns and adds
 one column on each side in waves 2 and 3. Co-op matches retain full width,
 even if a teammate leaves. Each tick, the lowest surviving alien in each
 occupied column has a chance to fire. The table gives the base chance. The
@@ -601,10 +603,10 @@ wave then multiplies it, as described below.
 
 | Players | Lives | Alien speed | Grid size | Fire multiplier | Fire chance per tick |
 |---------|-------|-------------|-----------|-----------------|----------------------|
-| 1 (solo) | 3 | 1.0x | 7x5 → 9x5 → 11x5 | 0.4x | 0.64% |
-| 2 | 4 each | 1.25x | 11x5 | 1.1x | 1.8% |
-| 3 | 5 each | 1.5x | 11x5 | 1.5x | 2.4% |
-| 4 | 5 each | 1.75x | 11x6 | 1.7x | 2.7% |
+| 1 (solo) | 3 | 1.0x | 7x5 → 9x5 → 11x5 | 0.5x | 0.8% |
+| 2 | 4 each | 1.25x | 11x5 | 1.6x | 2.6% |
+| 3 | 5 each | 1.5x | 11x5 | 2.4x | 3.8% |
+| 4 | 5 each | 1.75x | 11x6 | 2.5x | 4.0% |
 
 ### Difficulty by Wave
 
@@ -612,8 +614,8 @@ The `arc` of the difficulty config shapes each chapter of eight waves.
 
 | Wave | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |------|---|---|---|---|---|---|---|---|
-| Fire, first chapter | 0.12x | 0.25x | 0.45x | 0.8x | 0.9x | bonus | 1.0x | 1.5x |
-| Fire, later chapters | 0.7x | 0.85x | 0.9x | 0.8x | 0.9x | bonus | 1.0x | 1.5x |
+| Fire, first chapter | 0.12x | 0.25x | 0.45x | 0.8x | 0.9x | bonus | 0.8x | 1.5x |
+| Fire, later chapters | 0.7x | 0.85x | 0.9x | 0.8x | 0.9x | bonus | 0.8x | 1.5x |
 | Rush, first chapter | 0 | 0 | 0 | 0.4 | 0.55 | 0 | 1.0 | 0.6 |
 | Rush, later chapters | 0 | 0.3 | 0.4 | 0.4 | 0.55 | 0 | 1.0 | 0.6 |
 
@@ -622,7 +624,7 @@ The `arc` of the difficulty config shapes each chapter of eight waves.
   rises with it. The browser speeds up its music by the same measure. The
   terminal's music comes from an external player and keeps one tempo, so the
   terminal plays a beat on every step of the fleet instead.
-- **Later chapters** each add 100% fire, 30% rush, 50% attack pace, more
+- **Later chapters** each add 35% fire, 20% rush, 10% attack pace, more
   flagship armour and a rank of escorts, for up to three chapters. Only two
   extra ranks fit.
 - **Crew size** adds armour to the flagship and shortens the time between

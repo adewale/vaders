@@ -1,7 +1,7 @@
 // How loud each effect is beside the music of its own style. Every sound runs
 // through the game's own mixer, off line, so echo and layering are counted.
-import type { WebSoundEvent } from '../adapters/WebAudioAdapter'
 import { WebAudioAdapter } from '../adapters/WebAudioAdapter'
+import type { SoundId } from './sounds'
 import type { Look } from './stage'
 
 const RATE = 44100
@@ -59,15 +59,15 @@ function loudest(slices: number[]): number {
   return best
 }
 
-type Files = (id: WebSoundEvent | 'music') => Promise<AudioBuffer>
+type Files = (id: SoundId | 'music') => Promise<AudioBuffer>
 
-async function terminal(ids: WebSoundEvent[], file: Files) {
+async function terminal(ids: SoundId[], file: Files) {
   const music = decibels(mean(await power(await file('music'))))
   const levels = await Promise.all(ids.map(async (id) => decibels(loudest(await power(await file(id)))) - music))
   return new Map(ids.map((id, i) => [id, levels[i]]))
 }
 
-async function browser(look: 'cel' | 'classic', ids: WebSoundEvent[]) {
+async function browser(look: 'cel' | 'classic', ids: SoundId[]) {
   const mixer = async (ctx: OfflineAudioContext) => {
     // The middle of the random range, so two visits measure the same.
     const adapter = new WebAudioAdapter(ctx as unknown as AudioContext, () => 0.5)
@@ -91,6 +91,6 @@ async function browser(look: 'cel' | 'classic', ids: WebSoundEvent[]) {
 }
 
 /** Decibels above (or below) the music, for every effect of one style. */
-export function loudness(look: Look, ids: WebSoundEvent[], file: Files): Promise<Map<WebSoundEvent, number>> {
+export function loudness(look: Look, ids: SoundId[], file: Files): Promise<Map<SoundId, number>> {
   return look === 'terminal' ? terminal(ids, file) : browser(look, ids)
 }

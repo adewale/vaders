@@ -1,6 +1,7 @@
 // What the workshop page and the game in its frame say to each other.
 import type { Device } from './screens'
 import type { Match } from './room'
+import type { Beat } from './tricks'
 
 /** Fixed for the life of a frame. It travels in the frame's address. */
 export interface Plan {
@@ -10,6 +11,8 @@ export interface Plan {
   calm: boolean
   screen?: string
   match?: Match
+  /** The page keeps time, so two games stay together. */
+  feel?: boolean
 }
 
 /** Can change while a match runs. */
@@ -31,6 +34,20 @@ export interface Knobs {
   repeat: boolean
   wave: number
   skill: Match['skill']
+  /** A scene from the Feel room. */
+  feel?: Feel
+}
+
+export interface Feel {
+  trick: string
+  /** The game as it would be without this trick. */
+  without: boolean
+  /** The trick's own number, if it has one. */
+  amount?: number
+  /** The scene presses the keys. Otherwise the player does. */
+  demo: boolean
+  /** Goes up by one to start the lap again. */
+  turn: number
 }
 
 export const STRIKES = { dive: 'Dive', hunter: 'Hunter', beam: 'Beam', volley: 'Volley', saucer: 'Saucer' }
@@ -39,6 +56,8 @@ export type Strike = keyof typeof STRIKES
 export type ToFrame =
   | { knobs: Knobs }
   | { step: true }
+  /** One tick of a scene, for both of its games at once. */
+  | { beat: true }
   | { strike: Strike }
   /** A key pressed on the page, for the game. */
   | { key: string; down: boolean }
@@ -66,7 +85,12 @@ export interface Report {
 }
 export type FromFrame =
   /** `shown` is false when a screen never said what it should. */
-  { ready: true; shown: boolean } | { report: Report } | { tookOver: true } | { pressed: 'pause' | 'step' | 'escape' }
+  | { ready: true; shown: boolean }
+  | { report: Report }
+  | { beat: Beat }
+  | { focus: [x: number, y: number] }
+  | { tookOver: true }
+  | { pressed: 'pause' | 'step' | 'escape' }
 
 export const planToHash = (plan: Plan) => `#${encodeURIComponent(JSON.stringify(plan))}`
 export const planFromHash = (hash: string): Plan => JSON.parse(decodeURIComponent(hash.slice(1)))

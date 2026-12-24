@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { WebSoundEvent } from '../adapters/WebAudioAdapter'
 import { type Clip, SLICES, type WorkshopAudio } from './audio'
 import { type Filter, LOOKS, lookName } from './looks'
 import { loudness } from './loudness'
-import { type Sound, SOUNDS, type Tune } from './sounds'
+import { type Sound, type SoundId, SOUNDS, type Tune } from './sounds'
 import type { Look } from './stage'
 
 function Wave({ clip }: { clip?: Clip }) {
@@ -139,7 +138,7 @@ const said = (db: number) => (Math.abs(db) < 0.5 ? '0 dB' : `${db > 0 ? '+' : 'â
 
 /** Every effect against the music of its style, so a quiet one stands out. */
 export function Loudness({ audio, filter }: { audio: WorkshopAudio; filter: Filter }) {
-  const [levels, setLevels] = useState<Partial<Record<Look, Map<WebSoundEvent, number>>>>({})
+  const [levels, setLevels] = useState<Partial<Record<Look, Map<SoundId, number>>>>({})
   const [failed, setFailed] = useState(false)
   const section = useRef<HTMLElement>(null)
   const list = useMemo(() => SOUNDS.flatMap((group) => group.list), [])

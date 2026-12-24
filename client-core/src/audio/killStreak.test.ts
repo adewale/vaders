@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import type { GameState } from '../../../shared/types'
 import { streakSound } from './chapter'
-import { createKillStreak, STREAK_TICKS, streakHz } from './killStreak'
+import { FEEL } from '../../../shared/feel'
+import { createKillStreak, streakHz } from './killStreak'
 
 const at = (tick: number, kills: Record<string, number>, status = 'playing') =>
   ({
@@ -17,8 +18,8 @@ describe('kill streak', () => {
     expect(streak.next(at(9, { me: 0 }), at(10, { me: 1 }), 'me')).toBe(1)
     expect(streak.next(at(19, { me: 1 }), at(20, { me: 1 }), 'me')).toBe(0)
     expect(streak.next(at(29, { me: 1 }), at(30, { me: 2 }), 'me')).toBe(2)
-    expect(streak.next(at(59, { me: 2 }), at(30 + STREAK_TICKS, { me: 3 }), 'me')).toBe(3)
-    expect(streak.next(at(90, { me: 3 }), at(61 + STREAK_TICKS, { me: 4 }), 'me')).toBe(1)
+    expect(streak.next(at(59, { me: 2 }), at(30 + FEEL.killStreakTicks, { me: 3 }), 'me')).toBe(3)
+    expect(streak.next(at(90, { me: 3 }), at(61 + FEEL.killStreakTicks, { me: 4 }), 'me')).toBe(1)
   })
 
   test('is yours alone', () => {

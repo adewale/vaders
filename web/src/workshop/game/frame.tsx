@@ -3,15 +3,17 @@ import '../../touch.css'
 import '../../cel.css'
 import { createRoot } from 'react-dom/client'
 import { compactSync, packSync } from '../../../../shared/sync'
-import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, type GameState } from '../../../../shared/types'
+import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, type GameState, LAYOUT } from '../../../../shared/types'
 import { chapterWave, fleetRush } from '../../../../shared/chapter'
 import { getScaledConfig } from '../../../../worker/src/game/scaling'
 import page from '../../../index.html?raw'
 import { frameAt } from '../../router'
 import { drawBoxes, gliding } from './boxes'
 import { ME, running } from './room'
+import { createScene } from './scene'
 import { DEVICES, screenById } from './screens'
 import { knobs, live, localSocket } from './socket'
+import { type Finger, trickById } from './tricks'
 import { type FromFrame, planFromHash, type ToFrame } from './talk'
 
 const plan = planFromHash(location.hash)
@@ -153,6 +155,34 @@ window.addEventListener(
   true,
 )
 
+// ─── A Scene from the Feel Room ──────────────────────────────────────────────
+
+const scene = createScene(hold)
+function beat() {
+  const { room } = live
+  if (!room || !running(room.state)) return
+  aim()
+  const now = scene.beat()
+  // A key has to reach the room before the tick it was pressed in.
+  setTimeout(() => {
+    room.tick(knobs.speed || 1)
+    if (now) tell({ beat: now })
+  })
+}
+let focus = ''
+/** Where the ship starts, so the page can look closer. The board moves with the style. */
+function aim() {
+  const board = document.querySelector('[data-testid="game-canvas"]')
+  if (!board || !knobs.feel) return
+  const at = board.getBoundingClientRect()
+  const { width, height } = DEFAULT_CONFIG
+  const x = at.left + (((trickById(knobs.feel.trick).x ?? width / 2) + 0.5) / width) * at.width
+  const y = at.top + (LAYOUT.PLAYER_Y / height) * at.height
+  if (focus === `${x} ${y}`) return
+  focus = `${x} ${y}`
+  tell({ focus: [x, y] })
+}
+
 // ─── The Clock ───────────────────────────────────────────────────────────────
 
 let ticks = 0
@@ -203,7 +233,7 @@ function tick() {
   ticks++
   report()
 }
-if (!screen) {
+if (!screen && !plan.feel) {
   let due = performance.now()
   const beat = () => {
     if (knobs.speed) tick()
@@ -233,6 +263,10 @@ window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => 
   if ('knobs' in data) {
     const was = { ...knobs }
     Object.assign(knobs, data.knobs)
+    if (knobs.feel) {
+      scene.tune()
+      aim()
+    }
     const { look, calm, endless, repeat, wave, skill } = knobs
     if (live.room) live.room.match = { ...live.room.match, endless, repeat, wave, skill }
     if (was.autopilot && !knobs.autopilot) letGo()
@@ -248,8 +282,10 @@ window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => 
     }
   }
   if ('step' in data) tick()
+  if ('beat' in data) beat()
   if ('strike' in data) live.room?.strike(data.strike)
   if ('key' in data) {
+    if (plan.feel && FLYING.test(data.key)) return scene.take(data.key as Finger, data.down)
     if (data.down && FLYING.test(data.key)) takeOver()
     press(data.key, data.down ? 'keydown' : 'keyup')
   }

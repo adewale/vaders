@@ -5,7 +5,7 @@
 
 ## Overview
 
-The default `ship-v6` shapes tension across each eight-wave chapter (§8).
+The default `ship-v7` shapes tension across each eight-wave chapter (§8).
 It keeps the grid, march and shelters of `ship-v4`, whose centred solo
 formation grows from 35 to 45 to 55 aliens over three waves. Barriers retain
 their damage within a chapter and are rebuilt after its flagship.
@@ -121,7 +121,7 @@ export interface DifficultyConfig {
 }
 ```
 
-The default `ship-v6` sets `soloStartCols` to 7. Both percentage ramps stay at
+The default `ship-v7` sets `soloStartCols` to 7. Both percentage ramps stay at
 zero. The starting width must be an integer from 1 to the solo grid width.
 Saved configurations without this field retain their fixed width.
 

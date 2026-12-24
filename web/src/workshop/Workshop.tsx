@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { waveBrief } from '../../../shared/chapter'
 import { CHAPTER_WAVES } from '../../../shared/types'
-import { playAddress, playSetup, screenAddress, screenChoice, spotAddress, spotAt } from './address'
+import {
+  feelAddress,
+  feelChoice,
+  playAddress,
+  playSetup,
+  screenAddress,
+  screenChoice,
+  spotAddress,
+  spotAt,
+} from './address'
 import { WorkshopAudio } from './audio'
 import { Colours } from './ColoursRoom'
 import { MATRICES, PALETTES, SIGHTS, type Sight } from './colours'
 import { Difficulty, FIRST_SPOT, type Spot } from './DifficultyRoom'
+import { FIRST_FEEL, Feel, type FeelChoice } from './FeelRoom'
 import { ALL_SCREENS } from './game/screens'
+import { TRICKS } from './game/tricks'
 import { Graphics } from './GraphicsRoom'
 import { PARADE, SECTIONS } from './graphics'
 import { type Filter, LOOKS } from './looks'
@@ -27,6 +38,7 @@ type Link = [id: string, title: string]
 /** One room for each question worth asking on its own. */
 const ROOMS = {
   play: { name: 'Play', words: 'wave match fight lag slow motion hit box autopilot bot', links: [] },
+  feel: { name: 'Feel', words: 'controls juice tricks compare responsive polish', links: [] },
   screens: { name: 'Screens', words: 'menu page phone mobile', links: [] },
   graphics: {
     name: 'Graphics',
@@ -218,6 +230,7 @@ export function Workshop() {
   // Kept here, so each room is as you left it.
   const [setup, setSetup] = useState<Setup>(SETUP)
   const [screen, setScreen] = useState<ScreenChoice>(FIRST_SCREEN)
+  const [feel, setFeel] = useState<FeelChoice>(FIRST_FEEL)
   const [spot, setSpot] = useState<Spot>(FIRST_SPOT)
 
   // The address says what is on show, so it can be shared or found again.
@@ -228,7 +241,9 @@ export function Workshop() {
         ? screenAddress(screen)
         : room === 'difficulty'
           ? spotAddress(spot)
-          : ''
+          : room === 'feel'
+            ? feelAddress(feel)
+            : ''
   const first = useRef(true)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a link to a section stays until something is set
   useEffect(() => {
@@ -259,6 +274,7 @@ export function Workshop() {
         if (to === 'play') setSetup((was) => playSetup(hash, was))
         if (to === 'screens') setScreen(screenChoice(hash))
         if (to === 'difficulty') setSpot(spotAt(hash))
+        if (to === 'feel') setFeel(feelChoice(hash))
       }
       // React draws the room first. The font can move it once more.
       const id = idIn(hash)
@@ -320,6 +336,12 @@ export function Workshop() {
         WAVES,
         () => '',
         ({ wave }) => waveBrief(wave),
+      ),
+      tricks: search(
+        words,
+        TRICKS,
+        (t) => `${t.title} ${t.words} trick feel`,
+        (t) => t.note,
       ),
       screens: search(
         words,
@@ -394,7 +416,15 @@ export function Workshop() {
     !found.sections.length &&
     !found.sounds.length &&
     !found.music.length &&
-    !(also && (also.rooms.length || also.waves.length || also.screens.length || also.lines.length || also.facts.length))
+    !(
+      also &&
+      (also.rooms.length ||
+        also.tricks.length ||
+        also.waves.length ||
+        also.screens.length ||
+        also.lines.length ||
+        also.facts.length)
+    )
 
   const soundRows = (
     <Sounds
@@ -491,35 +521,49 @@ export function Workshop() {
       <main data-filter={byStyle ? shown : 'all'} data-room={searching ? 'found' : room} data-sight={sight}>
         {nothing && <p className="none">Nothing here is called “{query.trim()}”.</p>}
 
-        {searching && also && (also.rooms.length > 0 || also.waves.length > 0 || also.screens.length > 0) && (
-          <section className="hits">
-            <h2>Go to</h2>
-            <div>
-              {also.rooms.map(({ id, name }) => (
-                <button key={id} type="button" onClick={() => enter(id)}>
-                  <small>Room</small> {name}
-                </button>
-              ))}
-              {also.waves.map(({ wave, name }) => (
-                <button key={wave} type="button" onClick={() => playWave({ wave })}>
-                  <small>Play</small> {name}
-                </button>
-              ))}
-              {also.screens.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    setScreen((was) => ({ ...was, id: s.id }))
-                    enter('screens')
-                  }}
-                >
-                  <small>Screen</small> {s.name}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+        {searching &&
+          also &&
+          (also.rooms.length > 0 || also.tricks.length > 0 || also.waves.length > 0 || also.screens.length > 0) && (
+            <section className="hits">
+              <h2>Go to</h2>
+              <div>
+                {also.rooms.map(({ id, name }) => (
+                  <button key={id} type="button" onClick={() => enter(id)}>
+                    <small>Room</small> {name}
+                  </button>
+                ))}
+                {also.tricks.map(({ id, name }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setFeel((was) => ({ ...was, trick: id, amount: undefined }))
+                      enter('feel')
+                    }}
+                  >
+                    <small>Feel</small> {name}
+                  </button>
+                ))}
+                {also.waves.map(({ wave, name }) => (
+                  <button key={wave} type="button" onClick={() => playWave({ wave })}>
+                    <small>Play</small> {name}
+                  </button>
+                ))}
+                {also.screens.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setScreen((was) => ({ ...was, id: s.id }))
+                      enter('screens')
+                    }}
+                  >
+                    <small>Screen</small> {s.name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
 
         {searching && also && also.facts.length > 0 && (
           <section className="hits">
@@ -542,6 +586,8 @@ export function Workshop() {
           </>
         ) : room === 'play' ? (
           <Play setup={setup} onSetup={setSetup} />
+        ) : room === 'feel' ? (
+          <Feel choice={feel} onChoice={setFeel} />
         ) : room === 'screens' ? (
           <Screens choice={screen} onChoice={setScreen} />
         ) : room === 'graphics' ? (

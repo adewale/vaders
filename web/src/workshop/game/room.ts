@@ -230,6 +230,11 @@ export class LocalRoom {
   tick(pace = 1) {
     if (!running(this.state) || this.state.paused) return
     let { state } = this
+    // A tick late, so the screen sees the ship go and reacts to the hit.
+    if (this.match.endless) {
+      state = structuredClone(state)
+      for (const p of Object.values(state.players)) refill(p, state)
+    }
     const actions = [
       ...(state.status === 'playing' ? orders(state, this.match.skill, this.seed, ME) : []),
       ...this.queue,
@@ -244,10 +249,16 @@ export class LocalRoom {
         this.send(event)
       }
     }
-    if (this.match.endless) for (const p of Object.values(state.players)) refill(p, state)
     if (this.match.repeat && state.status === 'wipe_hold' && state.wave !== this.match.wave) again(state, this.match)
     this.takeBack(state)
     state.config = { ...state.config, tickIntervalMs: DEFAULT_CONFIG.tickIntervalMs / pace }
+    this.state = state
+    this.sync()
+  }
+
+  /** Swap the match for another moment, for a scene that plays again and again. */
+  restage(state: GameState) {
+    this.queue = []
     this.state = state
     this.sync()
   }

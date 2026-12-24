@@ -4,10 +4,32 @@ All notable changes to Vaders are documented in this file.
 
 ## [Unreleased]
 
+### Controls and hits (both frontends)
+
+- Hold Space to keep firing. Before, every shot took its own press.
+- When you press both arrows, the newest one wins. Before, the ship stopped.
+- Fixed: a key you held was ignored after your ship returned, and at the start of every wave.
+- Only the hull can be hit: five of the drawing's seven columns, with a narrower nose. The wing tips are safe.
+- A new ship is protected for one second instead of half a second.
+- Your shot and its flash appear as you press, without waiting for the server.
+- Quick kills ring one note higher each time.
+- The numbers behind these are in `shared/feel.ts`.
+
+### Pause, messages and scores (both frontends)
+
+- Solo games really pause: with P, when you leave the window, and when the connection drops. Team games play on, and now say so.
+- The results screen says what cost you your ships and gives a tip for it.
+- Your best solo and team scores are kept on your own device.
+- Refusals read as sentences. A full room no longer says `room_full: Room is full`.
+- "Teammate left" and server warnings no longer cover the wave title or the top aliens.
+- The terminal has a controls screen (press ?) and says when a teammate leaves.
+- Terminal effects are as loud as its music. They were 8 to 30 dB quieter.
+
 ### Workshop
 
-- New page at `/workshop` for reviewing one part of the game at a time. Its rooms are Play, Screens, Graphics, Sounds, Words, Difficulty, Rules and Colours.
+- New page at `/workshop` for reviewing one part of the game at a time. Its rooms are Play, Feel, Screens, Graphics, Sounds, Words, Difficulty, Rules and Colours.
 - Play runs any wave of the real game in the page, with an autopilot, slow motion, lag, hit boxes and single attacks on demand. Screens opens 33 menus, moments, notices, results and errors, 26 of them in the terminal too.
+- Feel plays two games side by side, with and without one of nine tricks. A timeline under each shows your keys and what came of them. You can fly both ships, slow them down and change the numbers.
 - The whole page can be viewed as a colour-blind player would see it.
 - Fixed: Cel drew faint hairlines beside the flagship's wing tips and the mystery saucer.
 
@@ -18,10 +40,11 @@ All notable changes to Vaders are documented in this file.
 
 ### Difficulty (both frontends)
 
-- New default difficulty, `ship-v6`. Waves 1 to 3 are calm at every crew size. Tension starts at wave 4, rests in the wave 6 bonus round and peaks at the flagship. Each later set of eight waves is harder, up to the fourth. Before, every set was the same.
+- New default difficulty, `ship-v7`. Later chapters grow more slowly. In `ship-v6`, skilled bots lost more ships than they owned at some chapter ends. Bigger crews face more fire from wave 4, so they no longer coast.
+- The new chapter shape came with `ship-v6`. Waves 1 to 3 are calm at every crew size. Tension starts at wave 4, rests in the wave 6 bonus round and peaks at the flagship. Each later set of eight waves is harder, up to the fourth. Before, every set was the same.
 - From wave 4 a fleet marches and fires faster as it thins. The browser's music speeds up with it, and the terminal has a new marching beat that does the same.
 - The flagship takes more hits, and bigger crews and later chapters face tougher ones. Raids and flagship volleys come more often for bigger crews.
-- Later flagships bring more escorts. Later chapters add more aimed attacks and less random fire.
+- Later flagships bring more escorts.
 - Solo games have much lighter enemy fire. Two-player games start with 4 lives each instead of 5.
 - Shelters are rebuilt after each flagship.
 - The `game_over` log line now records lives lost and time taken for each wave. `tools/difficulty-report.html` opens a log export and charts real matches beside simulated ones.

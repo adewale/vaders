@@ -86,6 +86,39 @@ test('the workshop plays any wave in the real game', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
+test('the workshop shows each trick with it and without it', async ({ page }) => {
+  const errors: Error[] = []
+  page.on('pageerror', (e) => errors.push(e))
+  const figure = (side: 'without' | 'with') => page.locator(`[data-side="${side}"] dd`)
+  const pick = (name: string) => page.locator('.list').getByRole('button', { name }).click()
+  await page.goto('/workshop.html#feel')
+  await expect(page.locator('.duel .frame[data-ready="true"]')).toHaveCount(2)
+
+  // The demo holds the fire key in both games.
+  await expect.poll(async () => Number(await figure('with').textContent())).toBeGreaterThan(5)
+  await expect(figure('without')).toHaveText('1')
+
+  await pick('Held keys carry over')
+  await expect(figure('without')).toHaveText('Never', { timeout: 10_000 })
+  await expect(figure('with')).toHaveText(/^0\.\d\d s$/)
+
+  await pick('Fair hit area')
+  await expect(figure('without')).toHaveText('1')
+  await expect(figure('with')).toHaveText('0')
+  await page.getByLabel('Hull that can be hit').fill('3')
+  await expect(page).toHaveURL(/amount=7/)
+  await expect(figure('with')).toHaveText('1', { timeout: 10_000 })
+
+  // The first key takes both ships from the demo, and is not lost on the way.
+  await pick('Newest key wins')
+  await page.keyboard.down('ArrowLeft')
+  await expect(page.getByText('You are flying both ships.')).toBeVisible()
+  await page.keyboard.down('ArrowRight')
+  await expect(figure('without')).not.toHaveText('0.00 s')
+  await expect(figure('with')).toHaveText('0.00 s')
+  expect(errors).toEqual([])
+})
+
 test('the workshop opens the screens of the real game', async ({ page }) => {
   const errors: Error[] = []
   page.on('pageerror', (e) => errors.push(e))

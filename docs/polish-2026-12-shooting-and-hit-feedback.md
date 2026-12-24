@@ -4,7 +4,7 @@ A polish pass made with the `game-polish` skill (Polish mode), aimed at the core
 
 ## Changes
 
-- **Input buffering (shots)**: a press during the last 4 ticks (about 133 ms) of the 200 ms cooldown is queued and fires on the tick the cooldown ends. Before, it was silently dropped, which reads as "I pressed it and nothing happened". At most one press is queued. A queued shot is discarded on death or if it goes stale. The maximum fire rate is unchanged. `SHOT_BUFFER_TICKS = 4` (`shared/types.ts:301`), with the queue step in `worker/src/game/reducer.ts:275` (`shootReducer`) and `:787` (tick step 6b). `Player.shotQueuedTick` is a new optional field.
+- **Input buffering (shots)**: a press during the last 4 ticks (about 133 ms) of the 200 ms cooldown is queued and fires on the tick the cooldown ends. Before, it was silently dropped, which reads as "I pressed it and nothing happened". At most one press is queued. A queued shot is discarded on death or if it goes stale. The maximum fire rate is unchanged. `FEEL.shotBufferTicks = 4` (`shared/feel.ts`), with the queue step in `worker/src/game/reducer.ts:275` (`shootReducer`) and `:787` (tick step 6b). `Player.shotQueuedTick` is a new optional field.
 - **Honest shoot sound (client-side prediction, presentation only)**: both clients used to play "pew" on every press, including the presses the server dropped. A shared shot gate now mirrors the server rule in wall-clock time. The sound plays now, plays when a buffered shot actually fires, or doesn't play. It is also silent during countdown and while dead, when the server ignores shots. Every press is still sent to the server. Code: `decideShot` and `canLocalPlayerShoot` (`client-core/src/input/shotGate.ts:50`, `:101`), wired in `web/src/App.tsx:389` and `client/src/App.tsx:311`.
 - **Terminal damage feedback (screen shake and impact flash)**: the TUI had no local hit feedback (the web had a shake and a red flash). When *your* ship loses a life, the playfield now nudges one column for 4 ticks and its border turns red for 6 ticks. A teammate's hit doesn't trigger it in co-op. `TUI_DAMAGE_SHAKE_PATTERN = [1, -1, 1, -1]` and `TUI_DAMAGE_FLASH_TICKS = 6` (`client/src/hooks/useDamageFeedback.ts:23`). The web and the TUI now share one detector, `detectLocalDamage` (`client-core/src/effects/damageFeedback.ts:16`).
 - **Reduce motion**:
@@ -19,7 +19,7 @@ A polish pass made with the `game-polish` skill (Polish mode), aimed at the core
 
 | Constant | Value | Raise it if | Lower it if |
 |---|---|---|---|
-| `SHOT_BUFFER_TICKS` | 4 (≈133 ms) | Players still report eaten shots | Mashing feels too strong. `0` turns buffering off entirely |
+| `FEEL.shotBufferTicks` | 4 (≈133 ms) | Players still report eaten shots | Mashing feels too strong. `0` turns buffering off entirely |
 | `TUI_DAMAGE_SHAKE_PATTERN` | `[1,-1,1,-1]` | Hits are missed in the terminal | It feels jarring in co-op. `[1,-1]` is the minimum |
 | `TUI_DAMAGE_FLASH_TICKS` | 6 (≈200 ms) | The red border isn't noticed | It lingers. Keep it ≥ 3, or terminals may never draw it |
 | `PITCH_VARIATION.shoot` / `.alien_killed` | 0.04 | It still sounds machine-gunned | Pitch wobble is noticeable as "out of tune" |
@@ -57,6 +57,6 @@ A polish pass made with the `game-polish` skill (Polish mode), aimed at the core
 
 ## Design recommendations (not implemented)
 
-- **Buffering makes mashing a little stronger.** At a 6–7 Hz rhythm, about 55% more presses become shots, although the cap is the same. That is the point of the fix (those presses were being eaten), but if waves now feel easier, lower `SHOT_BUFFER_TICKS` to 2 rather than reverting.
+- **Buffering makes mashing a little stronger.** At a 6–7 Hz rhythm, about 55% more presses become shots, although the cap is the same. That is the point of the fix (those presses were being eaten), but if waves now feel easier, lower `FEEL.shotBufferTicks` to 2 rather than reverting.
 - **Teammate shots are silent on the web.** `detectAudioTriggers` derives no `shoot` trigger from new bullets. Adding a quiet, panned teammate "pew" would make co-op feel more populated. This is a sound-design call: four players at full volume would be noisy, so use voice limiting.
 - **Other motion has no reduce-motion path yet.** Whether the starfield parallax, confetti, wave-border animation and entrance swoop should calm down under reduce-motion is the designer's call. They aren't harmful the way shake is.

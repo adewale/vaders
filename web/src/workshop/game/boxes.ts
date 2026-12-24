@@ -2,9 +2,9 @@
 // two updates the boxes glide as the picture does, so the two can be compared.
 import { type GameState, HITBOX, LAYOUT } from '../../../../shared/types'
 
-type Box = [x: number, y: number, width: number, height: number]
+type Point = [x: number, y: number]
 export interface Outline {
-  box: Box
+  shape: Point[]
   ink: string
 }
 
@@ -12,32 +12,51 @@ export const BOX_INKS = { alien: '#ff4d6d', ship: '#5dffa0', shield: '#5dffa066'
 
 // A shot counts as a hit one row above or below its target too (COLLISION_V).
 const REACH = LAYOUT.COLLISION_V - 1
-const tall = (x: number, y: number, width: number): Box => [x, y - REACH, width, 1 + 2 * REACH]
+const box = (x: number, y: number, width: number, height: number): Point[] => [
+  [x, y],
+  [x + width, y],
+  [x + width, y + height],
+  [x, y + height],
+]
+const tall = (x: number, y: number, width: number) => box(x, y - REACH, width, 1 + 2 * REACH)
+
+/** The nose reaches one row higher than the hull. The wing tips are outside. */
+function hull(centre: number): Point[] {
+  const [x, wide, nose] = [centre + 0.5, HITBOX.PLAYER_HALF_WIDTH + 0.5, HITBOX.PLAYER_NOSE_HALF_WIDTH + 0.5]
+  const [tip, shoulder, foot] = [LAYOUT.PLAYER_Y - 1, LAYOUT.PLAYER_Y, LAYOUT.PLAYER_Y + LAYOUT.COLLISION_V]
+  const right: Point[] = [
+    [nose, tip],
+    [nose, shoulder],
+    [wide, shoulder],
+    [wide, foot],
+  ]
+  const left = right.map(([dx, y]): Point => [-dx, y]).reverse()
+  return [...right, ...left].map(([dx, y]) => [x + dx, y])
+}
 
 export function outlines(state: GameState): Outline[] {
   const found: Outline[] = []
   for (const e of state.entities) {
     if (e.kind === 'alien' && e.alive) {
-      found.push({ box: tall(e.x, e.y, HITBOX.ALIEN_WIDTH), ink: BOX_INKS.alien })
+      found.push({ shape: tall(e.x, e.y, HITBOX.ALIEN_WIDTH), ink: BOX_INKS.alien })
       if (e.beamUntil != null) {
         const top = e.y + HITBOX.ALIEN_HEIGHT
-        found.push({ box: [e.x, top, HITBOX.ALIEN_WIDTH, LAYOUT.PLAYER_Y + 2 - top], ink: BOX_INKS.alien })
+        found.push({ shape: box(e.x, top, HITBOX.ALIEN_WIDTH, LAYOUT.PLAYER_Y + 2 - top), ink: BOX_INKS.alien })
       }
-    } else if (e.kind === 'ufo' && e.alive) found.push({ box: tall(e.x, e.y, HITBOX.UFO_WIDTH), ink: BOX_INKS.alien })
-    else if (e.kind === 'bullet') found.push({ box: [e.x, e.y, 1, 1], ink: BOX_INKS.shot })
+    } else if (e.kind === 'ufo' && e.alive) found.push({ shape: tall(e.x, e.y, HITBOX.UFO_WIDTH), ink: BOX_INKS.alien })
+    else if (e.kind === 'bullet') found.push({ shape: box(e.x, e.y, 1, 1), ink: BOX_INKS.shot })
     else if (e.kind === 'barrier') {
       for (const s of e.segments) {
         if (s.health <= 0) continue
         const [w, h] = [HITBOX.BARRIER_SEGMENT_WIDTH, HITBOX.BARRIER_SEGMENT_HEIGHT]
-        found.push({ box: [e.x + s.offsetX * w, LAYOUT.BARRIER_Y + s.offsetY * h, w, h], ink: BOX_INKS.shelter })
+        found.push({ shape: box(e.x + s.offsetX * w, LAYOUT.BARRIER_Y + s.offsetY * h, w, h), ink: BOX_INKS.shelter })
       }
     }
   }
   for (const p of Object.values(state.players)) {
     if (!p.alive) continue
     const safe = (p.invulnerableUntilTick ?? 0) > state.tick
-    const box = tall(p.x - HITBOX.PLAYER_HALF_WIDTH, LAYOUT.PLAYER_Y, 2 * HITBOX.PLAYER_HALF_WIDTH + 1)
-    found.push({ box, ink: safe ? BOX_INKS.shield : BOX_INKS.ship })
+    found.push({ shape: hull(p.x), ink: safe ? BOX_INKS.shield : BOX_INKS.ship })
   }
   return found
 }
@@ -80,8 +99,11 @@ export function drawBoxes(overlay: HTMLCanvasElement, state: GameState | undefin
   const row = (at.height / state.config.height) * ratio
   ctx.translate(at.left * ratio, at.top * ratio)
   ctx.lineWidth = Math.max(1, 1.5 * ratio)
-  for (const { box, ink } of outlines(state)) {
+  for (const { shape, ink } of outlines(state)) {
     ctx.strokeStyle = ink
-    ctx.strokeRect(box[0] * cell, box[1] * row, box[2] * cell, box[3] * row)
+    ctx.beginPath()
+    for (const [x, y] of shape) ctx.lineTo(x * cell, y * row)
+    ctx.closePath()
+    ctx.stroke()
   }
 }

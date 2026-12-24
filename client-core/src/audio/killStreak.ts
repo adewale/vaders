@@ -1,11 +1,10 @@
+import { FEEL } from '../../../shared/feel'
 import type { GameState } from '../../../shared/types'
 
 // Two octaves of a major pentatonic would climb out of the mix. Stop at an
 // octave and a third, where the ping is still a note and not a squeak.
 const STEPS = [0, 2, 4, 7, 9, 12, 14, 16]
 export const STREAK_TOP = STEPS.length
-/** About a second. Long enough to line up the next alien, short enough to lose. */
-export const STREAK_TICKS = 30
 
 /** The pitch of the nth quick kill, in Hz. The first kill of a streak has no ping. */
 export function streakHz(streak: number): number {
@@ -26,7 +25,7 @@ export function createKillStreak() {
       const gained = kills(state) - kills(prev)
       if (!prev || state.tick < last || state.status === 'game_over') streak = 0
       if (!prev || gained <= 0) return 0
-      streak = state.tick - last <= STREAK_TICKS ? streak + gained : gained
+      streak = state.tick - last <= FEEL.killStreakTicks ? streak + gained : gained
       last = state.tick
       return streak
     },

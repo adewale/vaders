@@ -2,7 +2,8 @@
 // Unit tests for the pure game reducer
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { gameReducer, canTransition, SHOT_BUFFER_TICKS } from './reducer'
+import { gameReducer, canTransition } from './reducer'
+import { FEEL } from '../../../shared/feel'
 import fc from 'fast-check'
 import { compactSync, decodeCompactSync, packSync } from '../../../shared/sync'
 import { createTeamStats, teamSummary, waveAward } from '../../../shared/team'
@@ -651,7 +652,7 @@ describe('PLAYER_SHOOT input buffering', () => {
 
   it('queues a press inside the buffer window instead of dropping it', () => {
     const cooldown = createTestPlayingState(1).state.config.playerCooldownTicks
-    const { state, playerId } = stateWithShot(10, 10 + cooldown - SHOT_BUFFER_TICKS)
+    const { state, playerId } = stateWithShot(10, 10 + cooldown - FEEL.shotBufferTicks)
 
     const result = gameReducer(state, { type: 'PLAYER_SHOOT', playerId })
 
@@ -677,7 +678,7 @@ describe('PLAYER_SHOOT input buffering', () => {
 
   it('still drops a press earlier than the buffer window (near-double-tap)', () => {
     const cooldown = createTestPlayingState(1).state.config.playerCooldownTicks
-    const { state, playerId } = stateWithShot(10, 10 + cooldown - SHOT_BUFFER_TICKS - 1)
+    const { state, playerId } = stateWithShot(10, 10 + cooldown - FEEL.shotBufferTicks - 1)
 
     const result = gameReducer(state, { type: 'PLAYER_SHOOT', playerId })
 
@@ -738,8 +739,8 @@ describe('PLAYER_SHOOT input buffering', () => {
         }
         for (const pressedAt of acceptedPresses) {
           // Only judge presses whose window has fully elapsed in this run.
-          if (state.tick < pressedAt + SHOT_BUFFER_TICKS) continue
-          const fired = shotTicks.some((t) => t >= pressedAt && t <= pressedAt + SHOT_BUFFER_TICKS)
+          if (state.tick < pressedAt + FEEL.shotBufferTicks) continue
+          const fired = shotTicks.some((t) => t >= pressedAt && t <= pressedAt + FEEL.shotBufferTicks)
           expect(fired).toBe(true)
         }
       }),

@@ -8,6 +8,7 @@ import {
   RETURN_TICKS,
   TRACK_TICKS,
 } from '../../../shared/chapter'
+import { FEEL } from '../../../shared/feel'
 import {
   ALIEN_BULLET_SKIP_INTERVAL,
   ALIEN_REGISTRY,
@@ -17,7 +18,6 @@ import {
   DEFAULT_DIFFICULTY,
   type GameState,
   LAYOUT,
-  SHOT_BUFFER_TICKS,
   UFO_SPAWN_PROBABILITY,
   WIPE_TIMING,
 } from '../../../shared/types'
@@ -60,7 +60,7 @@ export const TIMINGS: { title: string; list: Timing[] }[] = [
       {
         name: 'Early press still counts',
         note: 'Press fire this close to the end of that wait and the shot is kept, not dropped.',
-        seconds: SHOT_BUFFER_TICKS * TICK,
+        seconds: FEEL.shotBufferTicks * TICK,
       },
       {
         words: 'respawn death dead delay',

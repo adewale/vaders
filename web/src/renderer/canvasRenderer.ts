@@ -2,6 +2,7 @@
 // Canvas renderer: converts GameState to draw commands, then paints to canvas 2D context.
 
 import type { AlienEntity, BulletEntity, GameState, Player, PlayerSlot } from '../../../shared/types'
+import { FEEL } from '../../../shared/feel'
 import { chapterWave, clearTitle, lastStand, waveBrief, waveTitle } from '../../../shared/chapter'
 import {
   getAliens,
@@ -296,7 +297,8 @@ export function triggerFlash(color: string, duration: number): void {
   flashColor = color
 }
 
-export function _getShakeStateForTests(): { ticks: number; intensity: number } {
+/** The shake that is running. The workshop measures it. */
+export function shakeNow(): { ticks: number; intensity: number } {
   return { ticks: shakeTicks, intensity: shakeIntensity }
 }
 
@@ -1522,7 +1524,7 @@ export function buildDrawCommands(
         : !playerEntries.some(inRescue) ||
           playerEntries.some((p) => !inRescue(p) && p.lives < prevState.players[p.id]?.lives)
     if (hit) {
-      triggerShake(2, 10)
+      triggerShake(FEEL.shake, FEEL.shakeTicks)
       triggerFlash('rgba(255, 0, 0, 0.20)', 3)
     }
   }

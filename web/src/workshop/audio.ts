@@ -2,18 +2,22 @@
 // layering match a real match. The terminal has no mixer: it plays plain files.
 import {
   isChapterEffect,
+  isStreakSound,
   type RenderedSound,
   renderChapterAudio,
   SAMPLE_RATE,
 } from '../../../client-core/src/audio/chapter'
 import cues from '../adapters/celAudioCues.json'
-import { MUSIC_FILE, SAMPLE_FILES, WebAudioAdapter, type WebSoundEvent } from '../adapters/WebAudioAdapter'
+import { MUSIC_FILE, SAMPLE_FILES, WebAudioAdapter } from '../adapters/WebAudioAdapter'
 import type { Look } from './stage'
-import type { Tune } from './sounds'
+import type { SoundId, Tune } from './sounds'
 
 /** What the adapters' mixers do to a recording, so terminal files sit beside them. */
 const TERMINAL_LEVEL = 0.2
 const RENDERED_GAIN = 0.5 // client/src/audio/chapterAudio.ts writes its files at half level.
+
+/** The sounds the game makes itself, without a recording. */
+const isRendered = (id: SoundId) => isChapterEffect(id) || isStreakSound(id) || id === 'alien_step'
 
 export interface Clip {
   /** Lowest and highest point of each slice, from -1 to 1, for the picture of the sound. */
@@ -60,8 +64,8 @@ export class WorkshopAudio {
     return buffer
   }
 
-  private terminalSound(id: WebSoundEvent): Promise<AudioBuffer> | AudioBuffer {
-    if (isChapterEffect(id) || id === 'alien_step') return this.rendered(id, RENDERED_GAIN)
+  private terminalSound(id: SoundId): Promise<AudioBuffer> | AudioBuffer {
+    if (isRendered(id)) return this.rendered(id, RENDERED_GAIN)
     return this.file(SAMPLE_FILES[id])
   }
 
@@ -81,7 +85,7 @@ export class WorkshopAudio {
     return source
   }
 
-  async effect(look: Look, id: WebSoundEvent): Promise<void> {
+  async effect(look: Look, id: SoundId): Promise<void> {
     await Promise.all([this.ctx.resume(), this.ready])
     if (look === 'terminal') this.startFile(await this.terminalSound(id))
     else this[look].play(id)
@@ -109,17 +113,17 @@ export class WorkshopAudio {
   }
 
   /** What the terminal plays for an effect, or for its music. */
-  readonly terminalFile = async (id: WebSoundEvent | 'music'): Promise<AudioBuffer> =>
+  readonly terminalFile = async (id: SoundId | 'music'): Promise<AudioBuffer> =>
     id === 'music' ? this.file(MUSIC_FILE) : this.terminalSound(id)
 
   /** The recording behind an effect. Classic also layers a quiet synth note over some of them. */
-  async clip(look: Look, id: WebSoundEvent): Promise<Clip> {
+  async clip(look: Look, id: SoundId): Promise<Clip> {
     if (look === 'cel' && Object.hasOwn(cues, id)) {
       const [offset, seconds] = cues[id as keyof typeof cues]
       return measure(await this.file('cel-effects.mp3'), offset, seconds)
     }
     if (look === 'terminal') return measure(await this.terminalSound(id))
-    if (isChapterEffect(id) || id === 'alien_step') return measure(this.rendered(id))
+    if (isRendered(id)) return measure(this.rendered(id))
     return measure(await this.file(SAMPLE_FILES[id]))
   }
 }

@@ -12,6 +12,7 @@ import type {
   ServerEvent,
   InputState,
 } from '../../../shared/types'
+import { FEEL } from '../../../shared/feel'
 import { decodeCompactSync } from '../../../shared/sync'
 import { LEAVE_CLOSE_CODE, RECONNECT_CLOSE_CODE } from '../../../shared/types'
 import { createRenderSampler } from './renderState'
@@ -59,8 +60,6 @@ const RECONNECT_MAX_DELAY = 10000 // Cap at 10 seconds
 const RECONNECT_MAX_ATTEMPTS = 5
 // Long enough for a reply, so agreement in progress isn't mistaken for a lost message.
 const INPUT_REPEAT_MS = 250
-// A shot the server hasn't confirmed by now never fired.
-const SHOT_CONFIRM_MS = 300
 const PAUSE_CONFIRM_MS = 1000
 
 // Event data types for type-safe access
@@ -393,7 +392,7 @@ export function useGameConnection(roomUrl: string, playerName: string) {
       const t = progress ?? (Date.now() - lastSyncTime) / serverState.config.tickIntervalMs
       const me = playerId ? serverState.players[playerId] : undefined
       const shot = shotRef.current
-      const firing = !!shot && !!me && me.lastShotTick === shot.after && Date.now() - shot.at < SHOT_CONFIRM_MS
+      const firing = !!shot && !!me && me.lastShotTick === shot.after && Date.now() - shot.at < FEEL.shotShownMs
       return sample(localInputRef.current, t, curved, firing)
     },
     [sample, serverState, playerId, lastSyncTime],

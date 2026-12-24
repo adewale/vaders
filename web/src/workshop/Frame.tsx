@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DEVICES } from './game/screens'
+import type { Beat } from './game/tricks'
 import { type FromFrame, type Knobs, type Plan, planToHash, type Report, type ToFrame } from './game/talk'
 
 type Send = (message: ToFrame) => void
@@ -10,9 +11,12 @@ interface FrameProps {
   plan: Plan
   knobs?: Knobs
   label: string
+  /** How far in to look at the ship. */
+  zoom?: number
   onReport?: (report: Report) => void
   onTookOver?: () => void
   onPressed?: (what: 'pause' | 'step' | 'escape') => void
+  onBeat?: (beat: Beat) => void
   /** Hands out a way to talk to the game. */
   onReady?: (send: Send) => void
 }
@@ -65,19 +69,22 @@ function Game({
   knobs,
   scale,
   label,
+  zoom = 1,
   onOpened,
   onReport,
   onTookOver,
   onPressed,
+  onBeat,
   onReady,
 }: FrameProps & { scale: number; onOpened?: (which: Opened, shown: boolean) => void }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
+  const [[x, y], setFocus] = useState([0, 0])
   const { width, height } = DEVICES[plan.device]
   // A change of mind about the plan is a new run, so this address never changes.
   const src = useMemo(() => `workshop-game.html${planToHash(plan)}`, [plan])
-  const on = useRef({ onOpened, onReport, onTookOver, onPressed, onReady })
-  on.current = { onOpened, onReport, onTookOver, onPressed, onReady }
+  const on = useRef({ onOpened, onReport, onTookOver, onPressed, onBeat, onReady })
+  on.current = { onOpened, onReport, onTookOver, onPressed, onBeat, onReady }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a game has one run and one plan for life
   useEffect(() => {
@@ -88,7 +95,9 @@ function Game({
         setReady(true)
         on.current.onOpened?.({ run, plan }, data.shown)
         on.current.onReady?.(send)
-      } else if ('report' in data) on.current.onReport?.(data.report)
+      } else if ('focus' in data) setFocus(data.focus)
+      else if ('report' in data) on.current.onReport?.(data.report)
+      else if ('beat' in data) on.current.onBeat?.(data.beat)
       else if ('tookOver' in data) on.current.onTookOver?.()
       else if ('pressed' in data) on.current.onPressed?.(data.pressed)
     }
@@ -110,7 +119,9 @@ function Game({
       width={width}
       height={height}
       data-ready={ready}
-      style={{ transform: `scale(${scale})` }}
+      style={{
+        transform: `scale(${scale * zoom})${zoom > 1 ? ` translate(${width / 2 / zoom - x}px, ${(height * 0.66) / zoom - y}px)` : ''}`,
+      }}
     />
   )
 }

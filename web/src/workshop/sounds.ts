@@ -1,12 +1,14 @@
 // Every sound the game can make, by its plain name. The test beside this file
 // fails if a sound event or a sound file has no row here.
-import type { MusicTrack } from '../../../client-core/src/audio/chapter'
+import type { MusicTrack, StreakSound } from '../../../client-core/src/audio/chapter'
 import { peakRush } from '../../../shared/chapter'
 import { DEFAULT_DIFFICULTY } from '../../../shared/types'
 import type { WebSoundEvent } from '../adapters/WebAudioAdapter'
 
+export type SoundId = WebSoundEvent | StreakSound
+
 export interface Sound {
-  id: WebSoundEvent
+  id: SoundId
   name: string
   when: string
   /** Other words people might search for. */
@@ -32,6 +34,20 @@ export const SOUNDS: { title: string; list: Sound[] }[] = [
         words: 'enemy explosion',
         name: 'Alien destroyed',
         when: 'A shot kills an alien. The pitch varies here too.',
+      },
+      {
+        id: 'kill_streak_2',
+        words: 'combo streak rising pitch bell',
+        name: 'Quick kill, lowest note',
+        when: 'Your second kill within a second. It rings over the explosion.',
+        shared: true,
+      },
+      {
+        id: 'kill_streak_9',
+        words: 'combo streak rising pitch bell',
+        name: 'Quick kill, highest note',
+        when: 'The ninth quick kill and every one after it. The Feel room plays the whole climb.',
+        shared: true,
       },
       {
         id: 'player_died',

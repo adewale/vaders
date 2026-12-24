@@ -1,4 +1,6 @@
 // What is set up in a room, as an address to share: #play?wave=16&crew=2
+import { FIRST_FEEL, type FeelChoice } from './FeelRoom'
+import { trickById, TRICKS } from './game/tricks'
 import { FIRST_SPOT, type Spot } from './DifficultyRoom'
 import { ALL_SCREENS, DEVICES, type Device } from './game/screens'
 import type { From } from './game/room'
@@ -73,3 +75,18 @@ export function screenChoice(hash: string): ScreenChoice {
 const SPOT: Options<Spot> = { crew: upTo(4), wave: upTo(32), skill: ['competent', 'novice'] }
 export const spotAddress = (spot: Spot) => encode('difficulty', spot, FIRST_SPOT, SPOT)
 export const spotAt = (hash: string): Spot => ({ ...FIRST_SPOT, ...decode(hash, SPOT) })
+
+const FEEL: Options<FeelChoice> = {
+  trick: TRICKS.map((t) => t.id),
+  style: ['cel', 'classic'],
+  speed: [0, 0.25, 0.5, 1],
+  amount: [...new Set(TRICKS.flatMap((t) => t.number?.options ?? []))],
+}
+export const feelAddress = (choice: FeelChoice) => encode('feel', choice, FIRST_FEEL, FEEL)
+export function feelChoice(hash: string): FeelChoice {
+  const choice = { ...FIRST_FEEL, ...decode(hash, FEEL) }
+  const { number } = trickById(choice.trick)
+  // Each trick has numbers of its own.
+  if (!number?.options.includes(choice.amount ?? Number.NaN) || choice.amount === number.game) delete choice.amount
+  return choice
+}

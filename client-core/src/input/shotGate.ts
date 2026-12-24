@@ -3,8 +3,8 @@
 //
 // Technique: client-side prediction of a server rule, for presentation only.
 // The server (worker/src/game/reducer.ts, shootReducer) fires a press when the
-// cooldown has elapsed, queues it if the cooldown ends within SHOT_BUFFER_TICKS
-// (input buffering), and otherwise drops it. Clients used to play the shoot
+// cooldown has elapsed, queues it if the cooldown ends within
+// FEEL.shotBufferTicks (input buffering), and otherwise drops it. Clients used to play the shoot
 // sound on every press, so presses the server dropped still went "pew". This
 // gate mirrors the same rule in local wall-clock time so the sound plays now,
 // plays when the buffered shot actually fires, or does not play.
@@ -15,7 +15,7 @@
 // sound.
 
 import type { GameConfig, GameState } from '../../../shared/types'
-import { SHOT_BUFFER_TICKS } from '../../../shared/types'
+import { FEEL } from '../../../shared/feel'
 
 export type ShotDecision = { kind: 'fire' } | { kind: 'queued'; delayMs: number } | { kind: 'dropped' }
 
@@ -39,7 +39,7 @@ export function shotGateTimingFromConfig(
 ): ShotGateTiming {
   return {
     cooldownMs: config.playerCooldownTicks * config.tickIntervalMs,
-    bufferMs: SHOT_BUFFER_TICKS * config.tickIntervalMs,
+    bufferMs: FEEL.shotBufferTicks * config.tickIntervalMs,
   }
 }
 
