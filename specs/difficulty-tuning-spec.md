@@ -516,11 +516,13 @@ The square keeps the first half of a wave near its base speed.
   and flagship armour instead. A wave then took so long, and raids came so often,
   that skilled bots lost more ships than they owned at the ends of chapters.
   `ship-v7` cuts the growth of raids from 50% to 10% a chapter, of flagship
-  armour from 1.6 to 0.6, and of random fire from 100% to 35%.
+  armour from 1.6 to 0.6, of random fire from 100% to 35%, and of rush from 30%
+  to 5%. At 20%, wave 31 cost crews of two and three about one ship more each
+  than the flagship after it.
 - **Crews start from more fire instead.** With slower growth, and a smaller hit
   area, two or more players would coast through waves 9 to 15.
 - **Wave 7 fires at 0.8x.** Its rush is the strongest of the chapter. With full
-  fire as well, it outweighed the flagship by more than it does now.
+  fire as well, it outweighed the flagship.
 - **Solo fire is 0.5x, not 1x.** A lone ship has nobody to draw shots away or
   to fight on while it respawns.
 - **Only the hull can be hit**: five of the drawing's seven columns, and not the
@@ -543,35 +545,34 @@ Difficulty room draws all 32 waves, and beginners too.
 
 | Crew | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
 |------|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 0 | 0 | 0 | .10 | .25 | 0 | .05 | .55 | 0 | 0 | .05 | .10 | .25 | 0 | .05 | .85 |
-| 2 | 0 | 0 | 0 | .10 | .18 | 0 | .10 | .28 | .10 | .23 | .40 | .23 | .50 | 0 | .43 | .65 |
-| 3 | 0 | 0 | 0 | .22 | .27 | 0 | .38 | .50 | .20 | .62 | .52 | .55 | .75 | 0 | .83 | 1.13 |
-| 4 | 0 | 0 | 0 | .13 | .29 | 0 | .23 | .65 | .33 | .53 | .49 | .38 | .64 | 0 | .99 | 2.39 |
+| 1 | 0 | 0 | 0 | .10 | .25 | 0 | .05 | .55 | 0 | 0 | 0 | .10 | .45 | 0 | .15 | .85 |
+| 2 | 0 | 0 | 0 | .10 | .18 | 0 | .10 | .28 | .10 | .25 | .40 | .20 | .40 | 0 | .53 | .68 |
+| 3 | 0 | 0 | 0 | .22 | .27 | 0 | .38 | .50 | .20 | .65 | .47 | .55 | .80 | 0 | .98 | .83 |
+| 4 | 0 | 0 | 0 | .13 | .29 | 0 | .23 | .65 | .33 | .43 | .54 | .48 | .73 | 0 | .64 | 2.61 |
 
 | Crew | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 |
 |------|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 0 | .05 | 0 | .10 | .60 | 0 | .20 | 2.35 | 0 | .10 | 0 | .20 | .35 | 0 | .30 | 2.40 |
-| 2 | .15 | .45 | .50 | .68 | .85 | 0 | 1.25 | 1.53 | .33 | .80 | 1.48 | 1.25 | 1.45 | 0 | 2.93 | 1.63 |
-| 3 | .47 | 1.00 | 1.48 | 1.23 | 1.35 | 0 | 2.05 | 2.23 | .85 | 1.55 | 1.88 | 1.47 | 1.60 | 0 | 3.58 | 2.50 |
-| 4 | .44 | .63 | 1.05 | .86 | 1.41 | 0 | 1.98 | 2.99 | .49 | 1.13 | 1.76 | 1.27 | 1.96 | 0 | 3.33 | 2.61 |
+| 1 | 0 | 0 | .05 | 0 | .40 | 0 | .10 | 1.80 | 0 | .05 | .05 | .15 | .40 | 0 | .05 | 1.95 |
+| 2 | .15 | .43 | .53 | .68 | .88 | 0 | .95 | 1.50 | .33 | .85 | 1.25 | .90 | 1.13 | 0 | 1.68 | 2.05 |
+| 3 | .47 | .87 | 1.32 | 1.03 | 1.25 | 0 | 1.52 | 2.18 | .85 | 1.43 | 1.95 | 1.30 | 1.62 | 0 | 2.00 | 2.92 |
+| 4 | .44 | .86 | .83 | .64 | .94 | 0 | 1.27 | 3.11 | .49 | 1.39 | 1.60 | 1.10 | 1.15 | 0 | 2.15 | 3.51 |
 
-The most a skilled bot loses in one wave is 2.4 of 3 ships solo, 2.9 of 4 in a
-pair, 3.6 of 5 in a crew of three and 3.3 of 5 in a crew of four.
+Wave 32 is the hardest for every crew. A skilled bot loses 2.0 of 3 ships there
+solo, 2.1 of 4 in a pair, 2.9 of 5 in a crew of three and 3.5 of 5 in a crew of four.
 
 Whole games keep the ships lost along the way. This is the last wave reached, over
-60 games per row, with `ship-v6` in brackets. Both ran just before the row above
-the ship and wide dives stopped counting, so games should now last a little longer.
+60 games per row, with `ship-v6` in brackets. Both ran with today's hit rules.
 
 | Crew | Skilled, median | Skilled, reached wave 24 | Beginner, median |
 |------|-----------------|--------------------------|------------------|
-| 1 | 15 (15) | 3% (3%) | 4 (4) |
-| 2 | 18 (18) | 20% (3%) | 4 (4) |
-| 3 | 19 (18) | 27% (23%) | 5 (5) |
-| 4 | 23 (21) | 48% (32%) | 5 (7) |
+| 1 | 16 (16) | 17% (5%) | 4 (4) |
+| 2 | 19 (18) | 28% (15%) | 4 (5) |
+| 3 | 21 (19) | 47% (35%) | 5 (7) |
+| 4 | 24 (23) | 57% (33%) | 5 (7) |
 
-So no single wave is a wall any more, but a typical game is about as long as it
-was. Solo games end sooner at the first flagship: 28% (18%) stop by wave 8. With
-60 games, that gap could be chance.
+So late games go further. Solo games end sooner at the first flagship: 17% (7%)
+stop by wave 8. With 60 games, that gap could be chance. Beginner crews of three
+and four end about two waves sooner, because bigger crews face more fire from wave 4.
 
 Bot policy version 4 keeps the beginner honest. With the smaller hit area the
 old bot dodged every shot it saw, and outlasted the skilled one. It now fails to
@@ -586,8 +587,6 @@ notice one shot in five.
 - Bigger crews still last longer: a skilled crew of four gets eight waves
   further than a skilled solo player.
 - Solo waves 9 to 12 are gentle after the flagship.
-- In the fourth chapter, wave 31 costs a co-op crew up to 1.3 more ships
-  each than the flagship in wave 32.
 
 Reproduce a comparison with
 `cd worker && bun run sim --configs ship-v6,ship-v7`.
