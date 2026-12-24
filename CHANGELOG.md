@@ -19,7 +19,7 @@ All notable changes to Vaders are documented in this file.
 ### Pause, messages and scores (both frontends)
 
 - Solo games really pause: with P, when you leave the window, and when the connection drops. Team games play on.
-- The results screen says what cost you your ships and gives a tip for it.
+- The results screen says why the game ended and what cost you your ships.
 - Your best solo and team scores are kept on your own device.
 - Refusals read as sentences. A full room no longer says `room_full: Room is full`.
 - "Teammate left" and server warnings no longer cover the wave title or the top aliens.

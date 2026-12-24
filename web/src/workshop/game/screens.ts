@@ -346,8 +346,8 @@ export const SCREENS: { title: string; list: GameScreen[] }[] = [
       {
         id: 'results-landed',
         shows: 'GAME OVER',
-        name: 'Game over, aliens landed',
-        note: 'One landing ends the run, even with ships left. The screen says so.',
+        name: 'Game over, aliens reached the bottom',
+        note: 'The game ends here even with ships left.',
         state: () => landed(),
         words: 'invasion invaded score',
       },

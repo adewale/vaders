@@ -98,8 +98,13 @@ export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choi
     return () => clearTimeout(timer)
   }, [both, speed, tell])
 
+  const duel = useRef<HTMLDivElement>(null)
   const finger = (key: Finger, down: boolean) => {
-    if (down && demo) setDemo(false)
+    if (down && demo) {
+      setDemo(false)
+      // On a phone the two games may be out of sight.
+      if (window.matchMedia('(pointer: coarse)').matches) duel.current?.scrollIntoView({ block: 'start' })
+    }
     tell({ key, down })
   }
   const press = useEffectEvent((e: KeyboardEvent) => {
@@ -167,7 +172,7 @@ export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choi
           </label>
         </header>
 
-        <div className="duel">
+        <div className="duel" ref={duel}>
           {SIDES.map((side) => (
             <Half key={side} side={side} trick={trick} lap={lap}>
               {(onBeat) => (
@@ -329,7 +334,7 @@ function Half({
   }, [lap])
 
   return (
-    <figure data-side={side}>
+    <figure data-side={side} style={{ '--lanes': `${lanesTall(trick)}px` } as React.CSSProperties}>
       <figcaption>
         <h3>{side === 'with' ? 'With' : 'Without'}</h3>
         <dl>
@@ -338,8 +343,8 @@ function Half({
         </dl>
       </figcaption>
       {children(onBeat)}
-      <div className="score" style={{ height: trick.lanes.reduce((sum, lane) => sum + tall(lane), 0) }}>
-        <ol style={{ gridTemplateRows: trick.lanes.map((lane) => `${tall(lane)}px`).join(' ') }}>
+      <div className="score">
+        <ol style={{ gridTemplateRows: trick.lanes.map((lane) => `${tall(lane)}fr`).join(' ') }}>
           {trick.lanes.map((lane) => (
             <li key={lane.name}>{lane.name}</li>
           ))}
@@ -352,10 +357,12 @@ function Half({
 
 /** Pixels. A line needs room to rise and fall. */
 const tall = (lane: Lane) => (lane.draw === 'line' || lane.draw === 'steps' ? 46 : 28)
+const lanesTall = ({ lanes }: Trick) => lanes.reduce((sum, lane) => sum + tall(lane), 0)
 const INKS = { good: '#5dffa0', bad: '#ff8638', plain: '#70f6fb', rule: '#443f86', now: '#fffef1' }
 
 /** One lap from left to right, a lane for each key and each thing that came of it. */
-function drawScore(canvas: HTMLCanvasElement | null, { lanes, lap }: Trick, beats: Beat[]) {
+function drawScore(canvas: HTMLCanvasElement | null, trick: Trick, beats: Beat[]) {
+  const { lanes, lap } = trick
   const ctx = canvas?.getContext('2d')
   if (!canvas || !ctx) return
   const ratio = window.devicePixelRatio || 1
@@ -367,10 +374,12 @@ function drawScore(canvas: HTMLCanvasElement | null, { lanes, lap }: Trick, beat
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
   ctx.clearRect(0, 0, w, h)
   const step = w / lap
+  const squeeze = h / lanesTall(trick)
   let top = 0
   for (const lane of lanes) {
-    drawLane(ctx, lane, beats, top + 5, tall(lane) - 11, step)
-    top += tall(lane)
+    const high = tall(lane) * squeeze
+    drawLane(ctx, lane, beats, top + 5 * squeeze, high - 11 * squeeze, step)
+    top += high
     ctx.fillStyle = INKS.rule
     ctx.fillRect(0, top - 1, w, 1)
   }
@@ -398,9 +407,9 @@ function drawLane(ctx: CanvasRenderingContext2D, lane: Lane, beats: Beat[], top:
     })
     return
   }
-  const { from } = lane
-  // A bigger number than the game's own needs more room.
-  const to = Math.max(lane.to, ...beats.map((beat) => lane.of(beat) ?? 0))
+  // A bigger number than the game's own needs more room, and so does a player who flies further than the demo.
+  const values = beats.map((beat) => lane.of(beat)).filter((value) => value !== undefined)
+  const [from, to] = [Math.min(lane.from, ...values), Math.max(lane.to, ...values)]
   const level = (value: number) => top + high * (1 - (Math.min(to, Math.max(from, value)) - from) / (to - from))
   if (lane.draw === 'steps') {
     ctx.fillStyle = INKS.good

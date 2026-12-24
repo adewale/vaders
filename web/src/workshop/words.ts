@@ -172,10 +172,16 @@ export const WORDS: Lines[] = [
   },
   {
     id: 'words-hits',
-    title: 'What hit you',
-    note: 'After “Last ship lost to”, on the results screen.',
+    title: 'Why the game ended',
+    note: 'On the results screen. A tally of every ship lost follows.',
     source: { browser: 'client-core/src/defeat.ts' },
-    list: Object.values(HITS).map(({ lost, tip }) => both(lost[0].toUpperCase() + lost.slice(1), tip)),
+    list: [
+      both('The aliens get down to you', 'The aliens reached the bottom.'),
+      both('You leave', 'You ended the game.'),
+      both('Your team leaves', 'Your team ended the game.'),
+      both('You lose your last ship', '{Last ship} lost to {a diving alien}.'),
+      ...Object.values(HITS).flatMap(({ lost, tip }) => (tip ? [both(`To ${lost}`, tip)] : [])),
+    ],
   },
   {
     id: 'words-best',

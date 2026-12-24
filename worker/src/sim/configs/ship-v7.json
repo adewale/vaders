@@ -51,7 +51,7 @@
     "rush": [0, 0.3, 0.4, 0.4, 0.55, 0, 1, 0.6],
     "rushFire": 0.8,
     "chapterFire": 0.35,
-    "chapterRush": 0.2,
+    "chapterRush": 0.05,
     "maxChapters": 3,
     "flagshipHull": 1.8,
     "flagshipHullPerPlayer": 1,

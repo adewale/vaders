@@ -362,7 +362,7 @@ dialog::backdrop { background: #0a0818d9; }
 .feel-room .stage .frame { max-width: none; }
 /* The keys belong to both games, so neither takes them. */
 .duel iframe { pointer-events: none; }
-.score { display: grid; grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: 100%; gap: 8px; margin-top: 8px; }
+.score { height: var(--lanes); display: grid; grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: 100%; gap: 8px; margin-top: 8px; }
 .score ol { display: grid; margin: 0; padding: 0; list-style: none; color: var(--pale); font-size: 14px; }
 .score li { display: flex; align-items: center; }
 .score canvas { height: 100%; }
@@ -386,6 +386,26 @@ dialog::backdrop { background: #0a0818d9; }
   .pad button { min-height: 56px; }
   .by-key { display: none; }
   .by-touch { display: inline; }
+  .feel-room { padding-bottom: 40px; }
+  .duel { margin-top: 16px; padding-top: 0; scroll-margin-top: -4px; }
+}
+/* Both games, their timelines and the three buttons on one phone screen. */
+@media (pointer: coarse) and (max-width: 600px) {
+  .duel { --half: calc((100dvh - var(--bar) - 72px - 28px) / 2); gap: 12px; }
+  .duel figure { --slim: calc(var(--lanes) * .72); }
+  .duel figcaption { height: 28px; padding: 0; }
+  .duel :is(h3, dd) { font-size: 18px; }
+  .duel dt { font-size: 13px; }
+  .score { height: var(--slim); margin-top: 4px; }
+  .score ol { font-size: 13px; }
+  .duel .frame { height: clamp(120px, calc(var(--half) - 32px - var(--slim)), 60vw); }
+}
+@media (pointer: coarse) and (max-width: 600px) and (max-height: 620px), (pointer: coarse) and (max-height: 520px) {
+  .duel .score { display: none; }
+  .duel figure { --slim: 0px; }
+}
+@media (pointer: coarse) and (min-width: 601px) and (max-height: 520px) {
+  .duel .frame { height: max(120px, calc(100dvh - var(--bar) - 72px - 52px)); }
 }
 
 /* Words */
@@ -530,7 +550,7 @@ summary { min-height: 44px; font-weight: 700; cursor: pointer; }
   .tools { flex-wrap: wrap; }
   .rooms { flex-basis: 100%; margin-inline: calc(-1 * var(--gutter)); padding-inline: calc(var(--gutter) - 14px); }
   .see { order: -1; padding-block: 8px; }
-  #search { order: -1; flex: 1 1 160px; }
+  #search { order: -1; flex: 1 1 110px; min-width: 0; }
   nav { top: -56px; }
 }
 @media (max-width: 860px) {

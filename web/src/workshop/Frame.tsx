@@ -27,15 +27,15 @@ type Opened = Pick<FrameProps, 'run' | 'plan'>
 /** The real game in a window of its own, drawn to fit whatever room there is. */
 export function Frame({ run, plan, knobs, label, ...on }: FrameProps) {
   const box = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(0)
+  const [room, setRoom] = useState<[number, number]>([0, 0])
   const { width, height } = DEVICES[plan.device]
   useEffect(() => {
     const element = box.current
     if (!element) return
-    const size = new ResizeObserver(() => setScale(element.clientWidth / width))
+    const size = new ResizeObserver(() => setRoom([element.clientWidth, element.clientHeight]))
     size.observe(element)
     return () => size.disconnect()
-  }, [width])
+  }, [])
 
   // The last game stays up, stopped, until the next one has something to show.
   const [last, setLast] = useState<Opened>()
@@ -57,9 +57,9 @@ export function Frame({ run, plan, knobs, label, ...on }: FrameProps) {
     >
       {!ready && !old && <p>Opening the game…</p>}
       {old && (
-        <Game key={old.run} {...old} knobs={knobs && { ...knobs, speed: 0, sound: false }} scale={scale} label="" />
+        <Game key={old.run} {...old} knobs={knobs && { ...knobs, speed: 0, sound: false }} room={room} label="" />
       )}
-      <Game key={run} run={run} plan={plan} knobs={knobs} scale={scale} label={label} onOpened={opened} {...on} />
+      <Game key={run} run={run} plan={plan} knobs={knobs} room={room} label={label} onOpened={opened} {...on} />
       {ready && missed && <strong>This screen did not open as it should.</strong>}
     </div>
   )
@@ -69,7 +69,7 @@ function Game({
   run,
   plan,
   knobs,
-  scale,
+  room,
   label,
   zoom = 1,
   follow,
@@ -79,7 +79,7 @@ function Game({
   onPressed,
   onBeat,
   onReady,
-}: FrameProps & { scale: number; onOpened?: (which: Opened, shown: boolean) => void }) {
+}: FrameProps & { room: [number, number]; onOpened?: (which: Opened, shown: boolean) => void }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
   const [[x, y, floor], setFocus] = useState([0, 0, 0])
@@ -111,10 +111,12 @@ function Game({
     if (ready && knobs) frame.current?.contentWindow?.postMessage({ knobs } satisfies ToFrame, '*')
   }, [ready, knobs])
 
+  // A close-up fills the room there is. The whole game shows all of itself.
+  const scale = zoom * Math[zoom > 1 ? 'max' : 'min'](room[0] / width, room[1] / height)
   // Look no further than the edges of the window and the bottom of the board.
-  const [wide, high] = [width / zoom, height / zoom]
-  const left = Math.max(0, Math.min(width - wide, x - wide / 2))
-  const top = Math.min(floor - high, y - high * (zoom > 3 ? 0.56 : 0.66))
+  const [wide, high] = [room[0] / (scale || 1), room[1] / (scale || 1)]
+  const left = zoom > 1 ? Math.max(0, Math.min(width - wide, x - wide / 2)) : (width - wide) / 2
+  const top = zoom > 1 ? Math.min(floor - high, y - high * (zoom > 3 ? 0.56 : 0.66)) : (height - high) / 2
 
   return (
     <iframe
@@ -128,7 +130,7 @@ function Game({
       height={height}
       data-ready={ready}
       style={{
-        transform: `scale(${scale * zoom})${zoom > 1 ? ` translate(${-left}px, ${-top}px)` : ''}`,
+        transform: `scale(${scale}) translate(${-left}px, ${-top}px)`,
         transition: follow ? 'transform 0.12s linear' : undefined,
       }}
     />

@@ -87,6 +87,7 @@ const where = (from: number, to: number): Lane => ({ name: 'Ship', draw: 'line',
 const count = (lap: Beat[], of: (b: Beat, i: number) => number | boolean) =>
   lap.reduce((sum, b, i) => sum + Number(of(b, i)), 0)
 const steered = (b: Beat) => b.left || b.right
+const walled = ({ x }: Beat) => x === LAYOUT.PLAYER_MIN_X || x === LAYOUT.PLAYER_MAX_X
 const taps = (at: number[]): Trick['fingers'] =>
   at.flatMap((t): Trick['fingers'] => [
     [t, ' ', true],
@@ -148,7 +149,8 @@ export const TRICKS: Trick[] = [
     result: {
       name: 'Stood still with a key down',
       // The first tick of a press can't have moved anything yet.
-      of: (lap) => seconds(count(lap.slice(1), (b, i) => steered(b) && steered(lap[i]) && b.x === lap[i].x)),
+      of: (lap) =>
+        seconds(count(lap.slice(1), (b, i) => steered(b) && steered(lap[i]) && b.x === lap[i].x && !walled(b))),
     },
   },
   {

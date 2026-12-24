@@ -1,42 +1,41 @@
 import { isTeamGame } from '../../shared/team'
 import type { GameState, HitCause } from '../../shared/types'
 
-/** How each loss reads after "Last ship lost to", how it is counted, and how to avoid the next one. */
-export const HITS: Record<HitCause, { lost: string; count: string; tip: string }> = {
+/** How each loss reads after "Last ship lost to", how it is counted, and what a player may not have noticed about it. */
+export const HITS: Record<HitCause, { lost: string; count: string; tip?: string }> = {
   shot: {
     lost: 'an alien’s shot',
     count: 'alien shots',
-    tip: 'Only the hull counts. A shot past a wing tip misses.',
   },
   volley: {
     lost: 'the Flagship’s guns',
     count: 'Flagship guns',
-    tip: 'Down arrows show which guns fire next. Wait between them.',
+    tip: 'The down arrows mark the guns that fire next.',
   },
   dive: {
     lost: 'a diving alien',
     count: 'divers',
-    tip: 'The marked lane shows where it will land. Leave that lane.',
+    tip: 'The marked lane is where it will come down.',
   },
   hunter: {
     lost: 'a Hunter',
     count: 'Hunters',
-    tip: 'It follows you until the brackets appear. Move when they do.',
+    tip: 'It stops following you once the brackets appear.',
   },
   splitter: {
     lost: 'half of a Splitter',
     count: 'Splitter halves',
-    tip: 'Both halves dive as soon as a Splitter breaks. Be ready to move.',
+    tip: 'Both halves dive as soon as it breaks.',
   },
   beam: {
     lost: 'the Captor’s beam',
     count: 'Captor beams',
-    tip: 'The lane is marked before the beam. Stay out of it.',
+    tip: 'The beam’s lane is marked before it switches on.',
   },
   captive: {
     lost: 'capture, with no rescue in time',
     count: 'captures',
-    tip: 'Shoot the Captor to free a ship before the count runs out.',
+    tip: 'Shooting the Captor frees the ship.',
   },
 }
 
@@ -65,7 +64,7 @@ export function explainDefeat(state: GameState, playerId: string | null): Defeat
       : undefined
 
   if (state.ending === 'invaded') {
-    return { reason: 'The aliens landed.', tip: 'Clear the lowest row first. One landing ends the game.', tally }
+    return { reason: 'The aliens reached the bottom.', tally }
   }
   if (state.ending === 'forfeit') {
     return { reason: isTeamGame(state) ? 'Your team ended the game.' : 'You ended the game.', tally }

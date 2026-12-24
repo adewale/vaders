@@ -137,3 +137,23 @@ test('the workshop opens the screens of the real game', async ({ page }) => {
   await expect(page.locator('.list [aria-pressed="true"]')).not.toHaveText('Window too narrow')
   expect(errors).toEqual([])
 })
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 660 } })
+  test('taking over brings both games, their results and the buttons into view', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox', 'Playwright does not emulate a phone in Firefox')
+    await page.goto('/workshop#feel')
+    await expect(page.locator('.duel .frame[data-ready="true"]')).toHaveCount(2, { timeout: 20_000 })
+    await page.getByRole('button', { name: 'Right, in both games' }).tap()
+    await expect(page.getByText('You are flying both ships.')).toBeVisible()
+    await expect(async () => {
+      const bar = (await page.locator('nav').boundingBox())!
+      const pad = (await page.locator('.pad').boundingBox())!
+      for (const part of await page.locator('.duel :is(figcaption, .frame, .score)').all()) {
+        const box = (await part.boundingBox())!
+        expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height)
+        expect(box.y + box.height).toBeLessThanOrEqual(pad.y)
+      }
+    }).toPass()
+  })
+})

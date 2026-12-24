@@ -485,7 +485,7 @@ export const DEFAULT_DIFFICULTY: DifficultyConfig = {
     rush: [0, 0.3, 0.4, 0.4, 0.55, 0, 1, 0.6], // the last aliens hurry from wave 4
     rushFire: 0.8,
     chapterFire: 0.35,
-    chapterRush: 0.2,
+    chapterRush: 0.05,
     maxChapters: 3,
     flagshipHull: 1.8, // 11 hits for the core, 5 for each wing
     flagshipHullPerPlayer: 1,

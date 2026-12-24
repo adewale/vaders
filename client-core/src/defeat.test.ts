@@ -17,7 +17,7 @@ const over = (me: object, rest: object = {}) =>
   }) as unknown as GameState
 
 describe('why the match ended', () => {
-  test('names the last hit, how to avoid it, and every loss', () => {
+  test('names the last hit, what to know about it, and every loss', () => {
     const said = explainDefeat(over({ lastHit: 'hunter', losses: { hunter: 1, shot: 2 } }), 'me')!
     expect(said.reason).toBe('Last ship lost to a Hunter.')
     expect(said.tip).toContain('brackets')
@@ -25,7 +25,7 @@ describe('why the match ended', () => {
   })
   test('says when the fleet landed or somebody ended the match', () => {
     const lost = { lastHit: 'shot', losses: { shot: 1 } }
-    expect(explainDefeat(over(lost, { ending: 'invaded' }), 'me')!.reason).toBe('The aliens landed.')
+    expect(explainDefeat(over(lost, { ending: 'invaded' }), 'me')).toEqual({ reason: 'The aliens reached the bottom.' })
     expect(explainDefeat(over({}, { ending: 'forfeit' }), 'me')).toEqual({ reason: 'You ended the game.' })
     expect(explainDefeat(over({}, { ending: 'forfeit', mode: 'coop' }), 'me')!.reason).toBe('Your team ended the game.')
   })
@@ -53,7 +53,15 @@ describe('best scores', () => {
   })
   test('ignores a scoreless match and damaged storage', () => {
     expect(compareBest({}, over({}, { score: 0 }))).toEqual({ bests: {}, result: null })
-    for (const raw of [null, 7, 'x', [], { solo: 3 }, { solo: { score: '9', wave: 1 } }, { team: { score: -1, wave: 1 } }])
+    for (const raw of [
+      null,
+      7,
+      'x',
+      [],
+      { solo: 3 },
+      { solo: { score: '9', wave: 1 } },
+      { team: { score: -1, wave: 1 } },
+    ])
       expect(readBests(raw)).toEqual({})
   })
 })

@@ -624,7 +624,7 @@ The `arc` of the difficulty config shapes each chapter of eight waves.
   rises with it. The browser speeds up its music by the same measure. The
   terminal's music comes from an external player and keeps one tempo, so the
   terminal plays a beat on every step of the fleet instead.
-- **Later chapters** each add 35% fire, 20% rush, 10% attack pace, more
+- **Later chapters** each add 35% fire, 5% rush, 10% attack pace, more
   flagship armour and a rank of escorts, for up to three chapters. Only two
   extra ranks fit.
 - **Crew size** adds armour to the flagship and shortens the time between
