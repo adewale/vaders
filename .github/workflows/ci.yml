@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, claude/fervent-thompson-8r620c]
   pull_request:
     branches: [main, master]
 
@@ -133,7 +133,7 @@ jobs:
     name: E2E Tests (Web)
     runs-on: ubuntu-24.04  # the locked Playwright does not support Ubuntu 26.04
     needs: [lint-and-test, build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push'
 
     steps:
       - name: Checkout code
@@ -189,3 +189,31 @@ jobs:
 
       - name: Verify spritesheet generates without error
         run: bun run tools/spritesheet.ts | textimg -o /tmp/spritesheet.png
+
+  mac-pictures:
+    name: Mac reference pictures
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: bun install && cd client && bun install && cd ../web && bun install && cd ../worker && bun install
+      - run: node scripts/write-build-info.mjs
+      - run: cd web && npx playwright install chromium
+      - name: Draw them, then compare a second run with them
+        run: |
+          cd web
+          CI= npx playwright test visual-snapshots --project=chromium --reporter=line --workers=1 --update-snapshots
+          CI= npx playwright test visual-snapshots --project=chromium --reporter=line --workers=1
+      - name: Print them
+        if: always()
+        run: |
+          cd web/e2e/visual-snapshots.spec.ts-snapshots
+          for f in *-darwin.png; do echo "PICTURE $f"; base64 -b 4000 -i "$f"; echo "END"; done
