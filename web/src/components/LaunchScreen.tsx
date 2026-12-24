@@ -7,6 +7,8 @@ import { ArtStyleButton, useArtStyle } from './ArtStyle'
 import { CelHeading } from './CelHeading'
 import { AlienParade } from './AlienParade'
 import { MenuHeroes } from './MenuHeroes'
+import { bestSummary } from '../../../client-core/src/best'
+import { bestStore } from '../bests'
 import { BUILD_INFO } from '../buildInfo'
 
 interface LaunchScreenProps {
@@ -114,6 +116,7 @@ export function LaunchScreen({
 }: LaunchScreenProps) {
   const { touch } = useDevice()
   const cel = useArtStyle() === 'cel'
+  const [best] = useState(() => bestSummary(bestStore.load()))
   const [joinMode, setJoinMode] = useState(false)
   const [roomCode, setRoomCode] = useState('')
   const [playerName, setPlayerName] = useState<string>(() => loadPlayerName())
@@ -515,6 +518,11 @@ export function LaunchScreen({
           />
         </div>
 
+        {best && (
+          <p className="best-summary" data-testid="best-summary">
+            {best}
+          </p>
+        )}
         {error && <p style={{ color: COLORS.ui.error, textAlign: 'center', marginTop: 16, fontSize: 16 }}>{error}</p>}
 
         {!touch && (
@@ -539,7 +547,7 @@ export function LaunchScreen({
               </div>
             ) : (
               <>
-                <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 24, fontSize: 16 }}>
+                <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: best ? 4 : 24, fontSize: 16 }}>
                   MENU &nbsp; ↑/↓ Navigate &nbsp; ENTER Select &nbsp; 1-4 Quick select
                 </p>
                 <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 4, fontSize: 16 }}>

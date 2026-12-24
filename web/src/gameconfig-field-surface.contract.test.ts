@@ -87,7 +87,8 @@ function walkProduction(root: string): string[] {
   function recurse(dir: string) {
     for (const ent of readdirSync(dir)) {
       const full = join(dir, ent)
-      if (ent === 'node_modules' || ent === 'dist' || ent === 'testing') continue
+      // The workshop runs the server's rules in the page, so its reads aren't the game's.
+      if (['node_modules', 'dist', 'testing', 'workshop'].includes(ent)) continue
       const s = statSync(full)
       if (s.isDirectory()) recurse(full)
       else if (/\.(ts|tsx)$/.test(ent) && !/\.test\.(ts|tsx)$/.test(ent) && !/\.contract\.test\.(ts|tsx)$/.test(ent)) {

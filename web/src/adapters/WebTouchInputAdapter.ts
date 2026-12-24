@@ -113,8 +113,8 @@ export class WebTouchInputAdapter {
       options,
     )
     return {
-      // The server clears held movement on respawn and wave transitions.
-      // Only replay a direction if a finger is still on the button.
+      // Fingers are followed throughout, so one still on a button works as
+      // soon as the ship does.
       setEnabled(value: boolean) {
         enabled = value
         if (!enabled && stopTimer !== undefined) stop()

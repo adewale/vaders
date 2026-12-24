@@ -8,14 +8,15 @@ import {
   INITIAL_SHOT_GATE_STATE,
   type ShotGateState,
 } from './shotGate'
-import { DEFAULT_CONFIG, SHOT_BUFFER_TICKS } from '../../../shared/types'
+import { FEEL } from '../../../shared/feel'
+import { DEFAULT_CONFIG } from '../../../shared/types'
 
 const timing = shotGateTimingFromConfig(DEFAULT_CONFIG) // 198ms cooldown, 132ms buffer
 
 describe('shotGateTimingFromConfig', () => {
   test('converts ticks to milliseconds', () => {
     expect(timing.cooldownMs).toBe(DEFAULT_CONFIG.playerCooldownTicks * DEFAULT_CONFIG.tickIntervalMs)
-    expect(timing.bufferMs).toBe(SHOT_BUFFER_TICKS * DEFAULT_CONFIG.tickIntervalMs)
+    expect(timing.bufferMs).toBe(FEEL.shotBufferTicks * DEFAULT_CONFIG.tickIntervalMs)
   })
 })
 

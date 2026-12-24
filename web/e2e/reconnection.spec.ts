@@ -37,7 +37,9 @@ async function checkRejoin(page: Page) {
         w.__VADERS_CONNECTED__ &&
         w.__VADERS_PLAYER_ID__ === id &&
         game?.roomCode === room &&
-        game.tick > tick &&
+        // A lost connection pauses a solo match, so nothing is missed.
+        game.paused &&
+        game.tick >= tick &&
         game.players[id] &&
         Object.keys(game.players).length === 1
       )
@@ -46,4 +48,7 @@ async function checkRejoin(page: Page) {
     { timeout: 12000 },
   )
   await expect(page.getByTestId('game-canvas')).toBeVisible()
+  const paused = await page.evaluate(() => (window as WithSocket).__VADERS_STATE__.tick)
+  await page.getByTestId('resume').click()
+  await page.waitForFunction((tick) => (window as WithSocket).__VADERS_STATE__.tick > tick, paused)
 }

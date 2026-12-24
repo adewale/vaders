@@ -37,6 +37,7 @@ describe('sim built-in configs', () => {
     'ship-v4',
     'ship-v5',
     'ship-v6',
+    'ship-v7',
     'easier-multi',
     'flat',
     'classic-ramp',
@@ -61,11 +62,12 @@ describe('sim built-in configs', () => {
     expect(validateDifficultyConfig(BUILTIN_CONFIGS[name])).toEqual([])
   })
 
-  it('ship-v6 matches the default and leaves the ship-v4 grid, march and shelters alone', () => {
-    expect(BUILTIN_CONFIGS['ship-v6']).toEqual(DEFAULT_DIFFICULTY)
+  it('ship-v7 matches the default and leaves the ship-v4 grid, march and shelters alone', () => {
+    expect(BUILTIN_CONFIGS['ship-v7']).toEqual(DEFAULT_DIFFICULTY)
     for (const [name, twoPlayerLives] of [
       ['ship-v5', 5],
       ['ship-v6', 4],
+      ['ship-v7', 4],
     ] as const) {
       const config = BUILTIN_CONFIGS[name] as DifficultyConfig
       const previous = structuredClone(BUILTIN_CONFIGS['ship-v4'] as DifficultyConfig)
@@ -214,7 +216,7 @@ describe('bot skill ordering on the solo default', () => {
       expect(cell.defeatBeforeWave2Rate).toBeLessThanOrEqual(1)
     }
     const markdown = formatMarkdownReport(aggregates)
-    expect(markdown).toContain('## Config: ship-v6')
+    expect(markdown).toContain('## Config: ship-v7')
     expect(markdown).toContain('| 1 | competent | 20 |')
     expect(markdown).not.toContain('NaN')
   })

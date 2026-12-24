@@ -3,7 +3,9 @@
 import { flightPoint, weavePoint } from '../../../shared/chapter'
 import {
   applyPlayerInput,
+  LAYOUT,
   type AlienEntity,
+  type BulletEntity,
   type GameState,
   type InputState,
   type UFOEntity,
@@ -61,8 +63,11 @@ export function createRenderSampler(current: GameState, previous: GameState | nu
     }
   }
 
-  /** `curved` draws flight between grid cells. The terminal has none, so it never asks. */
-  return (input: InputState, progress: number, curved = false): GameState => {
+  /**
+   * `curved` draws flight between grid cells. The terminal has none, so it never asks.
+   * `firing` shows a shot the server hasn't confirmed: the flash, and a bolt held at the gun.
+   */
+  return (input: InputState, progress: number, curved = false, firing = false): GameState => {
     if (current.status !== 'playing') return current
     const t = Math.max(0, Math.min(1, progress))
     let { players, entities } = current
@@ -101,6 +106,20 @@ export function createRenderSampler(current: GameState, previous: GameState | nu
         if (players === current.players) players = { ...players }
         players[local.id] = { ...local, x }
       }
+    }
+    if (local?.alive && firing) {
+      const { x } = players[local.id]
+      if (players === current.players) players = { ...players }
+      players[local.id] = { ...players[local.id], lastShotTick: current.tick }
+      const bolt: BulletEntity = {
+        kind: 'bullet',
+        id: `b_unconfirmed_${local.id}`,
+        x,
+        y: LAYOUT.PLAYER_Y - LAYOUT.BULLET_SPAWN_OFFSET,
+        ownerId: local.id,
+        dy: -1,
+      }
+      entities = [...entities, bolt]
     }
     return players === current.players && entities === current.entities ? current : { ...current, players, entities }
   }

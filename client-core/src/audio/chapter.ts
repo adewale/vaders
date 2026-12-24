@@ -1,3 +1,5 @@
+import { STREAK_TOP, streakHz } from './killStreak'
+
 // Original mono cues shared by Web Audio and the terminal's WAV player.
 export const SAMPLE_RATE = 22050
 export type MusicTrack = 'normal' | 'last_stand'
@@ -86,8 +88,28 @@ export function isChapterEffect(sound: string): sound is ChapterEffect {
   return Object.hasOwn(effects, sound)
 }
 
+export type StreakSound = `kill_streak_${number}`
+
+export const isStreakSound = (sound: string): sound is StreakSound => /^kill_streak_\d+$/.test(sound)
+
+/** The ping for a streak of 2 or more quick kills. Longer streaks hold the top note. */
+export function streakSound(streak: number): StreakSound {
+  return `kill_streak_${Math.min(streak, STREAK_TOP + 1)}`
+}
+
+// A plucked bell over the usual kill. The explosion keeps its weight and only
+// the bell climbs.
+function streakPing(sound: StreakSound): Float32Array {
+  const hz = streakHz(Number(sound.slice('kill_streak_'.length)))
+  const { samples, note } = synth(0.24)
+  note(0, 0.24, hz, 0.42, hz, 'sine')
+  note(0, 0.1, hz * 2, 0.2, hz * 2, 'sine')
+  note(0, 0.03, hz * 3, 0.12)
+  return samples
+}
+
 /** Rendered by the terminal only. The browser synthesises its own step. */
-export type RenderedSound = ChapterEffect | 'alien_step' | 'last_stand'
+export type RenderedSound = ChapterEffect | 'alien_step' | 'last_stand' | StreakSound
 
 export function renderChapterAudio(sound: RenderedSound): Float32Array {
   if (sound === 'alien_step') {
@@ -96,6 +118,7 @@ export function renderChapterAudio(sound: RenderedSound): Float32Array {
     note(0, 0.09, 156, 0.5, 70)
     return samples
   }
+  if (isStreakSound(sound)) return streakPing(sound)
   if (sound !== 'last_stand') return effects[sound]()
 
   // Eight bars at 160 BPM. A double heartbeat under a minor-key bass line,

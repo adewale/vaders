@@ -179,12 +179,9 @@ describe('Contract · sprite dimensions are frozen', () => {
 // ═════════════════════════════════════════════════════════════════════════════
 
 describe('Contract · hitbox invariants', () => {
-  test('player half-width is 3 (7-wide sprite centred on x)', () => {
-    expect(HITBOX.PLAYER_HALF_WIDTH).toBe(3)
-    // The derived visual span is 7 cells wide: [x-3, x+4)
-    const span = HITBOX.PLAYER_HALF_WIDTH * 2 + 1
-    expect(span).toBe(SPRITE_SIZE.player.width)
-    expect(span).toBe(7)
+  test('the player hull is 5 of the 7 columns drawn, centred on x', () => {
+    expect(HITBOX.PLAYER_HALF_WIDTH * 2 + 1).toBe(5)
+    expect(SPRITE_SIZE.player.width).toBe(7)
   })
 
   test('alien and UFO hitbox widths are equal (both 7, canonical Space Invaders)', () => {

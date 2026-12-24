@@ -10,18 +10,23 @@ import { GameScreen } from './components/GameScreen'
 import { GameOverScreen, getGameOverMenuItemCount } from './components/GameOverScreen'
 import { Spinner } from './components/Spinner'
 import { WaveAnnounce } from './components/WaveAnnounce'
-import { TeamControls } from './components/TeamControls'
-import { isTeamGame } from './gameReadability'
+import { HelpScreen } from './components/HelpScreen'
+import { PausePanel } from './components/PausePanel'
+import { TeamControls, useNews } from './components/TeamControls'
+import { isTeamGame } from '../../shared/team'
+import type { GameState } from '../../shared/types'
 import { normalizeKey, createHeldKeysTracker } from './input'
+import { COLORS } from './sprites'
 import { usesDiscreteMovement } from './terminal'
 import { debugLog, clearDebugLog } from './debug'
 import { useTerminalSize, STANDARD_WIDTH, STANDARD_HEIGHT } from './hooks/useTerminalSize'
 import { useGameAudio, playShootSound, playMenuNavigateSound, playMenuSelectSound } from './hooks/useGameAudio'
 import { AudioManager, MusicManager } from './audio'
 import { resolveServerUrl } from './serverUrl'
-import { createShotGate, shotGateTimingFromConfig, canLocalPlayerShoot } from '../../client-core/src/input/shotGate'
+import { useGun } from '../../client-core/src/input/useGun'
+import { useBest } from '../../client-core/src/best'
+import { bestStore } from './config/userConfig'
 import { readRoomCode } from '../../client-core/src/connection/roomResponse'
-import { DEFAULT_CONFIG } from '../../shared/types'
 
 const VERSION = '1.0.0'
 // Default to the production server (matching the launcher in bin/vaders.ts) so
@@ -56,6 +61,7 @@ export function App({
   solo: boolean
 }) {
   const renderer = useRenderer()
+  const [help, setHelp] = useState(false)
 
   const [appState, setAppState] = useState<AppState>({
     screen: initialRoomCode || initialMatchmake || initialSolo ? 'connecting' : 'launch',
@@ -143,16 +149,21 @@ export function App({
   // Render based on screen state
   if (appState.screen === 'launch') {
     return (
-      <LaunchScreen
-        onStartSolo={handleStartSolo}
-        onCreateRoom={handleCreateRoom}
-        onJoinRoom={handleJoinRoom}
-        onMatchmake={handleMatchmake}
-        error={appState.error}
-        version={VERSION}
-        serverUrl={SERVER_URL}
-        logPath={LOG_PATH}
-      />
+      <>
+        <LaunchScreen
+          help={help}
+          onHelp={setHelp}
+          onStartSolo={handleStartSolo}
+          onCreateRoom={handleCreateRoom}
+          onJoinRoom={handleJoinRoom}
+          onMatchmake={handleMatchmake}
+          error={appState.error}
+          version={VERSION}
+          serverUrl={SERVER_URL}
+          logPath={LOG_PATH}
+        />
+        {help && <HelpScreen />}
+      </>
     )
   }
 
@@ -167,6 +178,8 @@ export function App({
 
   return (
     <GameContainer
+      help={help}
+      onHelp={setHelp}
       roomUrl={appState.roomUrl}
       playerName={appState.playerName}
       autoStartSolo={appState.autoStartSolo ?? false}
@@ -179,6 +192,8 @@ export function App({
 
 // Separate component with unified keyboard handling for all game screens
 function GameContainer({
+  help,
+  onHelp,
   roomUrl,
   playerName,
   autoStartSolo,
@@ -186,6 +201,8 @@ function GameContainer({
   onMainMenu,
   onQuit,
 }: {
+  help: boolean
+  onHelp: (open: boolean) => void
   roomUrl: string
   playerName: string
   autoStartSolo: boolean
@@ -193,8 +210,10 @@ function GameContainer({
   onMainMenu: () => void
   onQuit: () => void
 }) {
+  const renderer = useRenderer()
   const {
     getRenderState,
+    serverState,
     playerId,
     send,
     connected,
@@ -203,6 +222,7 @@ function GameContainer({
     updateInput,
     move,
     shoot,
+    showShot,
     lastEvent,
     prevState,
   } = useGameConnection(roomUrl, playerName)
@@ -248,7 +268,6 @@ function GameContainer({
   }, [activeTeam, gameStatus, showConfirmation])
   const playerCount = state ? Object.keys(state.players).length : 0
   const isReady = state && playerId ? state.readyPlayerIds.includes(playerId) : false
-  const localPlayerAlive = state && playerId ? (state.players[playerId]?.alive ?? true) : true
 
   // Use refs for values that need to be current inside keyboard callback
   // This prevents stale closure issues where the callback captures old values
@@ -256,7 +275,6 @@ function GameContainer({
   const menuIndexRef = useRef(menuIndex)
   const playerCountRef = useRef(playerCount)
   const isReadyRef = useRef(isReady)
-  const localPlayerAliveRef = useRef(localPlayerAlive)
 
   // Keep refs in sync with state - use useLayoutEffect for synchronous updates
   // This ensures refs are updated before the next keyboard event can fire
@@ -272,52 +290,58 @@ function GameContainer({
   useLayoutEffect(() => {
     isReadyRef.current = isReady
   }, [isReady])
-  useLayoutEffect(() => {
-    localPlayerAliveRef.current = localPlayerAlive
-  }, [localPlayerAlive])
-
-  // Honest shoot sound: the sound follows the server's shot rule (fire now,
-  // fire when a buffered shot comes off cooldown, or drop). Presentation only;
-  // every press is still sent. See client-core/src/input/shotGate.ts.
   const stateRef = useRef(state)
   const playerIdRef = useRef(playerId)
   stateRef.current = state
   playerIdRef.current = playerId
-  const shotGateRef = useRef<ReturnType<typeof createShotGate> | null>(null)
-  if (!shotGateRef.current) {
-    shotGateRef.current = createShotGate(() => shotGateTimingFromConfig(stateRef.current?.config ?? DEFAULT_CONFIG))
-  }
-  const queuedShotSoundRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // The sound and the flash don't wait for the server.
+  const [, redraw] = useState({})
+  const onShot = useCallback(() => {
+    playShootSound()
+    showShot()
+    redraw({})
+  }, [showShot])
+  const gun = useGun(serverState, playerId, shoot, onShot)
+
+  // Only a match that began alone can stop. Turning to another window or
+  // opening help stops it, and it waits until the player says to go on.
+  const [blurred, setBlurred] = useState(false)
   useEffect(() => {
-    return () => {
-      if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
-    }
-  }, [])
-  const playShotIfFired = useCallback(() => {
-    const gate = shotGateRef.current!
-    if (!canLocalPlayerShoot(stateRef.current, playerIdRef.current)) {
-      gate.reset()
-      return
-    }
-    const decision = gate.onPress(performance.now())
-    if (decision.kind === 'fire') {
-      playShootSound()
-    } else if (decision.kind === 'queued') {
-      if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
-      queuedShotSoundRef.current = setTimeout(() => {
-        queuedShotSoundRef.current = null
-        if (canLocalPlayerShoot(stateRef.current, playerIdRef.current)) playShootSound()
-      }, decision.delayMs)
-    }
-  }, [])
+    const [blur, focus] = [() => setBlurred(true), () => setBlurred(false)]
+    renderer.on('blur', blur).on('focus', focus)
+    return () => void renderer.off('blur', blur).off('focus', focus)
+  }, [renderer])
+  const paused = !!state?.paused
+  const solo = connected && active && !!state && !isTeamGame(state)
+  const away = help || blurred
+  useEffect(() => {
+    if (solo && away && !paused) send({ type: 'pause', on: true })
+  }, [solo, away, paused, send])
+  useEffect(() => {
+    MusicManager.getInstance().setPaused(paused)
+    return () => MusicManager.getInstance().setPaused(false)
+  }, [paused])
+
+  // A key held when the player looks away, or when a question or the results
+  // open, must not keep steering or firing. The terminal never says it lifted.
+  const letGo = away || confirmForfeit || gameStatus === 'game_over'
+  useLayoutEffect(() => {
+    if (!letGo) return
+    gun.release()
+    if (keyTracker.current.reset()) updateInput(keyTracker.current.held)
+  }, [letGo, gun, updateInput])
+
+  const best = useBest(serverState, bestStore)
+  const news = useNews(state, prevState, playerId, error)
 
   // Track previous status to detect transitions
   const prevStatusRef = useRef(gameStatus)
 
   // Audio hook - triggers sounds on state changes
-  useGameAudio(state, playerId)
+  useGameAudio(serverState, playerId)
 
-  // Reset menu index when screen changes, only reset keys when LEAVING gameplay
+  // Reset menu index when screen changes
   useEffect(() => {
     setMenuIndex(0)
     const prevStatus = prevStatusRef.current
@@ -328,16 +352,6 @@ function GameContainer({
       to: gameStatus,
       heldBefore: { ...keyTracker.current.held },
     })
-
-    // Only reset held keys when leaving gameplay (to menu screens)
-    // Don't reset when entering gameplay (would clear legitimate key presses)
-    const wasInGameplay = prevStatus === 'playing' || prevStatus === 'countdown'
-    const nowInGameplay = gameStatus === 'playing' || gameStatus === 'countdown'
-    if (wasInGameplay && !nowInGameplay) {
-      debugLog('status', 'Resetting key tracker (leaving gameplay)')
-      keyTracker.current.cleanup() // Clear any pending timeouts
-      keyTracker.current = createHeldKeysTracker()
-    }
   }, [gameStatus])
 
   // Auto-start solo mode when connected and in waiting state
@@ -347,9 +361,6 @@ function GameContainer({
       send({ type: 'start_solo' })
     }
   }, [connected, state?.status, send])
-
-  // Note: Movement is now discrete (one step per key press/repeat)
-  // No continuous interval needed - each keyboard event triggers movement
 
   // Get menu item count for current screen (uses ref for current value)
   const getMenuItemCount = useCallback((): number => {
@@ -445,9 +456,24 @@ function GameContainer({
           held: { ...keyTracker.current.held },
         })
 
+        if (key.type === 'char' && key.char === '?' && isPress && !isRepeated) {
+          onHelp(!help)
+          return
+        }
+        if (help) {
+          if (key.type === 'key' && key.key === 'escape' && isPress) onHelp(false)
+          return
+        }
+
         // Handle Q to quit from any screen (non-repeated only)
         if (key.type === 'key' && key.key === 'q' && isPress && !isRepeated) {
           onQuit()
+          return
+        }
+
+        // Nothing to play yet, or no way back in. Offer a way out.
+        if (!stateRef.current) {
+          if (isPress && key.type === 'key' && (key.key === 'enter' || key.key === 'escape')) onMainMenu()
           return
         }
 
@@ -501,10 +527,6 @@ function GameContainer({
 
         if (key.type === 'key' && key.key === 'x' && isPress && !isRepeated && connected && active) {
           if (activeTeam) {
-            const { left, right } = keyTracker.current.held
-            keyTracker.current.cleanup()
-            keyTracker.current = createHeldKeysTracker()
-            if (left || right) updateInput(keyTracker.current.held)
             showConfirmation(true)
           } else {
             send({ type: 'forfeit' })
@@ -512,60 +534,38 @@ function GameContainer({
           return
         }
 
-        // IMPORTANT: Always process key releases for movement keys, regardless of game status
-        // This prevents "stuck" keys when transitioning between screens mid-keypress
-        if (isRelease) {
-          const changed = keyTracker.current.onRelease(key)
-          debugLog('release', 'Key release processed', {
-            keyType: key.type,
-            keyValue: key.type === 'key' ? key.key : key.char,
-            changed,
-            held: { ...keyTracker.current.held },
-          })
-          if (changed) {
-            // Only send update if still in gameplay (avoid sending during menus)
-            if (currentStatus === 'playing' || currentStatus === 'countdown') {
-              updateInput(keyTracker.current.held)
-            }
-          }
-          // Always return early for release events to prevent further processing
-          if (key.type === 'key' && (key.key === 'left' || key.key === 'right')) {
-            return
-          }
+        if (key.type === 'key' && key.key === 'p' && isPress && !isRepeated) {
+          if (solo) send({ type: 'pause', on: !paused })
+          return
+        }
+        if (paused && key.type === 'key' && key.key === 'enter' && isPress && !isRepeated) {
+          send({ type: 'pause', on: false })
+          return
         }
 
-        // During gameplay: handle movement and shooting
-        if (currentStatus === 'playing' || currentStatus === 'countdown') {
-          // Skip input for dead players
-          if (!localPlayerAliveRef.current) return
-
-          // Movement keys
-          if (key.type === 'key' && (key.key === 'left' || key.key === 'right')) {
-            if (isPress) {
-              if (discreteMovement) {
-                // Discrete mode: each press/repeat moves one step (no skating on release)
-                move(key.key)
-                debugLog('press', 'Discrete move', { key: key.key })
-              } else {
-                // Held state mode: track held state for continuous movement
-                keyTracker.current.onPress(key)
-                debugLog('press', 'Movement key pressed', {
-                  key: key.key,
-                  held: { ...keyTracker.current.held },
-                })
-                updateInput(keyTracker.current.held)
-              }
-            }
-            // Note: releases are handled above before the status check
-            return
+        // Follow the keys through a lost ship, a title card and a pause, so one
+        // that is still down works the moment the ship can move again.
+        const inMenu = currentStatus === 'waiting' || currentStatus === 'game_over'
+        if (key.type === 'key' && (key.key === 'left' || key.key === 'right')) {
+          if (discreteMovement) {
+            // One step for each press or repeat, so the ship never skates.
+            if (isPress && currentStatus === 'playing' && !paused) move(key.key)
+          } else if (isRelease ? keyTracker.current.onRelease(key) : !inMenu && keyTracker.current.onPress(key)) {
+            updateInput(keyTracker.current.held)
           }
-
-          // Shoot on press only (non-repeated)
-          if (key.type === 'key' && key.key === 'space' && isPress && !isRepeated) {
-            shoot()
-            playShotIfFired()
-            return
-          }
+          return
+        }
+        if (key.type === 'key' && key.key === 'space' && !inMenu) {
+          // Without releases, holding Space arrives as a press for each repeat.
+          if (discreteMovement) {
+            if (isPress) gun.tap()
+          } else if (isRelease) gun.release()
+          else gun.press()
+          return
+        }
+        if (isRelease) {
+          if (key.type === 'key' && key.key === 'space') gun.release()
+          return
         }
 
         // Menu navigation (waiting, game_over screens) - skip repeated keys
@@ -652,9 +652,12 @@ function GameContainer({
           alignItems="center"
           flexDirection="column"
         >
-          <text fg="red">{error}</text>
+          <text fg={COLORS.ui.error}>{error}</text>
           <box height={1} />
-          <text fg="gray">Press Q to quit</text>
+          <text fg={COLORS.ui.label}>
+            <span fg={COLORS.ui.hotkey}>[Enter]</span> Main menu{'   '}
+            <span fg={COLORS.ui.hotkey}>[Q]</span> Quit
+          </text>
         </box>
       )
     }
@@ -666,83 +669,99 @@ function GameContainer({
     )
   }
 
-  switch (state.status) {
-    case 'waiting':
-      // Skip lobby when autoStartSolo - show "Starting..." to avoid flash
-      if (initialSoloLobby.current) {
+  return (
+    <>
+      {screen(state, playerId)}
+      {paused && active && !away && <PausePanel />}
+      {help && <HelpScreen />}
+    </>
+  )
+
+  function screen(state: GameState, playerId: string) {
+    switch (state.status) {
+      case 'waiting':
+        // Skip lobby when autoStartSolo - show "Starting..." to avoid flash
+        if (initialSoloLobby.current) {
+          return (
+            <box width={terminalWidth} height={terminalHeight} justifyContent="center" alignItems="center">
+              <text fg="cyan">Starting game... </text>
+              <Spinner fg="cyan" />
+            </box>
+          )
+        }
         return (
-          <box width={terminalWidth} height={terminalHeight} justifyContent="center" alignItems="center">
-            <text fg="cyan">Starting game... </text>
-            <Spinner fg="cyan" />
+          <>
+            <LobbyScreen
+              state={state}
+              currentPlayerId={playerId}
+              selectedIndex={menuIndex}
+              onReady={() => send({ type: 'ready' })}
+              onUnready={() => send({ type: 'unready' })}
+              onStartSolo={() => send({ type: 'start_solo' })}
+            />
+            <TeamControls state={state} playerId={playerId} news={news} confirmForfeit={false} />
+          </>
+        )
+      case 'countdown':
+        // Co-op countdown: "GET READY! 3...2...1"
+        return (
+          <box
+            width={terminalWidth}
+            height={terminalHeight}
+            justifyContent="center"
+            alignItems="center"
+            flexDirection="column"
+          >
+            <text fg="cyan">
+              <b>GET READY!</b>
+            </text>
+            <box height={1} />
+            <text fg="yellow">
+              <b>{state.countdownRemaining ?? ''}</b>
+            </text>
           </box>
         )
-      }
-      return (
-        <LobbyScreen
-          state={state}
-          currentPlayerId={playerId}
-          selectedIndex={menuIndex}
-          onReady={() => send({ type: 'ready' })}
-          onUnready={() => send({ type: 'unready' })}
-          onStartSolo={() => send({ type: 'start_solo' })}
-        />
-      )
-    case 'countdown':
-      // Co-op countdown: "GET READY! 3...2...1"
-      return (
-        <box
-          width={terminalWidth}
-          height={terminalHeight}
-          justifyContent="center"
-          alignItems="center"
-          flexDirection="column"
-        >
-          <text fg="cyan">
-            <b>GET READY!</b>
-          </text>
-          <box height={1} />
-          <text fg="yellow">
-            <b>{state.countdownRemaining ?? ''}</b>
-          </text>
-        </box>
-      )
-    case 'wipe_hold':
-      // Wave transition: dramatic announcement with gradient digits + braille border
-      return (
-        <box width={terminalWidth} height={terminalHeight}>
-          <WaveAnnounce
-            waveNumber={state.wipeWaveNumber ?? state.wave}
-            terminalWidth={terminalWidth}
-            terminalHeight={terminalHeight}
+      case 'wipe_hold':
+        // Wave transition: dramatic announcement with gradient digits + braille border
+        return (
+          <box width={terminalWidth} height={terminalHeight}>
+            <WaveAnnounce
+              waveNumber={state.wipeWaveNumber ?? state.wave}
+              terminalWidth={terminalWidth}
+              terminalHeight={terminalHeight}
+            />
+            <TeamControls state={state} playerId={playerId} news={news} confirmForfeit={confirmForfeit} />
+          </box>
+        )
+      case 'wipe_exit':
+      case 'wipe_reveal':
+      case 'playing':
+        return (
+          <GameScreen
+            state={state}
+            currentPlayerId={playerId}
+            isMuted={isMuted}
+            isMusicMuted={isMusicMuted}
+            confirmForfeit={confirmForfeit}
+            news={news}
+            lastEvent={lastEvent}
+            prevState={prevState}
           />
-          <TeamControls state={state} playerId={playerId} confirmForfeit={confirmForfeit} />
-        </box>
-      )
-    case 'wipe_exit':
-    case 'wipe_reveal':
-    case 'playing':
-      return (
-        <GameScreen
-          state={state}
-          currentPlayerId={playerId}
-          isMuted={isMuted}
-          isMusicMuted={isMusicMuted}
-          confirmForfeit={confirmForfeit}
-          lastEvent={lastEvent}
-          prevState={prevState}
-        />
-      )
-    case 'game_over':
-      return (
-        <GameOverScreen
-          state={state}
-          currentPlayerId={playerId}
-          selectedIndex={menuIndex}
-          onPlayAgain={playAgain}
-          onMainMenu={onMainMenu}
-        />
-      )
-    default:
-      return null
+        )
+      case 'game_over':
+        return (
+          <GameOverScreen
+            state={state}
+            currentPlayerId={playerId}
+            selectedIndex={menuIndex}
+            best={best}
+            news={news}
+            onPlayAgain={playAgain}
+            onMainMenu={onMainMenu}
+          />
+        )
+      default:
+        return null
+    }
   }
 }

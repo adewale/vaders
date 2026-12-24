@@ -1,8 +1,4 @@
-import { LAYOUT, STANDARD_WIDTH, type GameState, type Player } from '../../shared/types'
-
-export function isTeamGame(state: GameState): boolean {
-  return state.mode === 'coop' || !!state.teamStats
-}
+import { LAYOUT, STANDARD_WIDTH, type Player } from '../../shared/types'
 
 function willRespawn(player: Player) {
   return !player.captured && player.rescueY === undefined && player.lives > 0 && player.respawnAtTick !== null

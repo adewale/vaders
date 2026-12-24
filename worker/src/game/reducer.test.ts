@@ -2,7 +2,8 @@
 // Unit tests for the pure game reducer
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { gameReducer, canTransition, SHOT_BUFFER_TICKS } from './reducer'
+import { gameReducer, canTransition } from './reducer'
+import { FEEL } from '../../../shared/feel'
 import fc from 'fast-check'
 import { compactSync, decodeCompactSync, packSync } from '../../../shared/sync'
 import { createTeamStats, teamSummary, waveAward } from '../../../shared/team'
@@ -445,19 +446,16 @@ describe('PLAYER_INPUT action', () => {
     expect(result.state.players.p1.inputState).toEqual({ left: true, right: false })
   })
 
-  it('ignored for dead players (alive: false)', () => {
-    const { state, player } = createTestGameStateWithPlayer({ id: 'p1', alive: false })
+  it('remembers keys pressed while the ship is away, and steers with them from the first tick back', () => {
+    const { state } = createTestGameStateWithPlayer({ id: 'p1', alive: false, lives: 2, respawnAtTick: 1 })
     state.status = 'playing'
-    const originalInput = { ...state.players.p1.inputState }
-
-    const result = gameReducer(state, {
-      type: 'PLAYER_INPUT',
-      playerId: 'p1',
-      input: { left: true, right: true },
-    })
-
-    expect(result.state.players.p1.inputState).toEqual(originalInput)
-    expect(result.persist).toBe(false)
+    state.entities = [createTestAlien('a1', 20, 5)]
+    let next = gameReducer(state, { type: 'PLAYER_INPUT', playerId: 'p1', input: { left: false, right: true } }).state
+    next = gameReducer(next, { type: 'TICK' }).state
+    expect(next.players.p1.alive).toBe(true)
+    const { x } = next.players.p1
+    next = gameReducer(next, { type: 'TICK' }).state
+    expect(next.players.p1.x).toBeGreaterThan(x)
   })
 
   it('ignored for non-existent players', () => {
@@ -654,7 +652,7 @@ describe('PLAYER_SHOOT input buffering', () => {
 
   it('queues a press inside the buffer window instead of dropping it', () => {
     const cooldown = createTestPlayingState(1).state.config.playerCooldownTicks
-    const { state, playerId } = stateWithShot(10, 10 + cooldown - SHOT_BUFFER_TICKS)
+    const { state, playerId } = stateWithShot(10, 10 + cooldown - FEEL.shotBufferTicks)
 
     const result = gameReducer(state, { type: 'PLAYER_SHOOT', playerId })
 
@@ -680,7 +678,7 @@ describe('PLAYER_SHOOT input buffering', () => {
 
   it('still drops a press earlier than the buffer window (near-double-tap)', () => {
     const cooldown = createTestPlayingState(1).state.config.playerCooldownTicks
-    const { state, playerId } = stateWithShot(10, 10 + cooldown - SHOT_BUFFER_TICKS - 1)
+    const { state, playerId } = stateWithShot(10, 10 + cooldown - FEEL.shotBufferTicks - 1)
 
     const result = gameReducer(state, { type: 'PLAYER_SHOOT', playerId })
 
@@ -741,8 +739,8 @@ describe('PLAYER_SHOOT input buffering', () => {
         }
         for (const pressedAt of acceptedPresses) {
           // Only judge presses whose window has fully elapsed in this run.
-          if (state.tick < pressedAt + SHOT_BUFFER_TICKS) continue
-          const fired = shotTicks.some((t) => t >= pressedAt && t <= pressedAt + SHOT_BUFFER_TICKS)
+          if (state.tick < pressedAt + FEEL.shotBufferTicks) continue
+          const fired = shotTicks.some((t) => t >= pressedAt && t <= pressedAt + FEEL.shotBufferTicks)
           expect(fired).toBe(true)
         }
       }),
@@ -1333,19 +1331,19 @@ describe('TICK action (tickReducer)', () => {
       expect(data?.playerId).toBe(player.id)
     })
 
-    it('clears inputState on respawn', () => {
+    it('keeps a held key through a respawn', () => {
       const { state, players } = createTestPlayingState(1)
       const player = players[0]
       player.alive = false
       player.respawnAtTick = 10
       player.lives = 2
-      player.inputState = { left: true, right: true }
+      player.inputState = { left: true, right: false }
       state.tick = 9
       state.players[player.id] = player
 
       const result = gameReducer(state, { type: 'TICK' })
 
-      expect(result.state.players[player.id].inputState).toEqual({ left: false, right: false })
+      expect(result.state.players[player.id].inputState).toEqual({ left: true, right: false })
     })
   })
 
@@ -1528,19 +1526,19 @@ describe('TICK action (tickReducer)', () => {
       expect(result.state.players[player.id].respawnAtTick).toBe(101 + state.config.respawnDelayTicks)
     })
 
-    it('inputState is cleared on death', () => {
+    it('keeps a held key when the ship is lost', () => {
       const { state, players } = createTestPlayingState(1)
       const player = players[0]
       player.x = 50
       player.lives = 3
-      player.inputState = { left: true, right: true }
+      player.inputState = { left: true, right: false }
       state.players[player.id] = player
       const bullet = createTestBullet('ab1', 51, LAYOUT.PLAYER_Y, null, 1)
       state.entities = [bullet]
 
       const result = gameReducer(state, { type: 'TICK' })
 
-      expect(result.state.players[player.id].inputState).toEqual({ left: false, right: false })
+      expect(result.state.players[player.id].inputState).toEqual({ left: true, right: false })
     })
   })
 
@@ -1964,17 +1962,17 @@ describe('barrier segment damage progression', () => {
 
 describe('barrier protection vs player hitbox mismatch', () => {
   // These tests verify barrier/player hitbox interaction.
-  // With HITBOX.PLAYER_HALF_WIDTH=3, player hitbox is [pX-3, pX+4).
+  // With HITBOX.PLAYER_HALF_WIDTH=2, player hitbox is [pX-2, pX+3).
   //
   // Real barrier (5 segments): offsets 0,1,2,3,4 → for barrier at X=50,
   //   segment collision ranges: [50,53), [53,56), [56,59), [59,62), [62,65)
-  // Player at X=52, hitbox: [49, 56)
+  // Player at X=52, hitbox: [50, 55)
   //
-  // A bullet at X=55 would:
+  // A bullet at X=54 would:
   //   - Hit barrier segment at offsetX=1 (range [53,56)) if at barrier Y
-  //   - Hit player at X=52 (55 >= 49 && 55 < 56) if at player Y
-  // A bullet at X=56 would:
-  //   - Miss player (56 not < 56)
+  //   - Hit player at X=52 (54 >= 50 && 54 < 55) if at player Y
+  // A bullet at X=55 would:
+  //   - Miss player (55 not < 55)
 
   function createFullBarrier(id: string, x: number): BarrierEntity {
     // Use the real 5-wide barrier shape like production
@@ -2000,7 +1998,7 @@ describe('barrier protection vs player hitbox mismatch', () => {
   it('alien bullet at barrier edge should NOT hit player behind barrier', () => {
     // Setup: Player centered behind a 5-wide barrier
     // Barrier at X=50, segment collision: [50,53), [53,56), [56,59), [59,62), [62,65)
-    // Player at X=52 (centered behind barrier), hitbox: [49, 56)
+    // Player at X=52 (centered behind barrier), hitbox: [50, 55)
     // Alien bullet at X=56 (just outside player hitbox right edge)
     //
     // Bullet should miss player (56 not < 56)
@@ -2023,7 +2021,7 @@ describe('barrier protection vs player hitbox mismatch', () => {
 
   it('bullet 2 cells outside barrier misses player', () => {
     // Barrier at X=50, segment collision: [50,53)...[62,65)
-    // Player at X=52, hitbox: [49, 56)
+    // Player at X=52, hitbox: [50, 55)
     // Bullet at X=56
     //
     // Player hitbox check: 56 >= 49 && 56 < 56 → false (56 not < 56), so bullet misses
@@ -2045,7 +2043,7 @@ describe('barrier protection vs player hitbox mismatch', () => {
 
   it('documents exact boundary where bullet misses barrier but player is still protected', () => {
     // Barrier at X=50, segment collision: [50,53)...[62,65)
-    // Player at X=52, hitbox: [49, 56)
+    // Player at X=52, hitbox: [50, 55)
     // Bullet at X=56:
     //   - Barrier check: bullet at y=30 is below barrier at y=25, misses barrier
     //   - Player check: 56 >= 49 && 56 < 56 → false, misses player
@@ -2809,7 +2807,7 @@ describe('alien entering flag (prevents shooting during wipe_reveal)', () => {
       expect(aliens[0].entering).toBe(false)
     })
 
-    it('wipe_reveal to playing clears all players input state (B5)', () => {
+    it('keeps held keys into the next wave', () => {
       const { state, players } = createTestGameStateWithPlayers(2)
       const alien = createTestAlien('a1', 50, 10, { entering: true })
       state.status = 'wipe_reveal'
@@ -2825,9 +2823,9 @@ describe('alien entering flag (prevents shooting during wipe_reveal)', () => {
       const result = gameReducer(state, { type: 'TICK' })
 
       expect(result.state.status).toBe('playing')
-      // All players' input should be cleared
+      // A key held through the title card steers at once
       for (const player of Object.values(result.state.players)) {
-        expect(player.inputState).toEqual({ left: false, right: false })
+        expect(player.inputState).toEqual({ left: true, right: false })
       }
     })
 
@@ -2955,92 +2953,24 @@ describe('shooting at screen boundaries', () => {
 describe('Sprite shape vs hitbox alignment', () => {
   // ─── Player Collision Tests ─────────────────────────────────────────────────
   describe('Player hitbox', () => {
-    // Player.x is CENTER of sprite (width=7, so sprite spans [x-3, x+3])
-    // checkPlayerHit: bX >= pX - 3 && bX < pX + 4
-    // This means bullets at [pX-3, pX+4) will hit
-    // Visual sprite spans [pX-3, pX+3]
-    // Hitbox matches visual sprite (+1 for bullet width accounting)
-
-    it('player hitbox matches visual sprite - bullet past right edge misses', () => {
-      // Player at x=50, visual sprite spans [47, 53] (7 chars wide, centered)
-      // Hitbox: [50-3, 50+3+1) = [47, 54)
-      // This test verifies bullets outside the visual sprite DON'T hit
-
+    // The drawing covers columns -3 to 3. The cells above the wing tips are
+    // empty, so a shot down either outer column must not cost a ship.
+    it.each([
+      [-4, true],
+      [-3, true],
+      [-2, false],
+      [0, false],
+      [2, false],
+      [3, true],
+      [4, true],
+    ])('a shot %i columns from the centre leaves the ship alive: %s', (dx, alive) => {
       const { state, players } = createTestPlayingState(1)
-      const player = players[0]
-      player.x = 50 // Center at 50, visual: [47, 53]
-      state.players[player.id] = player
-
-      // Bullet at x=54 is 1 char past visual right edge - should MISS
-      const alienBullet = createTestBullet('ab1', 54, LAYOUT.PLAYER_Y, null, 1)
-      state.entities = [alienBullet, createTestAlien('a1', 20, 5)]
-
-      const result = gameReducer(state, { type: 'TICK' })
-      const playerAfter = result.state.players[player.id]
-
-      // checkPlayerHit: 54 >= 47 && 54 < 54 → false (54 not < 54)
-      expect(playerAfter.alive).toBe(true) // Correctly misses!
-    })
-
-    it('player hitbox now matches visual sprite', () => {
-      // checkPlayerHit: bX >= pX - 3 && bX < pX + 4
-      // For player at x=50: hitbox is [47, 54) which matches visual [47, 53] + bullet width
-      //
-      // For player at x=50:
-      //   Left boundary:  46 < 47 -> MISS
-      //   Left edge:      47 >= 47 && 47 < 54 -> HIT ✓
-      //   Center:         50 >= 47 && 50 < 54 -> HIT
-      //   Right edge:     53 >= 47 && 53 < 54 -> HIT
-      //   Past right:     54 >= 47 && 54 < 54 -> MISS (54 not < 54) ✓
-      //
-      // Hitbox now aligns with visual sprite!
-
-      const { state: state1, players: players1 } = createTestPlayingState(1)
-      const player1 = players1[0]
-      player1.x = 50
-      state1.players[player1.id] = player1
-
-      // Bullet at x=47 (visual left edge) NOW CORRECTLY HITS
-      const bulletLeft = createTestBullet('ab1', 47, LAYOUT.PLAYER_Y, null, 1)
-      state1.entities = [bulletLeft, createTestAlien('a1', 20, 5)]
-
-      const result1 = gameReducer(state1, { type: 'TICK' })
-      // FIXED: 47 >= 47 && 47 < 54 -> HIT
-      expect(result1.state.players[player1.id].alive).toBe(false) // Bullet at visual left edge now HITS
-    })
-
-    it('documents correct hitbox boundaries for player', () => {
-      // Summary: For player at center x=50:
-      // - Visual sprite spans: x=[47, 53] (7 chars wide centered on x=50)
-      // - Hitbox spans: x=[47, 54) (matches visual, +1 for bullet width accounting)
-      // - Left visual edge (47) is now INSIDE hitbox ✓
-      // - Past right visual edge (54) is now OUTSIDE hitbox ✓
-
-      const testCases = [
-        { bulletX: 46, expectedHit: false, description: 'far left (outside visual)' },
-        { bulletX: 47, expectedHit: true, description: 'visual left edge - HITS ✓' },
-        { bulletX: 48, expectedHit: true, description: 'inside visual, 1 from left edge' },
-        { bulletX: 50, expectedHit: true, description: 'center' },
-        { bulletX: 51, expectedHit: true, description: 'inside visual' },
-        { bulletX: 53, expectedHit: true, description: 'visual right edge' },
-        { bulletX: 54, expectedHit: false, description: 'past visual right edge - MISSES ✓' },
-        { bulletX: 55, expectedHit: false, description: 'far right (outside)' },
-      ]
-
-      for (const tc of testCases) {
-        const { state, players } = createTestPlayingState(1)
-        const player = players[0]
-        player.x = 50
-        state.players[player.id] = player
-
-        const bullet = createTestBullet(`ab-${tc.bulletX}`, tc.bulletX, LAYOUT.PLAYER_Y, null, 1)
-        state.entities = [bullet, createTestAlien('a1', 20, 5)]
-
-        const result = gameReducer(state, { type: 'TICK' })
-        const hit = !result.state.players[player.id].alive
-
-        expect(hit).toBe(tc.expectedHit) // Correct behavior
-      }
+      state.players[players[0].id].x = 50
+      state.entities = [createTestBullet('ab1', 50 + dx, 25, null, 1), createTestAlien('a1', 20, 5)]
+      let next = state
+      while (next.entities.some((e) => e.id === 'ab1')) next = gameReducer(next, { type: 'TICK' }).state
+      expect(next.players[players[0].id].alive).toBe(alive)
+      if (!alive) expect(next.players[players[0].id]).toMatchObject({ lastHit: 'shot', losses: { shot: 1 } })
     })
   })
 
@@ -3716,8 +3646,6 @@ describe('collision edge cases', () => {
     it('alien one row above invasion threshold still triggers game over via GAME_OVER_Y check', () => {
       // alien.y = PLAYER_Y - ALIEN_HEIGHT - 1 = 31 - 2 - 1 = 28
       // GAME_OVER_Y = 28, so aliensReachedBottom check (28 >= 28) triggers game_over
-      // This demonstrates there are TWO game-over paths: invasion (section 4) and
-      // aliensReachedBottom (section 7). The GAME_OVER_Y check is more aggressive.
       const { state, players } = createTestPlayingState(1, {
         aliens: [createTestAlien('alien1', 50, LAYOUT.PLAYER_Y - LAYOUT.ALIEN_HEIGHT - 1)],
       })
@@ -3759,8 +3687,21 @@ describe('collision edge cases', () => {
       expect(hasEvent(result.events, 'invasion')).toBe(true)
     })
 
-    it('invasion check only happens on alien move ticks', () => {
-      // Place alien at invasion threshold, but tick is NOT a move interval
+    it('says so when a marching fleet lands with ships left', () => {
+      const { state, players } = createTestPlayingState(1, {
+        aliens: [createTestAlien('alien1', LAYOUT.ALIEN_MAX_X, LAYOUT.GAME_OVER_Y - 1)],
+      })
+      state.alienDirection = 1
+      state.tick = DEFAULT_CONFIG.baseAlienMoveIntervalTicks - 1
+
+      const { state: over, events } = gameReducer(state, { type: 'TICK' })
+
+      expect(over).toMatchObject({ status: 'game_over', result: 'defeat', ending: 'invaded' })
+      expect(over.players[players[0].id].lives).toBeGreaterThan(0)
+      expect(events.map((e) => e.type === 'event' && e.name)).toEqual(['invasion', 'game_over'])
+    })
+
+    it('lands on any tick, not only when the fleet steps', () => {
       const { state, players } = createTestPlayingState(1, {
         aliens: [createTestAlien('alien1', 50, LAYOUT.PLAYER_Y - LAYOUT.ALIEN_HEIGHT)],
       })
@@ -3768,12 +3709,6 @@ describe('collision edge cases', () => {
 
       const result = gameReducer(state, { type: 'TICK' })
 
-      // Invasion NOT checked because it's inside the alien movement block
-      // which only runs on alienMoveIntervalTicks
-      // But GAME_OVER_Y check happens in section 7 (end conditions)
-      // The end condition check: aliensReachedBottom = aliens.some(a.y >= GAME_OVER_Y)
-      // GAME_OVER_Y = 28, alien at y = 31 - 2 = 29, 29 >= 28 is true
-      // So this WILL trigger game_over via section 7 even on non-move ticks
       expect(result.state.status).toBe('game_over')
       expect(hasEvent(result.events, 'game_over')).toBe(true)
     })
@@ -4254,52 +4189,21 @@ describe('boundary conditions', () => {
       expect(result.state.score).toBe(10)
     })
 
-    it('player hitbox at PLAYER_MIN_X does not extend below x=0', () => {
-      // Player at x=PLAYER_MIN_X (3)
-      // Hitbox: [3-3, 3+3+1) = [0, 7)
-      // So x=0 IS within the hitbox (edge case)
-      const { state, players } = createTestPlayingState(1)
-      const player = players[0]
-      player.x = LAYOUT.PLAYER_MIN_X // x=3
-      player.lives = 3
-      state.players[player.id] = player
-
-      // Alien bullet at x=0 (leftmost hitbox position)
-      const alienBullet = createTestBullet('ab1', 0, LAYOUT.PLAYER_Y, null, 1)
-      state.entities = [alienBullet, createTestAlien('a1', 20, 5)]
-
-      const result = gameReducer(state, { type: 'TICK' })
-
-      // checkPlayerHit: 0 >= 0 && 0 < 7 && |PLAYER_Y - PLAYER_Y+1| < 2
-      // Actually bullet moves first: y = PLAYER_Y + 1 (moved down)
-      // Then check: 0 >= (3-3=0) && 0 < (3+3+1=7) && |PLAYER_Y+1 - PLAYER_Y| < 2 -> 1 < 2 -> true
-      // So bullet at x=0 DOES hit the player
-      expect(result.state.players[player.id].alive).toBe(false)
-    })
-
-    it('player hitbox at PLAYER_MAX_X reaches the right wall without extending past it', () => {
-      // With symmetric bounds, x=PLAYER_MAX_X (116) puts the sprite CENTER such
-      // that its right edge sits on the last column (119). Hitbox is
-      // [116-3, 116+3+1) = [113, 120): it covers the final on-screen column and
-      // stops exactly at the screen width — no cell beyond it. The old test
-      // relied on a 4-column dead zone to the right (the bug being fixed), so
-      // there is no longer an on-screen column "just outside" on the right.
-      const { state, players } = createTestPlayingState(1)
-      const player = players[0]
-      player.x = LAYOUT.PLAYER_MAX_X // x=116
-      player.lives = 3
-      state.players[player.id] = player
-
-      // A bullet in the last on-screen column hits the player defending the wall.
-      const atWall = createTestBullet('ab1', STANDARD_WIDTH - 1, LAYOUT.PLAYER_Y, null, 1)
-      state.entities = [atWall, createTestAlien('a1', 20, 5)]
-
-      const result = gameReducer(state, { type: 'TICK' })
-
-      // checkPlayerHit: 119 >= 113 && 119 < 120 -> true -> hit
-      expect(result.state.players[player.id].alive).toBe(false)
-      // The hitbox upper bound is exactly the screen width — it does not extend past it.
-      expect(LAYOUT.PLAYER_MAX_X + HITBOX.PLAYER_HALF_WIDTH + 1).toBe(STANDARD_WIDTH)
+    it.each([
+      ['left', LAYOUT.PLAYER_MIN_X, 1],
+      ['right', LAYOUT.PLAYER_MAX_X, -1],
+    ])('a ship against the %s wall can be hit up to its hull, and its wing tip is on the last column', (_, x, inward) => {
+      const wall = inward === 1 ? 0 : STANDARD_WIDTH - 1
+      expect(Math.abs(x - wall)).toBe((LAYOUT.PLAYER_WIDTH - 1) / 2)
+      for (const [column, alive] of [
+        [wall, true], // the wing tip
+        [wall + inward, false], // the hull
+      ] as const) {
+        const { state, players } = createTestPlayingState(1)
+        state.players[players[0].id].x = x
+        state.entities = [createTestBullet('ab1', column, LAYOUT.PLAYER_Y, null, 1), createTestAlien('a1', 20, 5)]
+        expect(gameReducer(state, { type: 'TICK' }).state.players[players[0].id].alive).toBe(alive)
+      }
     })
 
     it('UFO off-screen removal uses generous bounds (x < -3 or x > width + 3)', () => {
@@ -5121,49 +5025,6 @@ describe('Collision Detection Property-Based Tests', () => {
   // ─── B. Bullet-Player Collision Properties ────────────────────────────────
 
   describe('B. Bullet-Player Collision Properties', () => {
-    // B1: Hitbox shape for center-based player
-    // Player at x=60 (center). Expected hit region: bX in [57, 64), bY in {30, 31, 32}
-    // Wait - PLAYER_Y=31, abs(bY-31) < 2 => bY in {30, 31, 32}
-    it('B1: hitbox shape for center-based player — exhaustive grid', () => {
-      const pX = 60
-      const pY = LAYOUT.PLAYER_Y // 31
-
-      // Expected hit region:
-      // bX in [pX - HITBOX.PLAYER_HALF_WIDTH, pX + HITBOX.PLAYER_HALF_WIDTH + 1) = [57, 64)
-      // bY where Math.abs(bY - pY) < COLLISION_V = Math.abs(bY - 31) < 2 => bY in {30, 31, 32}
-      const expectedHits = new Set<string>()
-      for (let bX = pX - HITBOX.PLAYER_HALF_WIDTH; bX < pX + HITBOX.PLAYER_HALF_WIDTH + 1; bX++) {
-        for (let bY = pY - (LAYOUT.COLLISION_V - 1); bY <= pY + (LAYOUT.COLLISION_V - 1); bY++) {
-          expectedHits.add(`${bX},${bY}`)
-        }
-      }
-
-      const actualHits = new Set<string>()
-      for (let bX = pX - 10; bX <= pX + 10; bX++) {
-        for (let bY = pY - 5; bY <= pY + 5; bY++) {
-          if (checkPlayerHit(bX, bY, pX, pY)) {
-            actualHits.add(`${bX},${bY}`)
-          }
-        }
-      }
-
-      // Check for discrepancies
-      const falseNegatives: string[] = []
-      const falsePositives: string[] = []
-      for (const pos of expectedHits) {
-        if (!actualHits.has(pos)) falseNegatives.push(pos)
-      }
-      for (const pos of actualHits) {
-        if (!expectedHits.has(pos)) falsePositives.push(pos)
-      }
-
-      expect(falseNegatives).toEqual([])
-      expect(falsePositives).toEqual([])
-
-      // Expected count: 7 wide * 3 tall = 21
-      expect(actualHits.size).toBe((HITBOX.PLAYER_HALF_WIDTH * 2 + 1) * (2 * (LAYOUT.COLLISION_V - 1) + 1))
-    })
-
     // B2: Invulnerability correctly blocks hits
     it('B2: invulnerability correctly blocks hits', () => {
       const { state, players } = createTestPlayingState(1)
@@ -5468,29 +5329,29 @@ describe('Collision Detection Property-Based Tests', () => {
       // Collision and visual share the same bottom
       expect(alienCollisionRegion.yMax).toBe(alienVisualRegion.yMax)
 
-      // PLAYER: collision [pX-3, pX+4) x {pY-1, pY, pY+1}
+      // PLAYER: collision [pX-2, pX+3) x {pY, pY+1}
       //         rendered at [pX-3, pX+4) x [pY, pY+2) = {pY, pY+1}
       const pX = 60,
         pY = LAYOUT.PLAYER_Y
       const playerCollisionRegion = {
         xMin: pX - HITBOX.PLAYER_HALF_WIDTH,
         xMax: pX + HITBOX.PLAYER_HALF_WIDTH + 1,
-        yMin: pY - (LAYOUT.COLLISION_V - 1),
-        yMax: pY + (LAYOUT.COLLISION_V - 1) + 1,
+        yMin: [pY - 1, pY].find((y) => checkPlayerHit(pX, y, pX, pY)),
+        yMax: pY + LAYOUT.PLAYER_HEIGHT,
       }
       const playerVisualRegion = {
-        xMin: pX - HITBOX.PLAYER_HALF_WIDTH,
-        xMax: pX + HITBOX.PLAYER_HALF_WIDTH + 1,
+        xMin: pX - 3,
+        xMax: pX + 4,
         yMin: pY,
         yMax: pY + LAYOUT.PLAYER_HEIGHT,
       }
 
-      // X alignment: should match
-      expect(playerCollisionRegion.xMin).toBe(playerVisualRegion.xMin)
-      expect(playerCollisionRegion.xMax).toBe(playerVisualRegion.xMax)
+      // X alignment: one column in from each wing tip
+      expect(playerCollisionRegion.xMin).toBe(playerVisualRegion.xMin + 1)
+      expect(playerCollisionRegion.xMax).toBe(playerVisualRegion.xMax - 1)
 
-      // Y alignment: collision extends 1 row ABOVE visual
-      expect(playerCollisionRegion.yMin).toBe(playerVisualRegion.yMin - 1)
+      // Y alignment: exactly the rows it is drawn in
+      expect(playerCollisionRegion.yMin).toBe(playerVisualRegion.yMin)
       expect(playerCollisionRegion.yMax).toBe(playerVisualRegion.yMax)
     })
 
@@ -5549,13 +5410,13 @@ describe('Collision Detection Property-Based Tests', () => {
       //   - Next tick: bullet at y=11, collision against alien at y=11: abs(11-11)=0, HIT
       //   - The "visual miss" frame is the problem, not the Y tolerance asymmetry
 
-      // Verify same analysis for player
+      // The player's ship is stricter: only the rows it is drawn in
       const pX = 60,
         pY = LAYOUT.PLAYER_Y
-      const hitPlayerAbove = checkPlayerHit(pX, pY - 1, pX, pY)
+      const missPlayerAbove = checkPlayerHit(pX, pY - 1, pX, pY)
       const hitPlayerBottom = checkPlayerHit(pX, pY + 1, pX, pY)
       const missPlayerBelow = checkPlayerHit(pX, pY + 2, pX, pY)
-      expect(hitPlayerAbove).toBe(true) // 1 row above sprite = HIT (extra)
+      expect(missPlayerAbove).toBe(false) // Above the sprite = MISS
       expect(hitPlayerBottom).toBe(true) // Sprite bottom row = HIT
       expect(missPlayerBelow).toBe(false) // Below sprite = MISS
 

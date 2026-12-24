@@ -69,7 +69,14 @@ describe('GameOverScreen - share score', () => {
   })
 
   it('shows defeat on a forfeit with lives remaining', () => {
-    render(<GameOverScreen state={makeState({ lives: 3, result: 'defeat' })} playerId="p1" onReplay={() => {}} onQuit={() => {}} />)
+    render(
+      <GameOverScreen
+        state={makeState({ lives: 3, result: 'defeat' })}
+        playerId="p1"
+        onReplay={() => {}}
+        onQuit={() => {}}
+      />,
+    )
     expect(screen.getByTestId('game-over-headline').textContent).toBe('GAME OVER')
   })
 

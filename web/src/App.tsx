@@ -12,18 +12,23 @@ import { LoadingSpinner } from './components/LoadingSpinner'
 import { PauseOverlay } from './components/PauseOverlay'
 import { ControlsCheatsheet } from './components/ControlsCheatsheet'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { ErrorToast } from './components/ErrorToast'
-import { PlayerDepartureNotice } from './components/PlayerDepartureNotice'
+import { NoticeBar } from './components/NoticeBar'
 import { useGameConnection } from '../../client-core/src/connection/useGameConnection'
 import { detectAudioTriggers } from '../../client-core/src/audio/triggers'
+import { createKillStreak } from '../../client-core/src/audio/killStreak'
+import { streakSound } from '../../client-core/src/audio/chapter'
+import { useBest } from '../../client-core/src/best'
 import { didFormationStep } from '../../client-core/src/animation/formation'
 import { createHeldKeysTracker } from '../../client-core/src/input/heldKeys'
-import { createShotGate, shotGateTimingFromConfig, canLocalPlayerShoot } from '../../client-core/src/input/shotGate'
+import { shotGateTimingFromConfig } from '../../client-core/src/input/shotGate'
+import { useGun } from '../../client-core/src/input/useGun'
 import { fleetRush } from '../../shared/chapter'
-import { DEFAULT_CONFIG } from '../../shared/types'
+import { isTeamGame } from '../../shared/team'
 import { WebInputAdapter } from './adapters/WebInputAdapter'
 import { WebAudioAdapter } from './adapters/WebAudioAdapter'
 import { useRoute } from './hooks/useRoute'
+import { useAway } from './hooks/useAway'
+import { bestStore } from './bests'
 import { navigateTo } from './router'
 import { createRoom, createSoloRoom, matchmake, buildWsUrl } from './api/roomApi'
 import type { VadersKey } from '../../client-core/src/adapters'
@@ -64,6 +69,7 @@ function AppInner() {
   })
   const [launchError, setLaunchError] = useState<string | null>(null)
   const [soloMode, setSoloMode] = useState(false)
+  const [help, setHelp] = useState(false)
   // Discard responses from an earlier navigation if Back or another action
   // wins the race. A history entry for a room only reconnects to its code.
   const requestId = useRef(0)
@@ -258,7 +264,7 @@ function AppInner() {
           }}
           error={launchError}
         />
-        <ControlsCheatsheet />
+        <ControlsCheatsheet open={help} onToggle={setHelp} />
       </ErrorBoundary>
     )
   }
@@ -276,9 +282,9 @@ function AppInner() {
         kickSamples={kickSamples}
         audioControls={audioControls}
         toggleAudio={toggleAudio}
+        help={help}
       />
-      <PauseOverlay />
-      <ControlsCheatsheet />
+      <ControlsCheatsheet open={help} onToggle={setHelp} />
     </ErrorBoundary>
   )
 }
@@ -298,6 +304,7 @@ function toHeldKey(key: VadersKey): HeldVadersKey | null {
     solo: { type: 'key', key: 's' },
     ready: { type: 'key', key: 'r' },
     forfeit: { type: 'key', key: 'x' },
+    pause: { type: 'key', key: 'p' },
   }
   return keyMap[key] ?? null
 }
@@ -314,6 +321,7 @@ function GameContainer({
   kickSamples,
   audioControls,
   toggleAudio,
+  help,
 }: {
   serverUrl: string
   playerName: string
@@ -324,6 +332,7 @@ function GameContainer({
   kickSamples: () => void
   audioControls: ReactNode
   toggleAudio: (channel: 'sfx' | 'music') => void
+  help: boolean
 }) {
   const { touch, blocked, portrait } = useDevice()
   const {
@@ -338,6 +347,7 @@ function GameContainer({
     send,
     updateInput,
     shoot,
+    showShot,
   } = useGameConnection(serverUrl, playerName)
 
   // ── Test hook: expose the live server state to Playwright ───────────
@@ -391,13 +401,6 @@ function GameContainer({
   // ── Input handling ──────────────────────────────────────────────────────
 
   const trackerRef = useRef(createHeldKeysTracker(0))
-  // Honest shoot sound: predicts whether the server fires, buffers or drops
-  // each press (client-core/src/input/shotGate.ts). Presentation only.
-  const shotGateRef = useRef(
-    createShotGate(() => shotGateTimingFromConfig(serverStateRef.current?.config ?? DEFAULT_CONFIG)),
-  )
-  const queuedShotSoundRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
   // Refs to avoid stale closures in the keyboard event handler.
   // The handler is set up once (deps: stable callbacks only) but needs
   // access to the latest game state for ready/unready toggling.
@@ -409,7 +412,7 @@ function GameContainer({
   const inMatch = !!serverState && (serverState.status === 'playing' || serverState.status.startsWith('wipe_'))
   const active = connected && inMatch
   const artStyle = useArtStyle()
-  const multiplayer = serverState?.mode === 'coop' || !!serverState?.teamStats
+  const multiplayer = !!serverState && isTeamGame(serverState)
   const results = serverState?.status === 'game_over'
   const [forfeit, setForfeit] = useState<'idle' | 'confirm' | 'sent'>('idle')
   const cancelForfeit = useCallback(() => setForfeit('idle'), [])
@@ -424,51 +427,45 @@ function GameContainer({
     else send({ type: 'forfeit' })
   }, [active, multiplayer, forfeit, send])
 
-  // A key held when a dialog or score screen opens must not keep steering
-  // in the background or carry over to the next game.
-  useLayoutEffect(() => {
-    const tracker = trackerRef.current
-    if ((results || forfeit !== 'idle') && (tracker.held.left || tracker.held.right)) {
-      tracker.onRelease({ type: 'key', key: 'left' })
-      tracker.onRelease({ type: 'key', key: 'right' })
-      updateInput({ left: false, right: false })
-    }
-  }, [forfeit, results, updateInput])
+  // ── Pause ─────────────────────────────────────────────────────────────
+  // Only a match that began alone can stop. Whatever takes the player away
+  // pauses it, and it stays paused until they say to go on.
+  const [menu, setMenu] = useState(false)
+  const { hidden, blurred } = useAway()
+  const away = hidden || blurred || blocked || help || menu
+  const paused = !!serverState?.paused
+  const solo = active && !multiplayer
+  useEffect(() => {
+    if (solo && away && !paused) send({ type: 'pause', on: true })
+  }, [solo, away, paused, send])
+  const resume = useCallback(() => {
+    if (serverStateRef.current?.paused) send({ type: 'pause', on: false })
+  }, [send])
+  const togglePause = useCallback(() => {
+    if (solo) send({ type: 'pause', on: !serverStateRef.current?.paused })
+  }, [solo, send])
+  useEffect(() => {
+    getAudio().setPaused(paused)
+    return () => getAudio().setPaused(false)
+  }, [paused, getAudio])
 
-  const fire = useCallback(() => {
-    shoot()
-    // Mirror the TUI's `playShootSound()` (client/src/hooks/useGameAudio.ts)
-    // so the local player hears their own shots. Pan stereo from the
-    // local player's x: center (x=60) = 0, left edge = -1, right edge = +1.
-    // Skip pan (and the sound) if we don't yet know which player we are
-    // — without a slot the pan would be ambiguous.
-    //
-    // The sound follows the server's shot rule: it plays now if the
-    // cooldown has ended, plays when a buffered shot fires, and stays
-    // silent for presses the server will drop or ignore.
-    const playLocalShot = () => {
-      const curState = serverStateRef.current
-      const curPlayerId = playerIdRef.current
-      if (!curPlayerId || !canLocalPlayerShoot(curState, curPlayerId)) return
-      const player = curState?.players[curPlayerId]
-      const panX = player ? Math.max(-1, Math.min(1, player.x / 60 - 1)) : 0
-      getAudio().play('shoot', { panX })
-    }
-    if (!canLocalPlayerShoot(serverStateRef.current, playerIdRef.current)) {
-      shotGateRef.current.reset()
-      return
-    }
-    const decision = shotGateRef.current.onPress(performance.now())
-    if (decision.kind === 'fire') {
-      playLocalShot()
-    } else if (decision.kind === 'queued') {
-      if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
-      queuedShotSoundRef.current = setTimeout(() => {
-        queuedShotSoundRef.current = null
-        playLocalShot()
-      }, decision.delayMs)
-    }
-  }, [shoot, getAudio])
+  // The local player hears and sees a shot at once, on their side of the room:
+  // x=60 is the centre, the left edge -1 and the right edge +1.
+  const onShot = useCallback(() => {
+    const x = serverStateRef.current?.players[playerIdRef.current ?? '']?.x ?? 60
+    getAudio().play('shoot', { panX: Math.max(-1, Math.min(1, x / 60 - 1)) })
+    showShot()
+  }, [showShot, getAudio])
+  const gun = useGun(serverState, playerId, shoot, onShot)
+
+  // A key held when the player looks away, or when a dialog or score screen
+  // opens, must not keep steering or firing in the background.
+  const letGo = away || results || forfeit !== 'idle'
+  useLayoutEffect(() => {
+    if (!letGo) return
+    gun.release()
+    if (trackerRef.current.reset()) updateInput(trackerRef.current.held)
+  }, [letGo, updateInput, gun])
 
   useEffect(() => {
     const tracker = trackerRef.current
@@ -485,14 +482,19 @@ function GameContainer({
         kickSamples()
 
         if (key === 'shoot') {
-          fire()
+          gun.press()
+          return
+        }
+        if (key === 'pause') {
+          togglePause()
           return
         }
         if (key === 'enter' || key === 'ready') {
           const curState = serverStateRef.current
           const curPlayerId = playerIdRef.current
           // Toggle ready based on current state
-          if (curState?.status === 'waiting') {
+          if (curState?.paused) resume()
+          else if (curState?.status === 'waiting') {
             const isReady = curPlayerId ? curState.readyPlayerIds.includes(curPlayerId) : false
             if (isReady) send({ type: 'unready' })
             else requestStart('ready')
@@ -519,6 +521,11 @@ function GameContainer({
         }
       }
 
+      if (key === 'shoot') {
+        gun.release()
+        return
+      }
+
       // Movement keys: feed to held-keys tracker
       const heldKey = toHeldKey(key)
       if (!heldKey) return
@@ -533,40 +540,20 @@ function GameContainer({
     return () => {
       unsubscribe()
       tracker.cleanup()
-      if (queuedShotSoundRef.current) clearTimeout(queuedShotSoundRef.current)
     }
-  }, [send, requestStart, requestForfeit, updateInput, fire, onBackToLaunch, getAudio, kickSamples, toggleAudio])
-
-  // ── Tab visibility: release all keys when tab hidden ──────────────────
-
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        const tracker = trackerRef.current
-        // Release both directions
-        tracker.onRelease({ type: 'key', key: 'left' })
-        tracker.onRelease({ type: 'key', key: 'right' })
-        updateInput({ left: false, right: false })
-      }
-    }
-
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
-  }, [updateInput])
-
-  // ── Window blur: release all keys ─────────────────────────────────────
-
-  useEffect(() => {
-    const handleBlur = () => {
-      const tracker = trackerRef.current
-      tracker.onRelease({ type: 'key', key: 'left' })
-      tracker.onRelease({ type: 'key', key: 'right' })
-      updateInput({ left: false, right: false })
-    }
-
-    window.addEventListener('blur', handleBlur)
-    return () => window.removeEventListener('blur', handleBlur)
-  }, [updateInput])
+  }, [
+    send,
+    requestStart,
+    requestForfeit,
+    togglePause,
+    resume,
+    updateInput,
+    onBackToLaunch,
+    getAudio,
+    kickSamples,
+    toggleAudio,
+    gun,
+  ])
 
   // A temporary socket loss keeps the last snapshot. Keep the same score
   // and decoded buffers until the match ends or the room actually changes.
@@ -582,6 +569,7 @@ function GameContainer({
 
   // ── Audio triggers: play sounds based on game state changes ─────────
 
+  const streakRef = useRef(createKillStreak())
   useEffect(() => {
     if (!serverState) return
 
@@ -610,12 +598,17 @@ function GameContainer({
         audio.play(sound)
       }
     }
+    // Each quick kill in a row rings a note higher.
+    const streak = streakRef.current.next(prevState, serverState, playerId)
+    if (streak > 1) audio.play(streakSound(streak), { panX: killedAlienPanX ?? 0 })
     if (triggers.startMusic) audio.startMusic(serverState.wave, triggers.musicTrack)
     audio.setMusicRush(fleetRush(serverState))
     if (triggers.stopMusic) audio.stopMusic()
   }, [serverState, prevState, playerId, getAudio])
 
   useEffect(() => () => getAudio().stopMusic(), [getAudio])
+
+  const best = useBest(serverState, bestStore)
 
   // ── Screen routing ────────────────────────────────────────────────────
 
@@ -724,17 +717,7 @@ function GameContainer({
   // At this point serverState is non-null
   const state = serverState!
 
-  // Shared overlays rendered above every in-game screen. The ErrorToast
-  // subscribes to `useGameConnection().error`, which is the string form of
-  // server `{ type: 'error' }` messages (encoded as `${code}: ${message}`).
-  // The PlayerDepartureNotice watches prev/curr player maps. Both sit above
-  // the screen content via `position: fixed` and high z-index.
-  const overlays = (
-    <>
-      <ErrorToast message={error} />
-      <PlayerDepartureNotice prevState={prevState} state={state} />
-    </>
-  )
+  const overlays = <NoticeBar error={error} prevState={prevState} state={state} playerId={playerId} />
 
   // Count down in the lobby: the board has nothing to show until the first wave.
   if (state.status === 'waiting' || state.status === 'countdown') {
@@ -774,6 +757,7 @@ function GameContainer({
         <GameOverScreen
           state={state}
           playerId={playerId}
+          best={best}
           onReplay={onReplay}
           onRematch={(want) => send({ type: 'rematch', want })}
           onQuit={onBackToLaunch}
@@ -784,7 +768,16 @@ function GameContainer({
   }
 
   // wipe_exit, wipe_hold, wipe_reveal, playing
-  const board = <GameScreen state={state} getRenderState={getRenderState} playerId={playerId} prevState={prevState} />
+  const board = (
+    <GameScreen
+      state={state}
+      getRenderState={getRenderState}
+      playerId={playerId}
+      prevState={prevState}
+      solo={!multiplayer}
+      notices={overlays}
+    />
+  )
   return (
     <ErrorBoundary name="Game">
       {touch ? (
@@ -793,8 +786,10 @@ function GameContainer({
           multiplayer={multiplayer}
           confirming={forfeit !== 'idle'}
           playing={state.status === 'playing' && !!playerId && !!state.players[playerId]?.alive}
+          onMenu={setMenu}
+          onResume={resume}
           onMove={updateInput}
-          onShoot={fire}
+          onShoot={gun.tap}
           tickMs={state.config.tickIntervalMs}
           cooldownMs={shotGateTimingFromConfig(state.config).cooldownMs}
           onForfeit={requestForfeit}
@@ -815,7 +810,7 @@ function GameContainer({
           }}
         />
       )}
-      {overlays}
+      {paused && !away && <PauseOverlay onResume={resume} onLeave={onBackToLaunch} />}
     </ErrorBoundary>
   )
 }

@@ -5,7 +5,7 @@
 
 ## Overview
 
-The default `ship-v6` shapes tension across each eight-wave chapter (§8).
+The default `ship-v7` shapes tension across each eight-wave chapter (§8).
 It keeps the grid, march and shelters of `ship-v4`, whose centred solo
 formation grows from 35 to 45 to 55 aliens over three waves. Barriers retain
 their damage within a chapter and are rebuilt after its flagship.
@@ -121,7 +121,7 @@ export interface DifficultyConfig {
 }
 ```
 
-The default `ship-v6` sets `soloStartCols` to 7. Both percentage ramps stay at
+The default `ship-v7` sets `soloStartCols` to 7. Both percentage ramps stay at
 zero. The starting width must be an integer from 1 to the solo grid width.
 Saved configurations without this field retain their fixed width.
 
@@ -466,7 +466,7 @@ in Phase 6 so candidates flow directly into the sim CLI.
 
 ---
 
-## 8. The Chapter Arc (`ship-v6`)
+## 8. The Chapter Arc (`ship-v7`)
 
 ### 8.1 Goals
 
@@ -479,7 +479,8 @@ alive at wave 24. The arc aims for this shape:
    wave 8 flagship.
 3. Each later chapter opens easier than the last one ended, but harder than it
    began. Growth stops after `maxChapters`, so a long match stays playable.
-4. No crew size gets an unwinnable wave.
+4. No crew size gets an unwinnable wave. Starting a wave with every ship, a
+   skilled player loses fewer than they own.
 
 ### 8.2 Schema
 
@@ -510,12 +511,26 @@ The square keeps the first half of a wave near its base speed.
   a dull stretch for players who had just beaten a flagship.
 - **Raids and volleys scale with the crew.** They pick one target or a few
   lanes, so four players used to share the danger that one player faced alone.
-- **Later chapters grow through aimed attacks more than random fire.** In
-  `ship-v5` random fire grew fastest, so ordinary waves overtook the second
-  co-op flagship. Raids and volleys show a warning, so they can be read.
-- **Solo fire is 0.4x, not 1x.** A lone ship has nobody to draw shots away or
-  to fight on while it respawns. This also carries most solo beginners to
-  wave 4, where the tension starts.
+- **Later chapters grow a little in every way.** `ship-v5` grew random fire
+  fastest, so ordinary waves overtook the flagship. `ship-v6` grew aimed attacks
+  and flagship armour instead. A wave then took so long, and raids came so often,
+  that skilled bots lost more ships than they owned at the ends of chapters.
+  `ship-v7` cuts the growth of raids from 50% to 10% a chapter, of flagship
+  armour from 1.6 to 0.6, of random fire from 100% to 35%, and of rush from 30%
+  to 5%. At 20%, wave 31 cost crews of two and three about one ship more each
+  than the flagship after it.
+- **Crews start from more fire instead.** With slower growth, and a smaller hit
+  area, two or more players would coast through waves 9 to 15.
+- **Wave 7 fires at 0.8x.** Its rush is the strongest of the chapter. With full
+  fire as well, it outweighed the flagship.
+- **Solo fire is 0.5x, not 1x.** A lone ship has nobody to draw shots away or
+  to fight on while it respawns.
+- **Only the hull can be hit**: five of the drawing's seven columns, and not the
+  empty row above it. Divers hit up to three columns off centre, where the
+  drawings still meet. This is a rule of the game and not part of the config, so older configs are easier than
+  they were when they were measured.
+- **A new ship is protected for one second.** With half a second, between a
+  fifth and a quarter of co-op deaths came within 2.5 seconds of the last one.
 - **Two players start with 4 lives.** That sits between 3 for solo and 5 for
   larger crews. With 5, a skilled pair outlasted a skilled solo player by nine
   waves.
@@ -524,29 +539,44 @@ The square keeps the first half of a wave near its base speed.
 
 ### 8.4 Results
 
-Lives lost per skilled bot in each wave, over 48 games per crew size. Lives are
-topped up, so later waves do not show survivors only.
+Ships lost per skilled bot in each wave, over 20 games per crew size. Each game
+plays one wave, with whole shelters and ships that always return. The workshop's
+Difficulty room draws all 32 waves, and beginners too.
 
 | Crew | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
-|------|---|---|---|---|---|---|---|---|---|----|----|----|----|----|----|----|
-| 1 | 0 | 0 | .02 | .19 | .56 | 0 | .21 | 1.02 | 0 | .06 | .15 | .44 | .79 | 0 | .42 | 1.35 |
-| 2 | 0 | 0 | 0 | .11 | .36 | 0 | .45 | .88 | .09 | .61 | .66 | .60 | .79 | 0 | .81 | 1.11 |
-| 3 | 0 | 0 | 0 | .17 | .26 | 0 | .51 | .59 | .23 | .58 | .68 | .49 | .48 | 0 | .72 | .82 |
-| 4 | 0 | 0 | .01 | .12 | .26 | 0 | .38 | .77 | .17 | .41 | .57 | .40 | .33 | 0 | .47 | .73 |
+|------|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0 | 0 | 0 | .10 | .25 | 0 | .05 | .55 | 0 | 0 | 0 | .10 | .45 | 0 | .15 | .85 |
+| 2 | 0 | 0 | 0 | .10 | .18 | 0 | .10 | .28 | .10 | .25 | .40 | .20 | .40 | 0 | .53 | .68 |
+| 3 | 0 | 0 | 0 | .22 | .27 | 0 | .38 | .50 | .20 | .65 | .47 | .55 | .80 | 0 | .98 | .83 |
+| 4 | 0 | 0 | 0 | .13 | .29 | 0 | .23 | .65 | .33 | .43 | .54 | .48 | .73 | 0 | .64 | 2.61 |
 
-Real games, with normal lives: 60 skilled and 100 beginner games per crew size.
-`ship-v5` figures are in brackets.
+| Crew | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 |
+|------|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0 | 0 | .05 | 0 | .40 | 0 | .10 | 1.80 | 0 | .05 | .05 | .15 | .40 | 0 | .05 | 1.95 |
+| 2 | .15 | .43 | .53 | .68 | .88 | 0 | .95 | 1.50 | .33 | .85 | 1.25 | .90 | 1.13 | 0 | 1.68 | 2.05 |
+| 3 | .47 | .87 | 1.32 | 1.03 | 1.25 | 0 | 1.52 | 2.18 | .85 | 1.43 | 1.95 | 1.30 | 1.62 | 0 | 2.00 | 2.92 |
+| 4 | .44 | .86 | .83 | .64 | .94 | 0 | 1.27 | 3.11 | .49 | 1.39 | 1.60 | 1.10 | 1.15 | 0 | 2.15 | 3.51 |
 
-| Crew | Skilled: median last wave | Beginner: lost on wave 1 | Beginner: median last wave | Beginner: lost to an invasion |
-|------|------|------|------|------|
-| 1 | 13 (8) | 2% (29%) | 4 (2) | 0% (0%) |
-| 2 | 13 (17) | 0% (0%) | 4 (3.5) | 0% (0%) |
-| 3 | 17.5 (19) | 0% (0%) | 5 (4) | 0% (0%) |
-| 4 | 18 (20) | 0% (0%) | 5 (5) | 14% (7%) |
+Wave 32 is the hardest for every crew. A skilled bot loses 2.0 of 3 ships there
+solo, 2.1 of 4 in a pair, 2.9 of 5 in a crew of three and 3.5 of 5 in a crew of four.
 
-Bot policy version 3 fixes a stall. In the bonus round the skilled bot could
-wait behind an intact shelter forever. It now steps into the open and leads its
-shots. The `ship-v5` medians above did not change when re-measured with it.
+Whole games keep the ships lost along the way. This is the last wave reached, over
+60 games per row, with `ship-v6` in brackets. Both ran with today's hit rules.
+
+| Crew | Skilled, median | Skilled, reached wave 24 | Beginner, median |
+|------|-----------------|--------------------------|------------------|
+| 1 | 16 (16) | 17% (5%) | 4 (4) |
+| 2 | 19 (18) | 28% (15%) | 4 (5) |
+| 3 | 21 (19) | 47% (35%) | 5 (7) |
+| 4 | 24 (23) | 57% (33%) | 5 (7) |
+
+So late games go further. Solo games end sooner at the first flagship: 17% (7%)
+stop by wave 8. With 60 games, that gap could be chance. Beginner crews of three
+and four end about two waves sooner, because bigger crews face more fire from wave 4.
+
+Bot policy version 4 keeps the beginner honest. With the smaller hit area the
+old bot dodged every shot it saw, and outlasted the skilled one. It now fails to
+notice one shot in five.
 
 ### 8.5 Known limits
 
@@ -554,11 +584,9 @@ shots. The `ship-v5` medians above did not change when re-measured with it.
   `game_over` log line records each match wave by wave, and
   `tools/difficulty-report.html` opens a log export of them. A room evicted in
   the middle of a match logs its ending without the breakdown.
-- Crews of three and four still last about five waves longer than solo players
-  and pairs.
-- About one in seven four-player beginner games ends in an invasion, between
-  waves 4 and 7.
-- Solo waves 9 to 11 are gentle after the flagship.
+- Bigger crews still last longer: a skilled crew of four gets eight waves
+  further than a skilled solo player.
+- Solo waves 9 to 12 are gentle after the flagship.
 
 Reproduce a comparison with
-`cd worker && bun run sim --configs ship-v5,ship-v6`.
+`cd worker && bun run sim --configs ship-v6,ship-v7`.

@@ -20,7 +20,6 @@ import {
   UFO_SPAWN_PROBABILITY,
   ALIEN_BULLET_SKIP_INTERVAL,
   COUNTDOWN_SECONDS,
-  SHOT_BUFFER_TICKS,
   getAliens,
   getBullets,
   getBarriers,
@@ -36,6 +35,7 @@ import {
 } from '../../../shared/types'
 import { announce, createWave, fireFlagship, loseLife, moveRaid, onDestroyed, resolveRaid } from './chapter'
 import { chapterComplete, chapterWave, fleetRush, lastStand, peakRush } from '../../../shared/chapter'
+import { FEEL } from '../../../shared/feel'
 import { createTeamStats } from '../../../shared/team'
 import { getScaledConfig } from './scaling'
 
@@ -130,6 +130,7 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
 
   switch (action.type) {
     case 'TICK':
+      if (state.paused) return { state, events: [], persist: false }
       // Handle wipe phase ticks separately
       if (state.status === 'wipe_exit' || state.status === 'wipe_hold' || state.status === 'wipe_reveal') {
         return wipeTickReducer(state)
@@ -203,9 +204,8 @@ function inputReducer(state: GameState, playerId: string, input: InputState): Re
   const player = state.players[playerId]
   if (!player) return { state, events: [], persist: false }
 
-  // Ignore input while dead or respawning
-  if (!player.alive) return { state, events: [], persist: false }
-
+  // Keep it even while the ship is away. A key pressed or held through a
+  // respawn or a title card must steer from the first moment it can.
   const next = structuredClone(state)
   const nextPlayer = next.players[playerId]
 
@@ -242,21 +242,6 @@ function moveReducer(state: GameState, playerId: string, direction: 'left' | 'ri
   return { state: next, events: [], persist: false }
 }
 
-/**
- * Input buffering for the fire button.
- *
- * A shot pressed during the last SHOT_BUFFER_TICKS of the cooldown is queued
- * (one at most) and fired by the tick reducer the moment the cooldown ends,
- * instead of being silently dropped. The fire rate is unchanged: shots are
- * still at least `playerCooldownTicks` apart. Only presses earlier than the
- * window (a near-double-tap) are dropped.
- *
- * 4 ticks ≈ 133ms at 30Hz, inside the usual 100–200ms buffering range and
- * shorter than the 6-tick (200ms) cooldown, so a queued shot never fires
- * long after the player meant it.
- */
-export { SHOT_BUFFER_TICKS }
-
 /** Spawn a player bullet at the ship's centre and start the cooldown. Mutates `next`. */
 function spawnPlayerBullet(next: GameState, playerId: string): void {
   const player = next.players[playerId]
@@ -281,6 +266,19 @@ function spawnPlayerBullet(next: GameState, playerId: string): void {
   if (next.teamStats) next.teamStats.shotsFired++
 }
 
+/**
+ * Input buffering for the fire button.
+ *
+ * A shot pressed during the last FEEL.shotBufferTicks of the cooldown is queued
+ * (one at most) and fired by the tick reducer the moment the cooldown ends,
+ * instead of being silently dropped. The fire rate is unchanged: shots are
+ * still at least `playerCooldownTicks` apart. Only presses earlier than the
+ * window (a near-double-tap) are dropped.
+ *
+ * 4 ticks ≈ 133ms at 30Hz, inside the usual 100–200ms buffering range and
+ * shorter than the 6-tick (200ms) cooldown, so a queued shot never fires
+ * long after the player meant it.
+ */
 function shootReducer(state: GameState, playerId: string): ReducerResult {
   const player = state.players[playerId]
   if (!player?.alive) return { state, events: [], persist: false }
@@ -290,7 +288,7 @@ function shootReducer(state: GameState, playerId: string): ReducerResult {
   if (sinceShot < state.config.playerCooldownTicks) {
     const remaining = state.config.playerCooldownTicks - sinceShot
     // Inside the buffer window and nothing queued yet: queue it.
-    if (remaining <= SHOT_BUFFER_TICKS && (player.shotQueuedTick ?? null) === null) {
+    if (remaining <= FEEL.shotBufferTicks && (player.shotQueuedTick ?? null) === null) {
       const next = structuredClone(state)
       next.players[playerId].shotQueuedTick = next.tick
       return { state: next, events: [], persist: false }
@@ -481,10 +479,6 @@ function wipeTickReducer(state: GameState): ReducerResult {
               entity.entering = false
             }
           }
-          // Clear all players' input state so movement from previous wave doesn't carry over
-          for (const player of Object.values(next.players)) {
-            player.inputState = { left: false, right: false }
-          }
           break
       }
     }
@@ -573,8 +567,6 @@ function tickReducer(state: GameState): ReducerResult {
         delete player.rescueY
         player.respawnAtTick = null
         player.invulnerableUntilTick = next.tick + next.config.invulnerabilityTicks
-        // Clear input state on respawn - player must press keys again to move
-        player.inputState = { left: false, right: false }
         events.push({ type: 'event', name: 'player_respawned', data: { playerId: player.id } })
       }
       continue
@@ -651,18 +643,6 @@ function tickReducer(state: GameState): ReducerResult {
             break // B4: aliens only damage one segment at a time
           }
         }
-      }
-    }
-
-    // Game over if aliens reach player level (invasion)
-    for (const alien of liveAliens) {
-      if (!alien.flight && alien.y + HITBOX.ALIEN_HEIGHT >= LAYOUT.PLAYER_Y) {
-        // Invasion! Game over regardless of lives
-        next.status = 'game_over'
-        next.result = 'defeat'
-        next.lives = 0
-        events.push({ type: 'event', name: 'invasion', data: undefined })
-        return { state: next, events, persist: true }
       }
     }
   }
@@ -765,7 +745,8 @@ function tickReducer(state: GameState): ReducerResult {
       if (checkPlayerHit(bullet.x, bullet.y, player.x, LAYOUT.PLAYER_Y)) {
         bullet.y = 100 // Mark for removal
         consumedBullets.add(bullet.id)
-        loseLife(next, player, events)
+        // Only a battery shot has a port after the alien's id.
+        loseLife(next, player, events, bullet.id.split('_').length > 4 ? 'volley' : 'shot')
         break
       }
     }
@@ -886,7 +867,7 @@ function tickReducer(state: GameState): ReducerResult {
   // Remove dead aliens (cleanup to prevent memory leak)
   next.entities = next.entities.filter((e) => e.kind !== 'alien' || e.alive)
 
-  // 6b. Fire buffered shots whose cooldown has ended (see SHOT_BUFFER_TICKS).
+  // 6b. Fire buffered shots whose cooldown has ended (see FEEL.shotBufferTicks).
   // Spawned at the end of the tick, exactly as if the press had arrived just
   // after it, so a buffered bullet travels like any other. A queued shot that
   // could not fire within the window (death, a stale queue from a status
@@ -895,7 +876,7 @@ function tickReducer(state: GameState): ReducerResult {
     for (const player of Object.values(next.players)) {
       const queuedAt = player.shotQueuedTick ?? null
       if (queuedAt === null) continue
-      if (!player.alive || next.tick - queuedAt > SHOT_BUFFER_TICKS + 1) {
+      if (!player.alive || next.tick - queuedAt > FEEL.shotBufferTicks + 1) {
         player.shotQueuedTick = null
         continue
       }
@@ -906,7 +887,6 @@ function tickReducer(state: GameState): ReducerResult {
   }
 
   // 7. Check end conditions
-  // Note: invasion game-over is checked in step 2 (alien movement)
   // Include shards born during collision resolution, absent from liveAliens.
   const allAliensKilled = !next.entities.some((e) => e.kind === 'alien' && e.alive)
 
@@ -942,6 +922,9 @@ function tickReducer(state: GameState): ReducerResult {
   } else if (aliensReachedBottom || allPlayersOutOfLives) {
     next.status = 'game_over'
     next.result = 'defeat'
+    next.ending = allPlayersOutOfLives ? 'lives' : 'invaded'
+    // A landing ends the run whatever lives are left, so say that it did.
+    if (next.ending === 'invaded') events.push({ type: 'event', name: 'invasion', data: undefined })
     // B6: Ensure lives reflects actual state at game_over
     next.lives = 0
     events.push({ type: 'event', name: 'game_over', data: { result: 'defeat' } })

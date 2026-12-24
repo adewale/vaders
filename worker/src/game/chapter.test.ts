@@ -94,6 +94,21 @@ describe('first invasion', () => {
     expect(returned.players['bot-1']).toMatchObject({ lives: 2, alive: true })
   })
 
+  it('hits only as far off centre as the drawings meet', () => {
+    const attack = ticks(wave(4), 110)
+    const { aim } = getAliens(attack.entities).find((a) => a.flight?.phase === 'dive')!.flight!
+    for (const [off, lives] of [
+      [-4, 3],
+      [-3, 2],
+      [3, 2],
+      [4, 3],
+    ]) {
+      const s = structuredClone(attack)
+      s.players['bot-1'].x = aim + 3 + off
+      expect(ticks(s, 27).players['bot-1'].lives, `${off} columns off`).toBe(lives)
+    }
+  })
+
   it('lets the target dodge and respects respawn shields', () => {
     for (const change of [{ x: 100 }, { invulnerableUntilTick: 999 }]) {
       const attack = ticks(wave(4), 95)

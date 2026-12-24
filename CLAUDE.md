@@ -139,11 +139,11 @@ grep -r 'opentui' web/src/           # Should find nothing
 
 ### Difficulty by wave
 
-Waves 1–3 stay calm. From wave 4 a fleet quickens as it thins (`fleetRush` in `shared/chapter.ts`), wave 6 is a rest and wave 8 is the peak. Each later chapter of eight waves is harder, up to the fourth. Tension must not start before wave 4. Tune the `arc` of `DEFAULT_DIFFICULTY` with the simulator, not by feel: see `specs/difficulty-tuning-spec.md` §8.
+Waves 1–3 stay calm. From wave 4 a fleet quickens as it thins (`fleetRush` in `shared/chapter.ts`), wave 6 is a rest and wave 8 is the peak. Each later chapter of eight waves is harder, up to the fourth. Tension must not start before wave 4. At every flagship a skilled bot must lose fewer ships than it owns. Tune the `arc` of `DEFAULT_DIFFICULTY` with the simulator, not by feel: see `specs/difficulty-tuning-spec.md` §8.
 
 ### WebSocket Protocol
 
-- Client sends: `join`, `ready`, `unready`, `start_solo`, `forfeit`, `input` (held keys), `move` (discrete), `shoot`, `ping`
+- Client sends: `join`, `ready`, `unready`, `start_solo`, `forfeit`, `pause` (solo only), `input` (held keys), `move` (discrete), `shoot`, `ping`
 - Server sends: `sync` (full state), `event` (game events), `error`, `pong`
 
 ### OpenTUI Patterns
@@ -158,6 +158,8 @@ Waves 1–3 stay calm. From wave 4 a fleet quickens as it thins (`fleetRush` in 
 - **Rendering**: HTML Canvas (120×36 grid → 960×576px at 8×16px per cell)
 - **Responsive scaling**: Canvas scales to viewport preserving 5:3 aspect ratio
 - **Mobile**: Viewports <600px show "Play on desktop" message (touch controls Phase 3)
+- **Game feel**: `shared/feel.ts` holds the numbers (shot buffer, instant shot, kill streak, shake). The hit area is `HITBOX`. A new trick needs an entry in `web/src/workshop/game/tricks.ts`, so the workshop's Feel room can show it with and without
+- **Workshop page**: `web/workshop.html` + `web/src/workshop/`, served at `/workshop`. Add new sounds to `sounds.ts`, art to `graphics.ts`, screens to `game/screens.ts` and wording to `words.ts`. After changing `DEFAULT_DIFFICULTY`, run `cd web && bun run measure:waves`. After changing a terminal screen, run `bun run capture:terminal` there
 - **URL routing**: `/` (launch), `/room/:code` (join), `/solo` (solo), `/?matchmake=true`
 - **Input**: Browser KeyboardEvent → WebInputAdapter → heldKeys tracker → server
 - **Audio**: Web Audio API (user-gesture-gated AudioContext)

@@ -1,5 +1,5 @@
 import { useState, useLayoutEffect } from 'react'
-import { parseRoute, type Route } from '../router'
+import { currentRoute, type Route } from '../router'
 
 /**
  * Subscribes to URL changes and re-parses the current route.
@@ -13,9 +13,9 @@ import { parseRoute, type Route } from '../router'
  * back/forward. Always use `navigateTo()` for in-app navigation.
  */
 export function useRoute(): Route {
-  const [route, setRoute] = useState(() => parseRoute(location.pathname, location.search))
+  const [route, setRoute] = useState(currentRoute)
   useLayoutEffect(() => {
-    const handler = () => setRoute(parseRoute(location.pathname, location.search))
+    const handler = () => setRoute(currentRoute())
     window.addEventListener('popstate', handler)
     return () => window.removeEventListener('popstate', handler)
   }, [])

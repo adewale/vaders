@@ -10,6 +10,7 @@ import {
   COUNTDOWN_SECONDS,
   DEFAULT_DIFFICULTY,
   LEAVE_CLOSE_CODE,
+  REFUSED_CLOSE_CODE,
   WIPE_TIMING,
   LAYOUT,
   getAliens,
@@ -238,6 +239,23 @@ async function completeWaveTransitionPhases(gameRoom: GameRoom) {
 // HTTP Endpoints Tests
 // ============================================================================
 
+/** Try to join as a browser would, and return what the server says before it hangs up. */
+async function refusal(gameRoom: GameRoom) {
+  const server = { ...createMockWebSocket(), accept: vi.fn() }
+  vi.stubGlobal('WebSocketPair', function WebSocketPair() {
+    return [createMockWebSocket(), server]
+  })
+  try {
+    // Node has no Response with status 101.
+    await gameRoom.fetch(new Request('https://internal/ws', { headers: { Upgrade: 'websocket' } })).catch(() => {})
+  } finally {
+    vi.unstubAllGlobals()
+  }
+  const [[message]] = (server.send as Mock).mock.calls
+  expect(server.close).toHaveBeenCalledWith(REFUSED_CLOSE_CODE, expect.any(String))
+  return (JSON.parse(message) as ErrorResponse).code
+}
+
 describe('HTTP Endpoints', () => {
   describe('POST /init', () => {
     it('creates initial game state', async () => {
@@ -308,23 +326,16 @@ describe('HTTP Endpoints', () => {
   })
 
   describe('WebSocket upgrade', () => {
-    it('rejected for uninitialized room (404)', async () => {
+    it('turned away from a room that does not exist', async () => {
       const ctx = createMockDurableObjectContext()
       const env = createMockEnv()
       const gameRoom = new GameRoom(ctx as any, env)
       await new Promise((resolve) => setTimeout(resolve, 0))
 
-      const request = new Request('https://internal/ws', {
-        headers: { Upgrade: 'websocket' },
-      })
-      const response = await gameRoom.fetch(request)
-
-      expect(response.status).toBe(404)
-      const result = (await response.json()) as ErrorResponse
-      expect(result.code).toBe('invalid_room')
+      expect(await refusal(gameRoom)).toBe('invalid_room')
     })
 
-    it('rejected for full room (429)', async () => {
+    it('turned away from a full room', async () => {
       const { gameRoom, ctx } = await createInitializedGameRoom()
 
       // Add 4 mock players
@@ -340,17 +351,10 @@ describe('HTTP Endpoints', () => {
       await joinPlayer(gameRoom, ws3, 'Player3')
       await joinPlayer(gameRoom, ws4, 'Player4')
 
-      const request = new Request('https://internal/ws', {
-        headers: { Upgrade: 'websocket' },
-      })
-      const response = await gameRoom.fetch(request)
-
-      expect(response.status).toBe(429)
-      const result = (await response.json()) as ErrorResponse
-      expect(result.code).toBe('room_full')
+      expect(await refusal(gameRoom)).toBe('room_full')
     })
 
-    it('rejected for game in progress (409)', async () => {
+    it('turned away from a match in progress', async () => {
       const { gameRoom, ctx } = await createInitializedGameRoom()
 
       // Set game to playing status
@@ -362,14 +366,7 @@ describe('HTTP Endpoints', () => {
       const gameRoom2 = new GameRoom(ctx as any, createMockEnv())
       await new Promise((resolve) => setTimeout(resolve, 0))
 
-      const request = new Request('https://internal/ws', {
-        headers: { Upgrade: 'websocket' },
-      })
-      const response = await gameRoom2.fetch(request)
-
-      expect(response.status).toBe(409)
-      const result = (await response.json()) as ErrorResponse
-      expect(result.code).toBe('game_in_progress')
+      expect(await refusal(gameRoom2)).toBe('game_in_progress')
     })
 
     // Skip this test in Bun's test runner since vi.stubGlobal is Vitest-specific
@@ -1134,6 +1131,25 @@ describe('WebSocket Close Handling', () => {
     } finally {
       logSpy.mockRestore()
     }
+  })
+
+  it('tells the players that the aliens landed when ships were left', async () => {
+    const { gameRoom, ctx } = await createInitializedGameRoom()
+    const ws = createMockWebSocket()
+    ctx._webSockets.push(ws)
+    await joinPlayer(gameRoom, ws, 'Solo')
+    await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'start_solo' }))
+    const room = gameRoom as unknown as { game: GameState }
+    for (let i = 0; i < 900 && room.game.status !== 'playing'; i++) await gameRoom.alarm()
+    const alien = room.game.entities.find((e) => e.kind === 'alien')!
+    alien.y = LAYOUT.GAME_OVER_Y
+    ws.send.mockClear()
+    await gameRoom.alarm()
+    const sent = ws.send.mock.calls.map(([line]) => JSON.parse(line as string))
+    expect(sent).toContainEqual(expect.objectContaining({ type: 'event', name: 'invasion' }))
+    const last = sent.filter((m) => m.type === 'sync').at(-1)
+    expect(last.state).toMatchObject({ status: 'game_over', ending: 'invaded' })
+    expect(Object.values<{ lives: number }>(last.state.players)[0].lives).toBe(3)
   })
 
   it('tells a forfeit apart from a defeat in the log', async () => {
@@ -2465,7 +2481,7 @@ describe('Error Handling', () => {
   })
 
   describe('Joining when game is already in playing status', () => {
-    it('rejects WebSocket upgrade when game is playing (HTTP level)', async () => {
+    it('turned away before joining', async () => {
       const { gameRoom, ctx } = await createInitializedGameRoom()
       const ws = createMockWebSocket()
       ctx._webSockets.push(ws)
@@ -2479,19 +2495,12 @@ describe('Error Handling', () => {
       expect(state.status).toBe('playing')
 
       // Try to upgrade WebSocket
-      const request = new Request('https://internal/ws', {
-        headers: { Upgrade: 'websocket' },
-      })
-      const response = await gameRoom.fetch(request)
-
-      expect(response.status).toBe(409)
-      const result = (await response.json()) as ErrorResponse
-      expect(result.code).toBe('game_in_progress')
+      expect(await refusal(gameRoom)).toBe('game_in_progress')
     })
   })
 
   describe('Joining when room already has 4 players (max capacity)', () => {
-    it('rejects via WebSocket upgrade HTTP response when room is full', async () => {
+    it('turned away before joining', async () => {
       const { gameRoom, ctx } = await createInitializedGameRoom()
 
       // Join 4 players
@@ -2502,14 +2511,7 @@ describe('Error Handling', () => {
       }
 
       // Try WebSocket upgrade
-      const request = new Request('https://internal/ws', {
-        headers: { Upgrade: 'websocket' },
-      })
-      const response = await gameRoom.fetch(request)
-
-      expect(response.status).toBe(429)
-      const result = (await response.json()) as ErrorResponse
-      expect(result.code).toBe('room_full')
+      expect(await refusal(gameRoom)).toBe('room_full')
     })
 
     it('rejects via join message when room is full', async () => {
@@ -3295,6 +3297,86 @@ describe('room lifecycle and recovery', () => {
       expect(state()).toBeNull()
       const registry = env.MATCHMAKER.get(env.MATCHMAKER.idFromName('global')) as unknown as MatchmakerStub
       expect(registry.unregister).toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('pauses a match that began alone, and carries on from the same tick', async () => {
+    const { start, send, state, gameRoom, frames } = await lobby(1)
+    await start()
+    await send(0, 'pause', { on: true })
+    const { tick } = state()
+    expect(frames(0).at(-1).state.paused).toBe(true)
+    for (let i = 0; i < 5; i++) await gameRoom.alarm()
+    expect(state().tick).toBe(tick)
+    await send(0, 'pause', { on: false })
+    await gameRoom.alarm()
+    expect(state().tick).toBeGreaterThan(tick)
+    expect(state().paused).toBeUndefined()
+  })
+
+  it('applies keys at once while paused, so a sleeping room never forgets a release', async () => {
+    const { start, send, state, frames } = await lobby(1)
+    await start()
+    const mine = () => Object.values(state().players)[0].inputState
+    await send(0, 'input', { held: { left: true, right: false } })
+    await send(0, 'pause', { on: true })
+    expect(mine()).toEqual({ left: true, right: false })
+    await send(0, 'input', { held: { left: false, right: false } })
+    expect(mine()).toEqual({ left: false, right: false })
+    expect(state().paused).toBe(true)
+    expect(Object.values<Player>(frames(0).at(-1).state.players)[0].inputState).toEqual({ left: false, right: false })
+  })
+
+  it('never pauses a match with a team, even once the others have left', async () => {
+    const { start, send, state, leave } = await lobby(2)
+    await start()
+    await send(0, 'pause', { on: true })
+    expect(state().paused).toBeUndefined()
+    await leave(1)
+    await send(0, 'pause', { on: true })
+    expect(state().paused).toBeUndefined()
+  })
+
+  it.each([
+    ['shoot', {}],
+    ['move', { direction: 'left' }],
+    ['input', { held: { left: true, right: false } }],
+  ])('carries on when a client that knows nothing of pausing sends %s', async (type, payload) => {
+    const { start, send, state } = await lobby(1)
+    await start()
+    await send(0, 'pause', { on: true })
+    await send(0, 'input', { held: { left: false, right: false } })
+    expect(state().paused).toBe(true)
+    await send(0, type, payload)
+    expect(state().paused).toBeUndefined()
+  })
+
+  it('holds a solo match while its player is cut off, and ends it if they never return', async () => {
+    const { start, state, leave, gameRoom, ctx, frames } = await lobby(1)
+    await start()
+    const { playerId, rejoinToken } = frames(0)[0]
+    await leave(0, false)
+    const { tick, players } = state()
+    expect(state().paused).toBe(true)
+    await gameRoom.alarm()
+    expect(state().tick).toBe(tick)
+
+    const socket = createMockWebSocket()
+    ctx._webSockets.push(socket)
+    const say = (data: object) => gameRoom.webSocketMessage(socket as unknown as WebSocket, JSON.stringify(data))
+    await say({ type: 'rejoin', token: rejoinToken })
+    // Give them a moment to find the keys. They say when to go on.
+    expect(state().paused).toBe(true)
+    await say({ type: 'pause', on: false })
+    expect(state().paused).toBeUndefined()
+
+    await gameRoom.webSocketClose(socket as unknown as WebSocket, 1006, '', false)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(players[playerId].rejoinUntil! + 60_000)
+    try {
+      await gameRoom.alarm()
+      expect(state()?.status ?? 'closed').not.toBe('playing')
     } finally {
       clock.mockRestore()
     }

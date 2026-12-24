@@ -4,6 +4,7 @@
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import type { SoundEvent } from '../../../client-core/src/audio/triggers'
+import { isStreakSound, type StreakSound } from '../../../client-core/src/audio/chapter'
 import { chapterAudioPath } from './chapterAudio'
 
 // Get the directory of this file (works in both Bun and Node ESM)
@@ -67,3 +68,8 @@ export const BELL_PATTERNS: Record<SoundName, number> = {
   rescue: 4,
   intercept: 1,
 }
+
+/** The kill sound already rings a bell, so a streak adds none. */
+export const soundFile = (sound: SoundName | StreakSound): string =>
+  isStreakSound(sound) ? chapterAudioPath(sound) : SOUND_FILES[sound]
+export const bells = (sound: SoundName | StreakSound): number => (isStreakSound(sound) ? 0 : BELL_PATTERNS[sound])

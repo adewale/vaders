@@ -1,4 +1,6 @@
 import { useReservedSeats } from '../../../client-core/src/connection/useReservedSeats'
+import { useDepartures } from '../../../client-core/src/connection/useDepartures'
+import { useServerWarning } from '../../../client-core/src/connection/useServerWarning'
 import { chapterBanner } from '../../../shared/chapter'
 import type { GameState } from '../../../shared/types'
 import { COLORS } from '../sprites'
@@ -8,6 +10,18 @@ interface TeamControlsProps {
   state: GameState
   playerId: string
   confirmForfeit: boolean
+  news?: string
+}
+
+/** What the server objects to, or who just left. */
+export function useNews(
+  state: GameState | null,
+  prev: GameState | null,
+  playerId: string | null,
+  error: string | null,
+) {
+  const left = useDepartures(prev, state, playerId)
+  return useServerWarning(error) || left
 }
 
 export function useSeatNotice(state: GameState, playerId: string) {
@@ -17,8 +31,10 @@ export function useSeatNotice(state: GameState, playerId: string) {
 }
 
 // Use the top border and footer, leaving every live row visible during a decision.
-export function TeamControls({ state, playerId, confirmForfeit }: TeamControlsProps) {
-  const notice = useSeatNotice(state, playerId)
+export function TeamControls({ state, playerId, confirmForfeit, news }: TeamControlsProps) {
+  const seats = useSeatNotice(state, playerId)
+  // News only lasts a few seconds. The seats can wait.
+  const notice = news || seats
   const callout = state.status === 'playing' ? chapterBanner(state) : ''
   return (
     <>
@@ -41,7 +57,7 @@ export function TeamControls({ state, playerId, confirmForfeit }: TeamControlsPr
           )}
           {notice && (
             <text fg={COLORS.ui.warning} bg="#080d19" flexShrink={0}>
-              {` ${notice} `}
+              {` ${notice.replace(/\s/g, ' ')} `}
             </text>
           )}
         </box>

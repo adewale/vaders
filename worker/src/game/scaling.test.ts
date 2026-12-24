@@ -229,8 +229,9 @@ describe('getScaledConfig', () => {
     it('scales the flagship and the pace of attacks with the crew and the chapter', () => {
       expect(at(8)).toMatchObject({ flagshipHull: 1.8, attackPace: 1, escortRows: 2 })
       expect(at(8, 4)).toMatchObject({ flagshipHull: 4.8, attackPace: 1.75, escortRows: 2 })
-      expect(at(16, 4)).toMatchObject({ attackPace: 2.25, escortRows: 3 })
-      expect(at(16, 4).flagshipHull).toBeCloseTo(6.4)
+      expect(at(16, 4)).toMatchObject({ escortRows: 3 })
+      expect(at(16, 4).flagshipHull).toBeCloseTo(5.4)
+      expect(at(16, 4).attackPace).toBeCloseTo(1.85)
       for (const old of [SHIP_V4, shipV5 as DifficultyConfig]) {
         expect(getScaledConfig(4, 16, old).escortRows).toBe(2)
       }

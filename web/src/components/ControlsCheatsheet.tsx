@@ -1,10 +1,10 @@
 import { useArtStyle } from './ArtStyle'
 import { CelHeading } from './CelHeading'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 
 type ControlSection = { title: string; rows: Array<[string, string]> }
 
-const SECTIONS: ControlSection[] = [
+export const CONTROLS: ControlSection[] = [
   {
     title: 'MENU',
     rows: [
@@ -26,7 +26,8 @@ const SECTIONS: ControlSection[] = [
     title: 'GAME',
     rows: [
       ['← →', 'Move'],
-      ['SPACE', 'Shoot'],
+      ['SPACE', 'Shoot. Hold to keep firing'],
+      ['P', 'Pause (solo)'],
       ['X', 'Forfeit (confirm in co-op)'],
       ['ESC / Q', 'Quit to menu'],
     ],
@@ -56,25 +57,24 @@ const SECTIONS: ControlSection[] = [
  * Modal cheatsheet of keyboard controls. Toggled with `?`, dismissed with
  * `?` or Escape.
  */
-export function ControlsCheatsheet() {
+export function ControlsCheatsheet({ open, onToggle }: { open: boolean; onToggle: (open: boolean) => void }) {
   const cel = useArtStyle() === 'cel'
-  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       // Don't let Escape leave the room or X reach gameplay behind help.
       if (open) e.stopImmediatePropagation()
       if (e.key === '?' && !e.repeat) {
-        setOpen((prev) => !prev)
+        onToggle(!open)
         return
       }
       if (e.key === 'Escape' && open) {
-        setOpen(false)
+        onToggle(false)
       }
     }
     window.addEventListener('keydown', handler, open)
     return () => window.removeEventListener('keydown', handler, open)
-  }, [open])
+  }, [open, onToggle])
 
   if (!open) return null
 
@@ -103,7 +103,7 @@ export function ControlsCheatsheet() {
         type="button"
         className="controls-backdrop"
         aria-label="Close controls"
-        onClick={() => setOpen(false)}
+        onClick={() => onToggle(false)}
         style={
           cel
             ? undefined
@@ -128,13 +128,16 @@ export function ControlsCheatsheet() {
                 border: '1px solid #0ff',
                 padding: 24,
                 minWidth: 320,
+                boxSizing: 'border-box',
+                maxHeight: '100dvh',
+                overflowY: 'auto',
               }
         }
       >
         <h2 style={cel ? undefined : { margin: 0, color: '#0ff', fontSize: 24 }}>
           {cel ? <CelHeading title="CONTROLS" /> : 'CONTROLS'}
         </h2>
-        {SECTIONS.map((section) => (
+        {CONTROLS.map((section) => (
           <div key={section.title} style={cel ? undefined : { marginTop: 16 }}>
             <h3 style={cel ? undefined : { margin: 0, color: '#0ff', fontSize: 14, letterSpacing: '0.15em' }}>
               {section.title}

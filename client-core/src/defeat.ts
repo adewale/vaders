@@ -1,0 +1,75 @@
+import { isTeamGame } from '../../shared/team'
+import type { GameState, HitCause } from '../../shared/types'
+
+/** How each loss reads after "Last ship lost to", how it is counted, and what a player may not have noticed about it. */
+export const HITS: Record<HitCause, { lost: string; count: string; tip?: string }> = {
+  shot: {
+    lost: 'an alien’s shot',
+    count: 'alien shots',
+  },
+  volley: {
+    lost: 'the Flagship’s guns',
+    count: 'Flagship guns',
+    tip: 'The down arrows mark the guns that fire next.',
+  },
+  dive: {
+    lost: 'a diving alien',
+    count: 'divers',
+    tip: 'The marked lane is where it will come down.',
+  },
+  hunter: {
+    lost: 'a Hunter',
+    count: 'Hunters',
+    tip: 'It stops following you once the brackets appear.',
+  },
+  splitter: {
+    lost: 'half of a Splitter',
+    count: 'Splitter halves',
+    tip: 'Both halves dive as soon as it breaks.',
+  },
+  beam: {
+    lost: 'the Captor’s beam',
+    count: 'Captor beams',
+    tip: 'The beam’s lane is marked before it switches on.',
+  },
+  captive: {
+    lost: 'capture, with no rescue in time',
+    count: 'captures',
+    tip: 'Shooting the Captor frees the ship.',
+  },
+}
+
+export interface DefeatReason {
+  reason: string
+  tip?: string
+  /** Every loss in the match, commonest first. Left out when the reason already says it all. */
+  tally?: string
+}
+
+/** Say why the match ended. An older server sends neither field, so say nothing. */
+export function explainDefeat(state: GameState, playerId: string | null): DefeatReason | null {
+  if (state.status !== 'game_over' || state.result === 'victory') return null
+  const me = playerId ? state.players[playerId] : undefined
+  const losses = Object.entries(me?.losses ?? {}).filter(([cause]) => Object.hasOwn(HITS, cause)) as [
+    HitCause,
+    number,
+  ][]
+  const total = losses.reduce((n, [, count]) => n + count, 0)
+  const tally =
+    total > 1
+      ? `Ships lost: ${losses
+          .sort((a, b) => b[1] - a[1])
+          .map(([cause, count]) => `${count} to ${count > 1 ? HITS[cause].count : HITS[cause].lost}`)
+          .join(', ')}`
+      : undefined
+
+  if (state.ending === 'invaded') {
+    return { reason: 'The aliens reached the bottom.', tally }
+  }
+  if (state.ending === 'forfeit') {
+    return { reason: isTeamGame(state) ? 'Your team ended the game.' : 'You ended the game.', tally }
+  }
+  if (!me?.lastHit || !Object.hasOwn(HITS, me.lastHit)) return null
+  const { lost, tip } = HITS[me.lastHit]
+  return { reason: `${total > 1 ? 'Last ship' : 'Ship'} lost to ${lost}.`, tip, tally }
+}

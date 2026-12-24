@@ -28,9 +28,9 @@ function _segment(x: number, y: number) {
 }
 
 // ─── checkPlayerHit ─────────────────────────────────────────────────────────
-// Player.x is CENTER of sprite (width 7, half-width 3).
-// Hit X range: [pX - 3, pX + 3 + 1) = [pX - 3, pX + 4)
-// Hit Y range: Math.abs(bY - pY) < 2, so bY in (pY - 2, pY + 2) exclusive
+// Player.x is the CENTER of a 7-wide drawing, of which the middle 5 columns count.
+// Hit X range: [pX - 2, pX + 3)
+// Hit Y range: [pY, pY + 2), the two rows the ship is drawn in
 
 describe('checkPlayerHit', () => {
   const pX = 60
@@ -47,49 +47,53 @@ describe('checkPlayerHit', () => {
     expect(checkPlayerHit(pX - 2, pY, pX, pY)).toBe(true)
     // Right of center
     expect(checkPlayerHit(pX + 2, pY, pX, pY)).toBe(true)
-    // Slightly above
-    expect(checkPlayerHit(pX, pY - 1, pX, pY)).toBe(true)
+    // Lower row
+    expect(checkPlayerHit(pX, pY + 1, pX, pY)).toBe(true)
   })
 
   describe('X boundary values', () => {
-    test('left edge of hitbox (pX - 3) is a hit', () => {
-      const leftEdge = pX - HITBOX.PLAYER_HALF_WIDTH // pX - 3
+    test('left edge of hitbox (pX - 2) is a hit', () => {
+      const leftEdge = pX - HITBOX.PLAYER_HALF_WIDTH // pX - 2
       expect(checkPlayerHit(leftEdge, pY, pX, pY)).toBe(true)
       expect(checkPlayerHit(leftEdge + 1, pY, pX, pY)).toBe(true)
       // One pixel left of left edge is a miss
       expect(checkPlayerHit(leftEdge - 1, pY, pX, pY)).toBe(false)
     })
 
-    test('right edge of hitbox (pX + 3) is a hit, pX + 4 is a miss', () => {
-      const rightInclusive = pX + HITBOX.PLAYER_HALF_WIDTH // pX + 3
-      const rightExclusive = pX + HITBOX.PLAYER_HALF_WIDTH + 1 // pX + 4
+    test('right edge of hitbox (pX + 2) is a hit, pX + 3 is a miss', () => {
+      const rightInclusive = pX + HITBOX.PLAYER_HALF_WIDTH // pX + 2
+      const rightExclusive = pX + HITBOX.PLAYER_HALF_WIDTH + 1 // pX + 3
       expect(checkPlayerHit(rightInclusive, pY, pX, pY)).toBe(true)
-      // bX < pX + 4, so bX=pX+4 is a miss
       expect(checkPlayerHit(rightExclusive, pY, pX, pY)).toBe(false)
-      // Verify the width: exactly 7 cells [pX-3, pX+4)
-      expect(rightExclusive - (pX - HITBOX.PLAYER_HALF_WIDTH)).toBe(7)
+      // The hull is 5 of the drawing's 7 columns, or 71%.
+      expect(rightExclusive - (pX - HITBOX.PLAYER_HALF_WIDTH)).toBe(5)
+    })
+
+    test('only the filled cells of the drawing are solid', () => {
+      const solid = [pY - 2, pY - 1, pY, pY + 1, pY + 2].map((y) =>
+        [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((dx) => (checkPlayerHit(pX + dx, y, pX, pY) ? '#' : '.')).join(''),
+      )
+      expect(solid).toEqual([
+        '.........',
+        '.........', // empty air above the nose
+        '..#####..',
+        '..#####..',
+        '.........',
+      ])
     })
   })
 
   describe('Y boundary values', () => {
-    test('bY = pY - 1 hits (within tolerance)', () => {
-      expect(checkPlayerHit(pX, pY - 1, pX, pY)).toBe(true)
-      expect(Math.abs(pY - 1 - pY)).toBeLessThan(LAYOUT.COLLISION_V)
+    test('bY = pY - 1 misses (the row above the drawing)', () => {
+      expect(checkPlayerHit(pX, pY - 1, pX, pY)).toBe(false)
     })
 
-    test('bY = pY + 1 hits (within tolerance)', () => {
+    test('bY = pY + 1 hits (the lower row of the drawing)', () => {
       expect(checkPlayerHit(pX, pY + 1, pX, pY)).toBe(true)
-      expect(Math.abs(pY + 1 - pY)).toBeLessThan(LAYOUT.COLLISION_V)
     })
 
-    test('bY = pY - 2 misses (at boundary, not strictly less than)', () => {
-      expect(checkPlayerHit(pX, pY - 2, pX, pY)).toBe(false)
-      expect(Math.abs(pY - 2 - pY)).not.toBeLessThan(LAYOUT.COLLISION_V)
-    })
-
-    test('bY = pY + 2 misses (at boundary, not strictly less than)', () => {
+    test('bY = pY + 2 misses (the row below the drawing)', () => {
       expect(checkPlayerHit(pX, pY + 2, pX, pY)).toBe(false)
-      expect(Math.abs(pY + 2 - pY)).not.toBeLessThan(LAYOUT.COLLISION_V)
     })
   })
 
@@ -282,10 +286,10 @@ describe('checkBarrierSegmentHit', () => {
 describe('edge-case coordinates', () => {
   test('negative coordinates work correctly for player hit', () => {
     // Player at negative X: center = -10
-    // Hit range: [-13, -6)
+    // Hit range: [-12, -7)
     expect(checkPlayerHit(-10, 0, -10, 0)).toBe(true)
-    expect(checkPlayerHit(-13, 0, -10, 0)).toBe(true)
-    expect(checkPlayerHit(-14, 0, -10, 0)).toBe(false)
+    expect(checkPlayerHit(-12, 0, -10, 0)).toBe(true)
+    expect(checkPlayerHit(-13, 0, -10, 0)).toBe(false)
   })
 
   test('negative coordinates work correctly for alien hit', () => {
@@ -307,8 +311,8 @@ describe('edge-case coordinates', () => {
     const bigX = 100_000
     const bigY = 100_000
     expect(checkPlayerHit(bigX, bigY, bigX, bigY)).toBe(true)
-    expect(checkPlayerHit(bigX - 3, bigY, bigX, bigY)).toBe(true)
-    expect(checkPlayerHit(bigX - 4, bigY, bigX, bigY)).toBe(false)
+    expect(checkPlayerHit(bigX - 2, bigY, bigX, bigY)).toBe(true)
+    expect(checkPlayerHit(bigX - 3, bigY, bigX, bigY)).toBe(false)
   })
 
   test('very large coordinates work correctly for alien hit', () => {
@@ -468,13 +472,13 @@ describe('property-based collision tests', () => {
   })
 
   describe('hitbox containment: inside always hits, outside always misses', () => {
-    test('player: any bullet in [pX-3, pX+3] x [pY-1, pY+1] hits', () => {
+    test('player: any bullet in [pX-2, pX+2] x [pY, pY+1] hits', () => {
       fc.assert(
         fc.property(
           coordArb,
           coordArb,
           fc.integer({ min: -HITBOX.PLAYER_HALF_WIDTH, max: HITBOX.PLAYER_HALF_WIDTH }),
-          fc.integer({ min: -(LAYOUT.COLLISION_V - 1), max: LAYOUT.COLLISION_V - 1 }),
+          fc.integer({ min: 0, max: LAYOUT.COLLISION_V - 1 }),
           (pX, pY, dx, dy) => {
             expect(checkPlayerHit(pX + dx, pY + dy, pX, pY)).toBe(true)
           },
@@ -510,29 +514,6 @@ describe('property-based collision tests', () => {
           },
         ),
         { numRuns: 200 },
-      )
-    })
-  })
-
-  describe('player center-based vs alien left-edge-based symmetry', () => {
-    test('player hitbox width matches alien/ufo hitbox width', () => {
-      // Player: [pX - 3, pX + 4) = 7 wide
-      // Alien:  [aX, aX + 7) = 7 wide
-      const playerWidth = HITBOX.PLAYER_HALF_WIDTH * 2 + 1
-      expect(playerWidth).toBe(HITBOX.ALIEN_WIDTH)
-      expect(playerWidth).toBe(HITBOX.UFO_WIDTH)
-    })
-
-    test('player hit at center is equivalent to alien hit at left-edge + half-width', () => {
-      fc.assert(
-        fc.property(coordArb, coordArb, coordArb, coordArb, (bX, bY, baseX, baseY) => {
-          // If player is centered at baseX, its left edge is baseX - 3
-          // An alien at left edge (baseX - 3) should have the same hitbox
-          const playerHit = checkPlayerHit(bX, bY, baseX, baseY)
-          const alienHit = checkAlienHit(bX, bY, baseX - HITBOX.PLAYER_HALF_WIDTH, baseY)
-          expect(playerHit).toBe(alienHit)
-        }),
-        { numRuns: 300 },
       )
     })
   })

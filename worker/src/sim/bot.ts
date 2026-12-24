@@ -29,7 +29,7 @@ export interface BotIntent {
   shoot: boolean // discrete shoot intent (PLAYER_SHOOT)
 }
 
-export const BOT_POLICY_VERSION = 3
+export const BOT_POLICY_VERSION = 4
 
 export type BotPolicyName = 'random' | 'novice' | 'competent'
 
@@ -125,6 +125,13 @@ function moveToward(px: number, targetX: number, deadZone: number): InputState {
   return { left: false, right: false }
 }
 
+// People dodge what they see. They don't know that the wing tips are safe.
+const DRAWN_HALF_WIDTH = (LAYOUT.PLAYER_WIDTH - 1) / 2
+
+function looksLikeAHit(b: BulletEntity, x: number): boolean {
+  return Math.abs(b.x - x) <= DRAWN_HALF_WIDTH && Math.abs(b.y - LAYOUT.PLAYER_Y) < LAYOUT.COLLISION_V
+}
+
 function dodgeAway(px: number, bulletX: number): InputState {
   // Move away from the bullet; ties break toward the side with more room.
   if (bulletX > px) return { left: true, right: false }
@@ -153,6 +160,17 @@ const randomPolicy: BotPolicy = (state, slot, gameSeed) => {
   return { input, shoot }
 }
 
+/**
+ * A beginner fails to notice some shots, however slowly they fall. Without
+ * this the bot reacts to every one in time, which no beginner does, and the
+ * narrow hit area makes it all but immortal.
+ */
+const OVERLOOKED = 0.2
+
+function overlooked(b: BulletEntity, gameSeed: number, slot: number): boolean {
+  return botRand(gameSeed, slot, Number.parseInt(b.id.replace(/\D/g, ''), 10) || 0, 4) < OVERLOOKED
+}
+
 // ─── Policy: novice ──────────────────────────────────────────────────────────
 // Approximates a casual player: dodges the nearest alien bullet if within
 // 3 cells horizontally, else drifts toward the nearest alien column. Shoots
@@ -169,8 +187,8 @@ const novicePolicy: BotPolicy = (state, slot, gameSeed) => {
   // Dodge the nearest alien bullet within 3 cells horizontally — but only
   // once it is visibly approaching (lower half of the screen), like a casual
   // player reacting rather than tracking every spawn.
-  const bullets = alienBullets(state)
-  const threat = nearestThreat(bullets, me.x, HITBOX.PLAYER_HALF_WIDTH, 10)
+  const bullets = alienBullets(state).filter((b) => !overlooked(b, gameSeed, slot))
+  const threat = nearestThreat(bullets, me.x, DRAWN_HALF_WIDTH, 10)
   if (threat) {
     input = dodgeAway(me.x, threat.x)
   } else if (aliens.length > 0) {
@@ -190,7 +208,7 @@ const novicePolicy: BotPolicy = (state, slot, gameSeed) => {
     // A dodge ends as soon as the shot clears the wing. Don't drift straight
     // back into that shot while it is still alongside the ship.
     const nextX = applyPlayerInput(me.x, input, state.config.playerMoveSpeed)
-    if (bullets.some((b) => checkPlayerHit(b.x, b.y, nextX, LAYOUT.PLAYER_Y))) input = IDLE.input
+    if (bullets.some((b) => looksLikeAHit(b, nextX))) input = IDLE.input
   }
 
   // Shoot when any alien is within ±2 cells of the hit band — but only take

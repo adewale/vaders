@@ -19,6 +19,8 @@ interface Position {
 export const RECONNECT_CLOSE_CODE = 4000
 // Explicit menu exit releases the seat even if the close handshake is interrupted.
 export const LEAVE_CLOSE_CODE = 4001
+// The server turned a player away and has already said why.
+export const REFUSED_CLOSE_CODE = 4002
 
 /** Standard game dimensions - fixed size for all players */
 export const STANDARD_WIDTH = 120
@@ -49,13 +51,20 @@ export const LAYOUT = {
 // These match the visual sprite sizes for accurate collision detection
 
 export const HITBOX = {
-  PLAYER_HALF_WIDTH: 3, // Player.x is center, sprite width 7, so half is 3
+  PLAYER_HALF_WIDTH: 2, // The hull, 5 of the drawing's 7 columns. Wing tips are safe.
+  DIVE_HALF_WIDTH: 3, // How far off centre a diver still touches a ship. Beyond it, only empty corners overlap.
   ALIEN_WIDTH: 7, // Left-edge based, full sprite width
   ALIEN_HEIGHT: 2, // Full sprite height (used in alien-barrier collision)
   UFO_WIDTH: 7, // Left-edge based, full sprite width
   BARRIER_SEGMENT_WIDTH: 3, // Each segment is 3 braille chars wide
   BARRIER_SEGMENT_HEIGHT: 2, // Each segment is 2 rows tall
 } as const
+
+/** What can take a ship. */
+export type HitCause = 'shot' | 'volley' | 'dive' | 'hunter' | 'splitter' | 'beam' | 'captive'
+
+/** How a match ended. */
+export type Ending = 'lives' | 'invaded' | 'forfeit' | 'abandoned' | 'error'
 
 // ─── Player ───────────────────────────────────────────────────────────────────
 
@@ -77,7 +86,7 @@ export interface Player {
   color: PlayerColor
   lastShotTick: number // Tick of last shot (for cooldown)
   // Input buffering: tick a shot was pressed during the end of the cooldown,
-  // fired by the tick reducer when the cooldown ends (see SHOT_BUFFER_TICKS in
+  // fired by the tick reducer when the cooldown ends (see FEEL.shotBufferTicks in
   // worker/src/game/reducer.ts). Optional so older persisted states load.
   shotQueuedTick?: number | null
   rejoinUntil?: number // UTC epoch ms, only while the disconnected seat is reserved
@@ -98,6 +107,9 @@ export interface Player {
   rescues?: number
   interceptions?: number
   savedWave?: number
+  // What took each ship, for the results. Also names the last one.
+  losses?: Partial<Record<HitCause, number>>
+  lastHit?: HitCause
   // Heartbeat: tick of the last inbound message from this player's WS.
   // Refreshed on every webSocketMessage. Server reaps players whose
   // lastActiveTick is > IDLE_STALE_TICKS behind the current tick during
@@ -276,15 +288,11 @@ export function applyPlayerInput(currentX: number, input: { left: boolean; right
 
 /**
  * Check if a bullet hits a player.
- * Player.x is CENTER of sprite (width 7), so visual span is [x-3, x+4).
- * Y uses tolerance (COLLISION_V=2) to account for bullet movement.
+ * Player.x is the CENTER of a 7-wide drawing. A near miss must look like one,
+ * so the wing tips don't count, and neither does the empty row above the nose.
  */
 export function checkPlayerHit(bX: number, bY: number, pX: number, pY: number): boolean {
-  return (
-    bX >= pX - HITBOX.PLAYER_HALF_WIDTH &&
-    bX < pX + HITBOX.PLAYER_HALF_WIDTH + 1 &&
-    Math.abs(bY - pY) < LAYOUT.COLLISION_V
-  ) // Keep Y tolerance for bullet movement
+  return Math.abs(Math.floor(bX) - pX) <= HITBOX.PLAYER_HALF_WIDTH && bY >= pY && bY < pY + LAYOUT.PLAYER_HEIGHT
 }
 
 /**
@@ -336,13 +344,6 @@ export const BARRIER_SHAPE_COLS = 5
 /** Countdown duration in seconds before coop game starts */
 export const COUNTDOWN_SECONDS = 1
 
-/**
- * Input buffering for shots: a press that arrives within this many ticks of
- * the cooldown ending is queued and fires the moment the cooldown ends,
- * instead of being dropped. Used by the reducer and by the client shot gate.
- */
-export const SHOT_BUFFER_TICKS = 4
-
 // ─── Game Config ──────────────────────────────────────────────────────────────
 
 export interface GameConfig {
@@ -362,7 +363,7 @@ export interface GameConfig {
   playerCooldownTicks: number // Ticks between shots
   playerMoveSpeed: number // Cells per tick when holding move key
   respawnDelayTicks: number // Ticks until respawn (30 = 1s at 30Hz)
-  invulnerabilityTicks: number // Ticks of invulnerability after respawn (15 = 0.5s at 30Hz)
+  invulnerabilityTicks: number // Ticks of invulnerability after respawn (30 = 1s at 30Hz)
 }
 
 export const DEFAULT_CONFIG: GameConfig = {
@@ -378,7 +379,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   playerCooldownTicks: 6, // ~200ms between shots
   playerMoveSpeed: 1, // 1 cell per tick when holding key (Space Invaders style)
   respawnDelayTicks: 30, // 1 second at 30Hz
-  invulnerabilityTicks: 15, // 0.5 seconds at 30Hz
+  invulnerabilityTicks: 30, // 1 second at 30Hz
 }
 
 /** Return type of getScaledConfig() - player-count-scaled game parameters */
@@ -451,25 +452,25 @@ export interface DifficultyArc {
 }
 
 /**
- * ship-v6 keeps the first three waves calm, then builds to the flagship with
- * a rest at the bonus round. Later chapters grow mostly through aimed attacks,
- * which a player can read, and less through random fire.
+ * ship-v7 keeps the first three waves calm, then builds to the flagship with
+ * a rest at the bonus round. Later chapters grow a little in every way. At each
+ * flagship a skilled player should lose fewer ships than they started with.
  *
  * Solo fire is far lighter than one player's share of a crew's. A lone ship
  * has nobody to draw shots away or to fight on while it respawns.
  * Measured with the simulator: specs/difficulty-tuning-spec.md §8.
  */
 export const DEFAULT_DIFFICULTY: DifficultyConfig = {
-  name: 'ship-v6',
+  name: 'ship-v7',
   base: {
     alienShootRate: 0.016, // matches DEFAULT_CONFIG.baseAlienShootRate
     alienMoveIntervalTicks: 18, // matches DEFAULT_CONFIG.baseAlienMoveIntervalTicks
   },
   perPlayerCount: {
-    1: { speedMult: 1.0, shootMult: 0.4, cols: 11, rows: 5, lives: 3, barriers: 3 },
-    2: { speedMult: 1.25, shootMult: 1.1, cols: 11, rows: 5, lives: 4, barriers: 4 },
-    3: { speedMult: 1.5, shootMult: 1.5, cols: 11, rows: 5, lives: 5, barriers: 4 },
-    4: { speedMult: 1.75, shootMult: 1.7, cols: 11, rows: 6, lives: 5, barriers: 4 },
+    1: { speedMult: 1.0, shootMult: 0.5, cols: 11, rows: 5, lives: 3, barriers: 3 },
+    2: { speedMult: 1.25, shootMult: 1.6, cols: 11, rows: 5, lives: 4, barriers: 4 },
+    3: { speedMult: 1.5, shootMult: 2.4, cols: 11, rows: 5, lives: 5, barriers: 4 },
+    4: { speedMult: 1.75, shootMult: 2.5, cols: 11, rows: 6, lives: 5, barriers: 4 },
   },
   livesMode: 'shared',
   waveRamp: {
@@ -480,18 +481,18 @@ export const DEFAULT_DIFFICULTY: DifficultyConfig = {
   },
   arc: {
     opening: [0.12, 0.25, 0.45], // a calm first three waves
-    fire: [0.7, 0.85, 0.9, 0.8, 0.9, 1, 1, 1.5],
+    fire: [0.7, 0.85, 0.9, 0.8, 0.9, 1, 0.8, 1.5],
     rush: [0, 0.3, 0.4, 0.4, 0.55, 0, 1, 0.6], // the last aliens hurry from wave 4
     rushFire: 0.8,
-    chapterFire: 1,
-    chapterRush: 0.3,
+    chapterFire: 0.35,
+    chapterRush: 0.05,
     maxChapters: 3,
     flagshipHull: 1.8, // 11 hits for the core, 5 for each wing
     flagshipHullPerPlayer: 1,
-    flagshipHullPerChapter: 1.6,
+    flagshipHullPerChapter: 0.6,
     flagshipEscortsPerChapter: 1,
     attackPacePerPlayer: 0.25,
-    attackPacePerChapter: 0.5,
+    attackPacePerChapter: 0.1,
     repairShelters: true,
   },
 }
@@ -710,6 +711,8 @@ export interface GameState {
   teamStats?: TeamStats // Set for matches that started in co-op, even if a player later leaves.
   status: GameStatus
   result: 'victory' | 'defeat' | null
+  ending?: Ending // Set with game_over
+  paused?: boolean // Solo only: no tick runs until the player returns
   tick: number
   rngSeed: number // Seeded RNG state for determinism
 

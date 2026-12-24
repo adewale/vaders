@@ -16,6 +16,7 @@ export type VadersKey =
   | 'solo'
   | 'ready'
   | 'forfeit'
+  | 'pause'
   | '1'
   | '2'
   | '3'

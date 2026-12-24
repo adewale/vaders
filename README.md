@@ -63,16 +63,27 @@ TUI and browser players can share the same room. The server is authoritative at 
 | Key | Action | Frontend |
 |---|---|---|
 | ← → | Move | both |
-| Space | Shoot | both |
+| Space | Shoot. Hold it to keep firing | both |
 | Enter | Ready up / Select | both |
 | Escape | Back / Cancel | both |
 | M | Toggle sound effects | both |
 | N | Toggle music | both |
 | X | Forfeit in solo or open the co-op confirmation | both |
 | R | Play again in solo or toggle your co-op rematch vote on results | both |
+| P | Pause a solo game | both |
 | S | Start solo game (in lobby) | TUI |
-| ? | Controls cheatsheet | Web |
+| ? | Controls | both |
 | Q | Quit | TUI |
+
+When you press both arrows, the newest one wins. A key you hold still works after your
+ship returns and in the next wave. Some terminals report a key press but not its release.
+There, firing follows the key's own repeat, and `bun run vaders -- --check` tells you which kind you have.
+
+A solo game pauses by itself when you leave the window or lose the connection. A team
+game can't pause, because the others are still playing.
+
+Your best solo and team scores are kept on your own device. The results screen says
+what cost you your ships, and how to avoid it next time.
 
 ## Game modes
 
@@ -162,7 +173,7 @@ CI mode skips the platform-specific visual snapshots.
 
 ### Difficulty and rematches
 
-The simulator defaults to `ship-v6`. Use `--configs ship-v5,ship-v6` to
+The simulator defaults to `ship-v7`. Use `--configs ship-v6,ship-v7` to
 compare the previous and current curves with the same bots. Live
 overrides must leave space for a move in both directions.
 
@@ -198,6 +209,31 @@ bun run dev:worker                 # Worker only
 bun run dev:client                 # TUI only
 cd web && npx vite                 # Web dev server on localhost:5173
 ```
+
+### Workshop: review one part at a time
+
+Run `cd web && npx vite` and open `http://localhost:5173/workshop.html`. The deployed
+game serves the same page at `/workshop`. No server is needed. It has a room for each
+part of the game:
+
+| Room | What is in it |
+|---|---|
+| Play | Any wave in the real game, with an autopilot, slow motion, lag, hit boxes, single attacks on demand, and frame and data rates |
+| Feel | Nine small things that make the controls and hits feel right. Each runs in two games side by side, one with it and one without. Fly both at once, slow them down, and change the numbers |
+| Screens | Every menu, lobby, notice, big moment, result and error, in all three styles, on a desktop or a phone |
+| Graphics | Every ship, alien, effect, title and sky, in the Cel, Classic and terminal styles |
+| Sounds | Every effect and tune, and how loud each effect is beside the music |
+| Words | Everything the game says, with the browser and terminal wording side by side |
+| Difficulty | Ships lost in each wave, measured with bots, and what makes a wave hard |
+| Rules | Timings, points, keys, and what changes with the number of players |
+| Colours | Contrast, and which colours a colour-blind player would confuse |
+
+The page uses the game's own code, so it can't fall behind. Tests fail when a new sound
+or alien has no entry in `web/src/workshop/`, or when a listed line of text changes. After
+you change `DEFAULT_DIFFICULTY`, run `cd web && bun run measure:waves` (about ten minutes)
+to measure the waves again. A test reminds you. After you change a terminal screen, run
+`cd web && bun run capture:terminal` to take its picture again. No test can tell that the
+picture is old. The address of a room holds what you set up there, so you can share it.
 
 ### Cross-frontend multiplayer test
 

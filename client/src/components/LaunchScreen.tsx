@@ -12,8 +12,12 @@ import { supportsBraille, supportsRichColor } from '../terminal'
 import { useTerminalSize } from '../hooks/useTerminalSize'
 import { AudioManager } from '../audio/AudioManager'
 import { MusicManager } from '../audio/MusicManager'
+import { bestSummary } from '../../../client-core/src/best'
+import { bestStore } from '../config/userConfig'
 
 interface LaunchScreenProps {
+  help: boolean
+  onHelp: (open: boolean) => void
   onStartSolo: () => void
   onCreateRoom: () => void
   onJoinRoom: (code: string) => void
@@ -28,6 +32,8 @@ const MENU_ITEMS = ['solo', 'create', 'join', 'matchmake'] as const
 type MenuItem = (typeof MENU_ITEMS)[number]
 
 export function LaunchScreen({
+  help,
+  onHelp,
   onStartSolo,
   onCreateRoom,
   onJoinRoom,
@@ -39,6 +45,7 @@ export function LaunchScreen({
 }: LaunchScreenProps) {
   const renderer = useRenderer()
   const [selectedIndex, setSelectedIndex] = useState(0)
+  const [best] = useState(() => bestSummary(bestStore.load()))
   const [joinMode, setJoinMode] = useState(false)
   const [roomCode, setRoomCode] = useState('')
   const [isMuted, setIsMuted] = useState(() => AudioManager.getInstance().isMuted())
@@ -69,6 +76,15 @@ export function LaunchScreen({
 
       const key = normalizeKey(event)
       if (!key) return
+
+      if (key.type === 'char' && key.char === '?') {
+        onHelp(!help)
+        return
+      }
+      if (help) {
+        if (key.type === 'key' && key.key === 'escape') onHelp(false)
+        return
+      }
 
       // Audio toggles (available from any screen state)
       if (key.type === 'key' && key.key === 'm') {
@@ -145,7 +161,7 @@ export function LaunchScreen({
         }
       }
     },
-    [joinMode, roomCode, onStartSolo, onCreateRoom, onJoinRoom, onMatchmake, renderer, handleSelect],
+    [help, onHelp, joinMode, roomCode, onStartSolo, onCreateRoom, onJoinRoom, onMatchmake, renderer, handleSelect],
   )
 
   useKeyboard(handleKeyInput)
@@ -212,8 +228,13 @@ export function LaunchScreen({
         </box>
 
         <box height={1}>{error && <text fg={COLORS.ui.error}>{error}</text>}</box>
+        {best && (
+          <box paddingLeft={2} height={2}>
+            <text fg={COLORS.ui.score}>{supportsBraille() ? best : best.replace('·', '|')}</text>
+          </box>
+        )}
         <box paddingLeft={2} flexDirection="row">
-          <text fg={COLORS.ui.label}>Up/Down Navigate ENTER Select M SFX N Music Q Quit</text>
+          <text fg={COLORS.ui.label}>Up/Down Navigate ENTER Select M SFX N Music ? Controls Q Quit</text>
           <box flexGrow={1} />
           <text fg={isMuted ? COLORS.ui.dim : COLORS.ui.unselected}>{isMuted ? '[SFX OFF]' : '[SFX ON]'} </text>
           <text fg={isMusicMuted ? COLORS.ui.dim : COLORS.ui.unselected}>

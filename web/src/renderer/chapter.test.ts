@@ -10,7 +10,7 @@ import { ALIEN_MOVE_STEP, createAlienFormation, LAYOUT, type AlienEntity, type F
 import { coopBullet, coopState } from '../testing/coopFixture'
 import {
   _getFlashStateForTests,
-  _getShakeStateForTests,
+  shakeNow,
   buildDrawCommands,
   CELL_H,
   CELL_W,
@@ -170,7 +170,7 @@ it.each([
     resetEffects()
     const commands = buildDrawCommands(state, id, prev)
     expect(_getFlashStateForTests().ticks).toBe(0)
-    expect(_getShakeStateForTests().ticks).toBe(0)
+    expect(shakeNow().ticks).toBe(0)
     expect(commands.some((c) => 'kind' in c && c.kind?.startsWith('explosion-'))).toBe(false)
   }
   // A genuine death after landing must still produce both effects.

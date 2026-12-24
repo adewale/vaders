@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useState } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
 import type { ArtStyle } from '../renderer/celScene'
 
 const STORAGE_KEY = 'vaders.artStyle'
@@ -15,6 +15,14 @@ function readStyle(): ArtStyle {
 
 export function ArtStyleProvider({ children }: { children: ReactNode }) {
   const [style, setStyle] = useState(readStyle)
+  useEffect(() => {
+    // Another tab, or the workshop, changed it.
+    const follow = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY) setStyle(readStyle())
+    }
+    window.addEventListener('storage', follow)
+    return () => window.removeEventListener('storage', follow)
+  }, [])
   const toggle = () => {
     const next = style === 'cel' ? 'classic' : 'cel'
     setStyle(next)

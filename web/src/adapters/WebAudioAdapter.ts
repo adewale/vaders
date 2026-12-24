@@ -4,6 +4,8 @@ import {
   type MusicTrack,
   SAMPLE_RATE,
   isChapterEffect,
+  isStreakSound,
+  type RenderedSound,
   renderChapterAudio,
 } from '../../../client-core/src/audio/chapter'
 import { CelAudio, celTheme } from './celAudio'
@@ -39,7 +41,7 @@ export interface PlayOptions {
 }
 
 /** Sample filenames keyed by sound event. */
-const SAMPLE_FILES: Record<string, string> = {
+export const SAMPLE_FILES: Record<string, string> = {
   shoot: 'shoot.wav',
   alien_killed: 'alien_killed.wav',
   player_died: 'player_died.wav',
@@ -55,7 +57,7 @@ const SAMPLE_FILES: Record<string, string> = {
   menu_select: 'menu_select.wav',
 }
 
-const MUSIC_FILE = 'background-music.mp3'
+export const MUSIC_FILE = 'background-music.mp3'
 
 // How loud the oscillator layer is when a sample is also playing.
 const OSC_LAYER_VOLUME = 0.25
@@ -199,19 +201,32 @@ export class WebAudioAdapter implements AudioAdapter {
     if (playing) this.startMusic(this.musicWave, this.musicTrack)
   }
 
+  /** The match has stopped. Keep the place in the tune, but play nothing. */
+  setPaused(paused: boolean): void {
+    if (this.held === paused) return
+    this.held = paused
+    this.syncPlayback()
+  }
+
+  private get silenced(): boolean {
+    return this.held || this.celPaused
+  }
+
   private get celPaused(): boolean {
     return !!this.cel && (this.ctx?.state === 'suspended' || (typeof document !== 'undefined' && document.hidden))
   }
 
   // Visibility and autoplay restrictions silence both buses temporarily,
   // without changing either user preference or resuming outside a gesture.
+  private held = false
+
   private readonly syncPlayback = (): void => {
-    const paused = this.celPaused
+    const paused = this.silenced
     if (this.effectsGain) this.effectsGain.gain.value = this.muted || paused ? 0 : 1
     if (this.musicGain) this.musicGain.gain.value = this.musicMuted || paused ? 0 : MUSIC_BUS_GAIN
     if (this.musicInterval !== null) void this.loadClassicMusic()
     if (!this.cel || paused) return
-    if (!this.muted) this.cel.preload('effects')
+    if (!this.muted) void this.cel.preload('effects')
     if (this.musicGain && !this.musicMuted) {
       const theme = celTheme(this.musicWave, this.musicTrack)
       this.cel.setRate(this.loopRate)
@@ -220,11 +235,11 @@ export class WebAudioAdapter implements AudioAdapter {
   }
 
   play(sound: WebSoundEvent | string, opts?: PlayOptions): void {
-    if (!this.ctx || !this.masterGain || this.celPaused) return
+    if (!this.ctx || !this.masterGain || this.silenced) return
     // The clear cue precedes startMusic by the wave wipe. Use that time
     // to decode the incoming theme, even when only effects are muted.
     if (this.cel && sound === 'wave_complete' && this.musicGain && !this.musicMuted) {
-      this.cel.preload(celTheme(this.musicWave + 1, 'normal'))
+      void this.cel.preload(celTheme(this.musicWave + 1, 'normal'))
     }
     if (this.muted) return
 
@@ -288,7 +303,7 @@ export class WebAudioAdapter implements AudioAdapter {
   }
 
   // Chapter sounds are available even before the network samples finish loading.
-  private chapterBuffer(sound: ChapterEffect | 'last_stand'): AudioBuffer {
+  private chapterBuffer(sound: RenderedSound): AudioBuffer {
     const cached = this.samples.get(sound)
     if (cached) return cached
     const samples = renderChapterAudio(sound)
@@ -300,7 +315,8 @@ export class WebAudioAdapter implements AudioAdapter {
 
   private playSample(sound: string, panX: number, pitch = 1): boolean {
     if (!this.ctx || !this.masterGain) return false
-    const buffer = isChapterEffect(sound) ? this.chapterBuffer(sound) : this.samples.get(SAMPLE_FILES[sound])
+    const buffer =
+      isChapterEffect(sound) || isStreakSound(sound) ? this.chapterBuffer(sound) : this.samples.get(SAMPLE_FILES[sound])
     if (!buffer) return false
     this.playBuffer(buffer, panX, pitch)
     return true
@@ -328,7 +344,7 @@ export class WebAudioAdapter implements AudioAdapter {
   private async loadSample(file: string): Promise<void> {
     if (!this.ctx) return
     try {
-      const response = await fetch(`/sounds/${file}`)
+      const response = await fetch(`${import.meta.env.BASE_URL}sounds/${file}`)
       if (!response.ok) return
       const buffer = await this.ctx.decodeAudioData(await response.arrayBuffer())
       this.samples.set(file, buffer)
@@ -345,7 +361,7 @@ export class WebAudioAdapter implements AudioAdapter {
   private async loadClassicMusic(preload = false): Promise<void> {
     // After a cel launch, wait for a sample-loading gesture and audible
     // normal classic playback (including a failed cel track's fallback).
-    if (!this.effectsLoad || (!preload && (this.musicInterval === null || this.musicMuted || this.celPaused))) return
+    if (!this.effectsLoad || (!preload && (this.musicInterval === null || this.musicMuted || this.silenced))) return
     this.classicMusicLoad ??= this.loadSample(MUSIC_FILE).then(() => {
       // Only the normal classic scheduler needs a late MP3. A cel loop
       // or a last stand may have replaced it during the decode.
@@ -359,6 +375,11 @@ export class WebAudioAdapter implements AudioAdapter {
     if (!this.ctx) return
     this.effectsLoad ??= this.loadEffects()
     await Promise.all([this.effectsLoad, this.loadClassicMusic(includeMusic)])
+  }
+
+  /** Every effect of the current style is decoded. A cue played sooner falls back to another sound. */
+  async effectsReady(): Promise<void> {
+    await Promise.all([this.loadSamples({ includeMusic: false }), this.cel?.preload('effects')])
   }
 
   /** Steady for the three calm waves, then a little faster each wave to 200. */
@@ -471,7 +492,7 @@ export class WebAudioAdapter implements AudioAdapter {
    * precise currentTime. This yields tight timing even if setInterval jitters.
    */
   private schedulerTick(): void {
-    if (!this.ctx || !this.musicGain || this.celPaused) return
+    if (!this.ctx || !this.musicGain || this.silenced) return
     if (this.cel && this.nextBeatTime < this.ctx.currentTime - 0.1) this.nextBeatTime = this.ctx.currentTime
     const lookahead = 0.1 // seconds
     const bpm = this.bpmForWave(this.musicWave) * (1 + 0.25 * Math.min(1.5, this.musicRush))

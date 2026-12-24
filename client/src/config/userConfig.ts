@@ -1,6 +1,7 @@
 // client/src/config/userConfig.ts
 // User configuration persistence for mute state and other settings
 
+import { type Bests, type BestStore, readBests } from '../../../client-core/src/best'
 import { homedir } from 'os'
 import { join } from 'path'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
@@ -11,6 +12,7 @@ const CONFIG_PATH = join(CONFIG_DIR, 'config.json')
 export interface UserConfig {
   audioMuted: boolean // Sound effects muted
   musicMuted: boolean // Background music muted
+  best?: Bests // Best score and furthest wave
 }
 
 const DEFAULT_CONFIG: UserConfig = {
@@ -53,4 +55,9 @@ export function setUserConfig(config: Partial<UserConfig>): void {
   } catch {
     // Silently fail - audio config is not critical
   }
+}
+
+export const bestStore: BestStore = {
+  load: () => readBests(getUserConfig().best),
+  save: (best) => setUserConfig({ best }),
 }

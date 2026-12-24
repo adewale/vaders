@@ -61,7 +61,7 @@ export class CelAudio {
 
   private async decode(asset: Asset): Promise<AudioBuffer | null> {
     try {
-      const response = await fetch(`/sounds/cel-${asset}.mp3`)
+      const response = await fetch(`${import.meta.env.BASE_URL}sounds/cel-${asset}.mp3`)
       if (!response.ok) return null
       const buffer = await this.ctx.decodeAudioData(await response.arrayBuffer())
       if (asset === 'effects') this.effects = buffer
@@ -82,8 +82,8 @@ export class CelAudio {
     return pending
   }
 
-  preload(asset: Asset): void {
-    void this.load(asset)
+  async preload(asset: Asset): Promise<void> {
+    await this.load(asset)
   }
 
   cue(sound: string) {

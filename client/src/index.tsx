@@ -54,7 +54,9 @@ Usage:
 
 Controls:
   Arrow keys         Move left/right
-  SPACE              Shoot
+  SPACE              Shoot (hold to keep firing)
+  P                  Pause a solo match
+  ?                  Show the controls
   M / N              Toggle sound effects / music
   ENTER              Ready up / Select
   S                  Start solo (when alone)

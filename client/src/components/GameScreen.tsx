@@ -6,11 +6,11 @@ import { TextAttributes } from '@opentui/core'
 import type { GameState, Player, BarrierEntity, UFOEntity } from '../../../shared/types'
 import { LAYOUT, getAliens, getBullets, getBarriers, getUFOs } from '../../../shared/types'
 import type { ServerEvent } from '../../../shared/protocol'
-import { waveAward } from '../../../shared/team'
+import { isTeamGame, waveAward } from '../../../shared/team'
 import { chapterBanner, clearTitle, lastStand } from '../../../shared/chapter'
 import { getSprites, SPRITE_SIZE, COLORS, GRADIENT_COLORS, getPlayerColor, getAnimationFrame } from '../sprites'
 import { interpolateGradient } from '../gradient'
-import { isTeamGame, localStatus, shipMarkers, shipStatus, type ShipMarker } from '../gameReadability'
+import { localStatus, shipMarkers, shipStatus, type ShipMarker } from '../gameReadability'
 import { MusicManager } from '../audio/MusicManager'
 import { ASCII_BORDER, ASCII_SYMBOLS, UNICODE_SYMBOLS } from '../capabilities'
 import { TeamControls } from './TeamControls'
@@ -39,6 +39,7 @@ interface GameScreenProps {
   isMuted?: boolean
   isMusicMuted?: boolean
   confirmForfeit?: boolean
+  news?: string
   lastEvent?: ServerEvent | null
   prevState?: GameState | null
 }
@@ -49,6 +50,7 @@ export function GameScreen({
   isMuted = false,
   isMusicMuted = false,
   confirmForfeit = false,
+  news = '',
   lastEvent = null,
   prevState = null,
 }: GameScreenProps) {
@@ -359,12 +361,12 @@ export function GameScreen({
         {/* Status Bar */}
         <box flexDirection="row" height={1} paddingLeft={1} paddingRight={1}>
           <text fg={COLORS.ui.label}>
-            Arrows Move SPACE Shoot M/N Mute X {isTeamGame(state) ? 'Menu' : 'End'} Q Quit
+            Arrows Move SPACE Shoot {isTeamGame(state) ? 'X Menu' : 'P Pause X End'} ? Help Q Quit
           </text>
           <box flexGrow={1} />
           <PlayerScores roster={roster} currentPlayerId={currentPlayerId} tick={state.tick} heart={symbols.heart} />
         </box>
-        <TeamControls state={state} playerId={currentPlayerId} confirmForfeit={confirmForfeit} />
+        <TeamControls state={state} playerId={currentPlayerId} news={news} confirmForfeit={confirmForfeit} />
       </box>
     </box>
   )
@@ -452,8 +454,9 @@ function PlayerScores({
   heart: string
 }) {
   // Allow 72 cells beside the controls, even with four long or wide names.
+  // A solo player gets 48, as the solo controls are longer.
   if (!roster.length) return null
-  const width = Math.floor(72 / roster.length)
+  const width = Math.min(48, Math.floor(72 / roster.length))
   return (
     <box flexDirection="row">
       {roster.map((p) => {
