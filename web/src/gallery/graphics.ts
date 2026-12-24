@@ -38,6 +38,7 @@ import {
   type BarrierSegment,
   type ClassicAlienType,
   createBarrierSegments,
+  DEFAULT_DIFFICULTY,
   type Flight,
   type GameState,
   LAYOUT,
@@ -822,7 +823,7 @@ const titleCase = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpp
 /** The wave exactly as the server deals it, with cover and a pilot. */
 function field(wave: number, crew = [pilot(1)]): GameState {
   const state = moment(0, wave, { crew, nextEntityId: 1 })
-  const fleet = createWave(state, getScaledConfig(crew.length, wave, state.difficulty))
+  const fleet = createWave(state, getScaledConfig(crew.length, wave, DEFAULT_DIFFICULTY))
   const cover = [23, 53, 83].map((x) => bunker(worn(4), x))
   return { ...state, score: 1240 * wave, entities: [...fleet, ...cover] }
 }

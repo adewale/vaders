@@ -76,6 +76,7 @@ function Viewer({ open, onPick, onClose }: { open: Open; onPick: (view: View) =>
     setHeld(view.loop ? (from + by + view.loop) % view.loop : Math.max(0, from + by))
   }
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape already closes a dialog
     <dialog
       ref={dialog}
       onClose={onClose}

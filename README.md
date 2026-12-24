@@ -199,6 +199,15 @@ bun run dev:client                 # TUI only
 cd web && npx vite                 # Web dev server on localhost:5173
 ```
 
+### Previewing sounds and graphics
+
+Run `cd web && npx vite` and open `http://localhost:5173/gallery.html`. The deployed
+game serves the same page at `/gallery`. It names every sound, tune and picture and
+shows the Cel, Classic and terminal versions side by side. Select a picture to
+enlarge it and step through its frames. The page uses the game's own renderers and
+audio, so it always matches the game. A test fails when a new sound or alien has no
+entry in `web/src/gallery/`.
+
 ### Cross-frontend multiplayer test
 
 Start a local worker, start the web dev server against it, then join from the TUI:

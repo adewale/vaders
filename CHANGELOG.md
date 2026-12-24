@@ -4,6 +4,11 @@ All notable changes to Vaders are documented in this file.
 
 ## [Unreleased]
 
+### Sound and graphics preview
+
+- New page at `/gallery`. It plays every sound and tune, and shows every ship, alien, effect, title and sky in motion, by name, in all three styles.
+- Fixed: Cel drew faint hairlines beside the flagship's wing tips and the mystery saucer.
+
 ### Game speed (both frontends)
 
 - The live game ran at about 12.5 ticks a second instead of 30, so everything moved at under half speed and in visible jerks, worst in the terminal. A timer now paces each match, and storage writes no longer slow it.
