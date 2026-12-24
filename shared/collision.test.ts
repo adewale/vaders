@@ -28,9 +28,9 @@ function _segment(x: number, y: number) {
 }
 
 // ─── checkPlayerHit ─────────────────────────────────────────────────────────
-// Player.x is CENTER of sprite (width 7, half-width 3).
-// Hit X range: [pX - 3, pX + 3 + 1) = [pX - 3, pX + 4)
-// Hit Y range: Math.abs(bY - pY) < 2, so bY in (pY - 2, pY + 2) exclusive
+// Player.x is the CENTER of a 7-wide drawing, of which the middle 5 columns count.
+// Hit X range: [pX - 2, pX + 3)
+// Hit Y range: [pY, pY + 2), the two rows the ship is drawn in
 
 describe('checkPlayerHit', () => {
   const pX = 60
@@ -47,8 +47,8 @@ describe('checkPlayerHit', () => {
     expect(checkPlayerHit(pX - 2, pY, pX, pY)).toBe(true)
     // Right of center
     expect(checkPlayerHit(pX + 2, pY, pX, pY)).toBe(true)
-    // Slightly above
-    expect(checkPlayerHit(pX, pY - 1, pX, pY)).toBe(true)
+    // Lower row
+    expect(checkPlayerHit(pX, pY + 1, pX, pY)).toBe(true)
   })
 
   describe('X boundary values', () => {
@@ -75,7 +75,7 @@ describe('checkPlayerHit', () => {
       )
       expect(solid).toEqual([
         '.........',
-        '...###...', // the nose, met on the way in. A shot past it falls beside the wings
+        '.........', // empty air above the nose
         '..#####..',
         '..#####..',
         '.........',
@@ -84,24 +84,16 @@ describe('checkPlayerHit', () => {
   })
 
   describe('Y boundary values', () => {
-    test('bY = pY - 1 hits (within tolerance)', () => {
-      expect(checkPlayerHit(pX, pY - 1, pX, pY)).toBe(true)
-      expect(Math.abs(pY - 1 - pY)).toBeLessThan(LAYOUT.COLLISION_V)
+    test('bY = pY - 1 misses (the row above the drawing)', () => {
+      expect(checkPlayerHit(pX, pY - 1, pX, pY)).toBe(false)
     })
 
-    test('bY = pY + 1 hits (within tolerance)', () => {
+    test('bY = pY + 1 hits (the lower row of the drawing)', () => {
       expect(checkPlayerHit(pX, pY + 1, pX, pY)).toBe(true)
-      expect(Math.abs(pY + 1 - pY)).toBeLessThan(LAYOUT.COLLISION_V)
     })
 
-    test('bY = pY - 2 misses (at boundary, not strictly less than)', () => {
-      expect(checkPlayerHit(pX, pY - 2, pX, pY)).toBe(false)
-      expect(Math.abs(pY - 2 - pY)).not.toBeLessThan(LAYOUT.COLLISION_V)
-    })
-
-    test('bY = pY + 2 misses (at boundary, not strictly less than)', () => {
+    test('bY = pY + 2 misses (the row below the drawing)', () => {
       expect(checkPlayerHit(pX, pY + 2, pX, pY)).toBe(false)
-      expect(Math.abs(pY + 2 - pY)).not.toBeLessThan(LAYOUT.COLLISION_V)
     })
   })
 

@@ -55,7 +55,7 @@ export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choi
     }),
   )
   // A player in charge needs to see where they are going.
-  const zoom = demo && near ? trick.zoom : 1
+  const zoom = !near ? 1 : demo ? trick.zoom : Math.min(2, trick.zoom)
   const knobs = useMemo(() => {
     const of = (side: Side): Knobs => ({
       look: style,
@@ -176,6 +176,7 @@ export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choi
                   plan={plan}
                   knobs={knobs[side]}
                   zoom={zoom}
+                  follow={!demo}
                   label=""
                   onBeat={onBeat}
                   onReady={(send) => {
@@ -397,7 +398,9 @@ function drawLane(ctx: CanvasRenderingContext2D, lane: Lane, beats: Beat[], top:
     })
     return
   }
-  const { from, to } = lane
+  const { from } = lane
+  // A bigger number than the game's own needs more room.
+  const to = Math.max(lane.to, ...beats.map((beat) => lane.of(beat) ?? 0))
   const level = (value: number) => top + high * (1 - (Math.min(to, Math.max(from, value)) - from) / (to - from))
   if (lane.draw === 'steps') {
     ctx.fillStyle = INKS.good

@@ -36,8 +36,6 @@ export const INTERCEPT_BONUS = 50
 // positions give a little room to stop when using held movement.
 const PASSAGE = LAYOUT.ALIEN_WIDTH + LAYOUT.PLAYER_WIDTH
 const FLANK = PASSAGE + 2
-// An alien touches a ship when it reaches the hull. Wing tips may brush past.
-const CONTACT = CENTRE + HITBOX.PLAYER_HALF_WIDTH + 1
 
 function specialise(a: AlienEntity, role: AlienRole, points: number) {
   a.role = role
@@ -259,7 +257,7 @@ function exposed(p: Player, tick: number) {
 }
 
 function diveVictim(crew: Player[], alien: AlienEntity, tick: number) {
-  return crew.find((p) => exposed(p, tick) && Math.abs(p.x - (alien.x + CENTRE)) < CONTACT)
+  return crew.find((p) => exposed(p, tick) && Math.abs(p.x - (alien.x + CENTRE)) <= HITBOX.DIVE_HALF_WIDTH)
 }
 
 function canRescue(state: GameState, victim: Player) {

@@ -333,7 +333,7 @@ function GameContainer({
   }, [letGo, gun, updateInput])
 
   const best = useBest(serverState, bestStore)
-  const news = useNews(state, playerId, error)
+  const news = useNews(state, prevState, playerId, error)
 
   // Track previous status to detect transitions
   const prevStatusRef = useRef(gameStatus)

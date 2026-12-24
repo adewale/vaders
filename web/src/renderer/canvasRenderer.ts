@@ -528,6 +528,10 @@ function celHudCommand(state: GameState, playerId: string | null, small: boolean
  * Convert game state into an ordered list of draw commands.
  * This is a pure function with no side effects (except starfield memoization).
  */
+let lastDrawn: { state: GameState; prevState?: GameState | null; lerpT?: number } | undefined
+/** Exactly what the latest picture shows, so the workshop can draw hit areas over it. */
+export const drawnState = () => lastDrawn
+
 export function buildDrawCommands(
   state: GameState,
   playerId: string | null,
@@ -549,6 +553,7 @@ export function buildDrawCommands(
   if (lastProcessedTick > 0 && state.tick < lastProcessedTick) {
     resetEffects()
   }
+  lastDrawn = { state, prevState, lerpT }
 
   const commands: DrawCommand[] = []
   const cel = style === 'cel' && getCurrentScheme() === 'default'

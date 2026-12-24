@@ -1,5 +1,4 @@
-// Draws the cells where each thing can be hit over the picture of it. Between
-// two updates the boxes glide as the picture does, so the two can be compared.
+// Draws the cells where each thing can be hit over the picture of it.
 import { type GameState, HITBOX, LAYOUT } from '../../../../shared/types'
 
 type Point = [x: number, y: number]
@@ -10,7 +9,7 @@ export interface Outline {
 
 export const BOX_INKS = { alien: '#ff4d6d', ship: '#5dffa0', shield: '#5dffa066', shot: '#ffffff', shelter: '#ffd84a' }
 
-// A shot counts as a hit one row above or below its target too (COLLISION_V).
+// Your shot counts as a hit one row above or below its target too (COLLISION_V).
 const REACH = LAYOUT.COLLISION_V - 1
 const box = (x: number, y: number, width: number, height: number): Point[] => [
   [x, y],
@@ -20,23 +19,15 @@ const box = (x: number, y: number, width: number, height: number): Point[] => [
 ]
 const tall = (x: number, y: number, width: number) => box(x, y - REACH, width, 1 + 2 * REACH)
 
-/** The nose reaches one row higher than the hull. The wing tips are outside. */
-function hull(centre: number): Point[] {
-  const [x, wide, nose] = [centre + 0.5, HITBOX.PLAYER_HALF_WIDTH + 0.5, HITBOX.PLAYER_NOSE_HALF_WIDTH + 0.5]
-  const [tip, shoulder, foot] = [LAYOUT.PLAYER_Y - 1, LAYOUT.PLAYER_Y, LAYOUT.PLAYER_Y + LAYOUT.COLLISION_V]
-  const right: Point[] = [
-    [nose, tip],
-    [nose, shoulder],
-    [wide, shoulder],
-    [wide, foot],
-  ]
-  const left = right.map(([dx, y]): Point => [-dx, y]).reverse()
-  return [...right, ...left].map(([dx, y]) => [x + dx, y])
-}
+/** The wing tips are outside. */
+const hull = (centre: number) =>
+  box(centre - HITBOX.PLAYER_HALF_WIDTH, LAYOUT.PLAYER_Y, 2 * HITBOX.PLAYER_HALF_WIDTH + 1, LAYOUT.PLAYER_HEIGHT)
 
-export function outlines(state: GameState): Outline[] {
+/** `duel` leaves only your ship and the shots at it. */
+export function outlines(state: GameState, duel = false): Outline[] {
   const found: Outline[] = []
   for (const e of state.entities) {
+    if (duel && e.kind !== 'bullet') continue
     if (e.kind === 'alien' && e.alive) {
       found.push({ shape: tall(e.x, e.y, HITBOX.ALIEN_WIDTH), ink: BOX_INKS.alien })
       if (e.beamUntil != null) {
@@ -61,27 +52,21 @@ export function outlines(state: GameState): Outline[] {
   return found
 }
 
-/** The last update, moved back to the moment the picture shows. */
-export function gliding(before: GameState | undefined, state: GameState, t: number): GameState {
+/** The game glides ships and aliens itself before it draws them. Shots glide as it draws. */
+export function gliding(before: GameState | null | undefined, state: GameState, t = 1): GameState {
   if (!before || before.tick + 1 !== state.tick) return state
-  const back = <T extends { x: number; y?: number }>(now: T, was: T | undefined): T =>
-    was
-      ? {
-          ...now,
-          x: was.x + (now.x - was.x) * t,
-          ...(now.y !== undefined && was.y !== undefined && { y: was.y + (now.y - was.y) * t }),
-        }
-      : now
   const were = new Map(before.entities.map((e) => [e.id, e]))
   return {
     ...state,
-    entities: state.entities.map((e) => (e.kind === 'barrier' ? e : back(e, were.get(e.id) as typeof e | undefined))),
-    players: Object.fromEntries(Object.entries(state.players).map(([id, p]) => [id, back(p, before.players[id])])),
+    entities: state.entities.map((e) => {
+      const was = were.get(e.id)
+      return e.kind === 'bullet' && was?.kind === 'bullet' ? { ...e, y: was.y + (e.y - was.y) * t } : e
+    }),
   }
 }
 
 /** Keeps an overlay on the game's own canvas. */
-export function drawBoxes(overlay: HTMLCanvasElement, state: GameState | undefined) {
+export function drawBoxes(overlay: HTMLCanvasElement, state: GameState | undefined, duel = false) {
   const board = document.querySelector('[data-testid="game-canvas"]')
   const ctx = overlay.getContext('2d')
   if (!ctx) return
@@ -99,7 +84,7 @@ export function drawBoxes(overlay: HTMLCanvasElement, state: GameState | undefin
   const row = (at.height / state.config.height) * ratio
   ctx.translate(at.left * ratio, at.top * ratio)
   ctx.lineWidth = Math.max(1, 1.5 * ratio)
-  for (const { shape, ink } of outlines(state)) {
+  for (const { shape, ink } of outlines(state, duel)) {
     ctx.strokeStyle = ink
     ctx.beginPath()
     for (const [x, y] of shape) ctx.lineTo(x * cell, y * row)

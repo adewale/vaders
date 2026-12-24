@@ -26,7 +26,7 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
     title: 'After a match',
     rows: [
       ['R', 'Play again, or vote for a rematch'],
-      ['M', 'Main menu'],
+      ['M', 'Main menu. Here it leaves the sounds alone'],
     ],
   },
   {

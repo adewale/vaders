@@ -381,7 +381,8 @@ dialog::backdrop { background: #0a0818d9; }
 .number small { color: var(--pale); font-size: 14px; }
 .number button { text-align: center; }
 @media (pointer: coarse) {
-  .pad { display: flex; flex: 1 1 100%; }
+  /* In reach of both thumbs, with both games in sight above. */
+  .pad { display: flex; position: fixed; inset: auto 0 0; z-index: 3; padding: 8px var(--gutter) calc(8px + env(safe-area-inset-bottom)); background: var(--ink); }
   .pad button { min-height: 56px; }
   .by-key { display: none; }
   .by-touch { display: inline; }
@@ -523,6 +524,9 @@ summary { min-height: 44px; font-weight: 700; cursor: pointer; }
   .waves > div { grid-template-columns: repeat(4, 1fr); }
   .wave-title { grid-row: 1; }
   .wave-title p { min-height: 0; }
+}
+/* Nine rooms and two tools no longer fit on one line. */
+@media (max-width: 1240px) {
   .tools { flex-wrap: wrap; }
   .rooms { flex-basis: 100%; margin-inline: calc(-1 * var(--gutter)); padding-inline: calc(var(--gutter) - 14px); }
   .see { order: -1; padding-block: 8px; }

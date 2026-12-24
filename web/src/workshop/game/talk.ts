@@ -88,7 +88,7 @@ export type FromFrame =
   | { ready: true; shown: boolean }
   | { report: Report }
   | { beat: Beat }
-  | { focus: [x: number, y: number] }
+  | { focus: [x: number, y: number, floor: number] }
   | { tookOver: true }
   | { pressed: 'pause' | 'step' | 'escape' }
 

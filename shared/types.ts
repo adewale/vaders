@@ -52,7 +52,7 @@ export const LAYOUT = {
 
 export const HITBOX = {
   PLAYER_HALF_WIDTH: 2, // The hull, 5 of the drawing's 7 columns. Wing tips are safe.
-  PLAYER_NOSE_HALF_WIDTH: 1, // Only these columns are filled in the top row
+  DIVE_HALF_WIDTH: 3, // How far off centre a diver still touches a ship. Beyond it, only empty corners overlap.
   ALIEN_WIDTH: 7, // Left-edge based, full sprite width
   ALIEN_HEIGHT: 2, // Full sprite height (used in alien-barrier collision)
   UFO_WIDTH: 7, // Left-edge based, full sprite width
@@ -289,14 +289,10 @@ export function applyPlayerInput(currentX: number, input: { left: boolean; right
 /**
  * Check if a bullet hits a player.
  * Player.x is the CENTER of a 7-wide drawing. A near miss must look like one,
- * so the wing tips don't count, and the shoulders count only once the shot
- * has passed the empty corner above them.
+ * so the wing tips don't count, and neither does the empty row above the nose.
  */
 export function checkPlayerHit(bX: number, bY: number, pX: number, pY: number): boolean {
-  const across = Math.abs(Math.floor(bX) - pX)
-  if (across > HITBOX.PLAYER_HALF_WIDTH) return false
-  const top = across > HITBOX.PLAYER_NOSE_HALF_WIDTH ? pY : pY - 1
-  return bY >= top && bY < pY + LAYOUT.COLLISION_V
+  return Math.abs(Math.floor(bX) - pX) <= HITBOX.PLAYER_HALF_WIDTH && bY >= pY && bY < pY + LAYOUT.PLAYER_HEIGHT
 }
 
 /**

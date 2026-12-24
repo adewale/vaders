@@ -3646,8 +3646,6 @@ describe('collision edge cases', () => {
     it('alien one row above invasion threshold still triggers game over via GAME_OVER_Y check', () => {
       // alien.y = PLAYER_Y - ALIEN_HEIGHT - 1 = 31 - 2 - 1 = 28
       // GAME_OVER_Y = 28, so aliensReachedBottom check (28 >= 28) triggers game_over
-      // This demonstrates there are TWO game-over paths: invasion (section 4) and
-      // aliensReachedBottom (section 7). The GAME_OVER_Y check is more aggressive.
       const { state, players } = createTestPlayingState(1, {
         aliens: [createTestAlien('alien1', 50, LAYOUT.PLAYER_Y - LAYOUT.ALIEN_HEIGHT - 1)],
       })
@@ -3689,8 +3687,21 @@ describe('collision edge cases', () => {
       expect(hasEvent(result.events, 'invasion')).toBe(true)
     })
 
-    it('invasion check only happens on alien move ticks', () => {
-      // Place alien at invasion threshold, but tick is NOT a move interval
+    it('says so when a marching fleet lands with ships left', () => {
+      const { state, players } = createTestPlayingState(1, {
+        aliens: [createTestAlien('alien1', LAYOUT.ALIEN_MAX_X, LAYOUT.GAME_OVER_Y - 1)],
+      })
+      state.alienDirection = 1
+      state.tick = DEFAULT_CONFIG.baseAlienMoveIntervalTicks - 1
+
+      const { state: over, events } = gameReducer(state, { type: 'TICK' })
+
+      expect(over).toMatchObject({ status: 'game_over', result: 'defeat', ending: 'invaded' })
+      expect(over.players[players[0].id].lives).toBeGreaterThan(0)
+      expect(events.map((e) => e.type === 'event' && e.name)).toEqual(['invasion', 'game_over'])
+    })
+
+    it('lands on any tick, not only when the fleet steps', () => {
       const { state, players } = createTestPlayingState(1, {
         aliens: [createTestAlien('alien1', 50, LAYOUT.PLAYER_Y - LAYOUT.ALIEN_HEIGHT)],
       })
@@ -3698,12 +3709,6 @@ describe('collision edge cases', () => {
 
       const result = gameReducer(state, { type: 'TICK' })
 
-      // Invasion NOT checked because it's inside the alien movement block
-      // which only runs on alienMoveIntervalTicks
-      // But GAME_OVER_Y check happens in section 7 (end conditions)
-      // The end condition check: aliensReachedBottom = aliens.some(a.y >= GAME_OVER_Y)
-      // GAME_OVER_Y = 28, alien at y = 31 - 2 = 29, 29 >= 28 is true
-      // So this WILL trigger game_over via section 7 even on non-move ticks
       expect(result.state.status).toBe('game_over')
       expect(hasEvent(result.events, 'game_over')).toBe(true)
     })
@@ -4196,10 +4201,7 @@ describe('boundary conditions', () => {
       ] as const) {
         const { state, players } = createTestPlayingState(1)
         state.players[players[0].id].x = x
-        state.entities = [
-          createTestBullet('ab1', column, LAYOUT.PLAYER_Y, null, 1),
-          createTestAlien('a1', 20, 5),
-        ]
+        state.entities = [createTestBullet('ab1', column, LAYOUT.PLAYER_Y, null, 1), createTestAlien('a1', 20, 5)]
         expect(gameReducer(state, { type: 'TICK' }).state.players[players[0].id].alive).toBe(alive)
       }
     })
@@ -5327,15 +5329,15 @@ describe('Collision Detection Property-Based Tests', () => {
       // Collision and visual share the same bottom
       expect(alienCollisionRegion.yMax).toBe(alienVisualRegion.yMax)
 
-      // PLAYER: collision [pX-2, pX+3) x {pY, pY+1}, and the nose from pY-1
+      // PLAYER: collision [pX-2, pX+3) x {pY, pY+1}
       //         rendered at [pX-3, pX+4) x [pY, pY+2) = {pY, pY+1}
       const pX = 60,
         pY = LAYOUT.PLAYER_Y
       const playerCollisionRegion = {
         xMin: pX - HITBOX.PLAYER_HALF_WIDTH,
         xMax: pX + HITBOX.PLAYER_HALF_WIDTH + 1,
-        yMin: pY - (LAYOUT.COLLISION_V - 1),
-        yMax: pY + (LAYOUT.COLLISION_V - 1) + 1,
+        yMin: [pY - 1, pY].find((y) => checkPlayerHit(pX, y, pX, pY)),
+        yMax: pY + LAYOUT.PLAYER_HEIGHT,
       }
       const playerVisualRegion = {
         xMin: pX - 3,
@@ -5348,8 +5350,8 @@ describe('Collision Detection Property-Based Tests', () => {
       expect(playerCollisionRegion.xMin).toBe(playerVisualRegion.xMin + 1)
       expect(playerCollisionRegion.xMax).toBe(playerVisualRegion.xMax - 1)
 
-      // Y alignment: collision extends 1 row ABOVE visual
-      expect(playerCollisionRegion.yMin).toBe(playerVisualRegion.yMin - 1)
+      // Y alignment: exactly the rows it is drawn in
+      expect(playerCollisionRegion.yMin).toBe(playerVisualRegion.yMin)
       expect(playerCollisionRegion.yMax).toBe(playerVisualRegion.yMax)
     })
 
@@ -5408,13 +5410,13 @@ describe('Collision Detection Property-Based Tests', () => {
       //   - Next tick: bullet at y=11, collision against alien at y=11: abs(11-11)=0, HIT
       //   - The "visual miss" frame is the problem, not the Y tolerance asymmetry
 
-      // Verify same analysis for player
+      // The player's ship is stricter: only the rows it is drawn in
       const pX = 60,
         pY = LAYOUT.PLAYER_Y
-      const hitPlayerAbove = checkPlayerHit(pX, pY - 1, pX, pY)
+      const missPlayerAbove = checkPlayerHit(pX, pY - 1, pX, pY)
       const hitPlayerBottom = checkPlayerHit(pX, pY + 1, pX, pY)
       const missPlayerBelow = checkPlayerHit(pX, pY + 2, pX, pY)
-      expect(hitPlayerAbove).toBe(true) // 1 row above sprite = HIT (extra)
+      expect(missPlayerAbove).toBe(false) // Above the sprite = MISS
       expect(hitPlayerBottom).toBe(true) // Sprite bottom row = HIT
       expect(missPlayerBelow).toBe(false) // Below sprite = MISS
 

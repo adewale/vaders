@@ -147,7 +147,11 @@ export class LocalRoom {
     this.sync()
   }
 
+  /** Shots are ignored before this tick. */
+  deafUntil = 0
+
   hear(message: ClientMessage) {
+    if (message.type === 'shoot' && this.state.tick < this.deafUntil) return
     // As in a real room, any sign of play carries on a paused match.
     if (
       this.state.paused &&
@@ -259,6 +263,8 @@ export class LocalRoom {
   /** Swap the match for another moment, for a scene that plays again and again. */
   restage(state: GameState) {
     this.queue = []
+    // A press the last scene kept back can still arrive. It isn't for this one.
+    this.deafUntil = state.tick + 6
     this.state = state
     this.sync()
   }

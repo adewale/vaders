@@ -645,19 +645,6 @@ function tickReducer(state: GameState): ReducerResult {
         }
       }
     }
-
-    // Game over if aliens reach player level (invasion)
-    for (const alien of liveAliens) {
-      if (!alien.flight && alien.y + HITBOX.ALIEN_HEIGHT >= LAYOUT.PLAYER_Y) {
-        // Invasion! Game over regardless of lives
-        next.status = 'game_over'
-        next.result = 'defeat'
-        next.ending = 'invaded'
-        next.lives = 0
-        events.push({ type: 'event', name: 'invasion', data: undefined })
-        return { state: next, events, persist: true }
-      }
-    }
   }
 
   if (next.chapter) moveRaid(next, aliens, scaled.attackPace)
@@ -900,7 +887,6 @@ function tickReducer(state: GameState): ReducerResult {
   }
 
   // 7. Check end conditions
-  // Note: invasion game-over is checked in step 2 (alien movement)
   // Include shards born during collision resolution, absent from liveAliens.
   const allAliensKilled = !next.entities.some((e) => e.kind === 'alien' && e.alive)
 
@@ -937,6 +923,8 @@ function tickReducer(state: GameState): ReducerResult {
     next.status = 'game_over'
     next.result = 'defeat'
     next.ending = allPlayersOutOfLives ? 'lives' : 'invaded'
+    // A landing ends the run whatever lives are left, so say that it did.
+    if (next.ending === 'invaded') events.push({ type: 'event', name: 'invasion', data: undefined })
     // B6: Ensure lives reflects actual state at game_over
     next.lives = 0
     events.push({ type: 'event', name: 'game_over', data: { result: 'defeat' } })

@@ -161,9 +161,10 @@ describe('Play', () => {
     const before = newMatch(match, 1)
     const after = structuredClone(before)
     after.tick++
-    for (const a of aliens({ state: after })) a.x += 2
-    const [half] = aliens({ state: gliding(before, after, 0.5) })
-    expect(half.x).toBe(aliens({ state: before })[0].x + 1)
+    const shot = (y: number) => ({ kind: 'bullet', id: 'ab_1', ownerId: null, x: 9, y, dy: 1 }) as const
+    before.entities.push(shot(20))
+    after.entities.push(shot(21))
+    expect(gliding(before, after, 0.5).entities.at(-1)).toMatchObject({ x: 9, y: 20.5 })
     expect(gliding(undefined, after, 0.5)).toBe(after)
   })
 
@@ -237,6 +238,33 @@ describe('Feel', () => {
     expect(wide).toHaveLength(2)
     for (const [i, { at }] of trick.falling!.entries()) expect(Math.abs(wide[i] - at)).toBeLessThan(5)
     expect(play(number!.game)).toEqual([])
+  })
+})
+
+describe('Feel, with a player at the keys', () => {
+  it('still sends the shots, aimed at where the ship is heading', () => {
+    for (const id of ['shield', 'held-through', 'screen-shake']) {
+      const trick = trickById(id)
+      const room = new LocalRoom(stage(newMatch({ wave: 1, crew: 1, from: 'start' }, 7), trick, 500), match, () => {})
+      room.hear({ type: 'input', held: { left: false, right: true } })
+      for (let t = 0; t < trick.lap && !room.lost; t++) {
+        drop(room.state, trick, t, 1)
+        room.tick()
+      }
+      expect(room.lost, id).toBe(1)
+    }
+  })
+
+  it('ignores a shot kept back from the scene before', () => {
+    const room = new LocalRoom(newMatch({ wave: 1, crew: 1, from: 'start' }, 7), match, () => {})
+    const shots = () => room.state.entities.filter((e) => e.kind === 'bullet' && e.dy === -1).length
+    room.restage(stage(newMatch({ wave: 1, crew: 1, from: 'start' }, 7), trickById('hold-to-fire'), 500))
+    room.hear({ type: 'shoot' })
+    for (let i = 0; i < 9; i++) room.tick()
+    expect(shots()).toBe(0)
+    room.hear({ type: 'shoot' })
+    room.tick()
+    expect(shots()).toBe(1)
   })
 })
 

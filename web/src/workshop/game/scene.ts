@@ -2,10 +2,10 @@
 import { createKillStreak } from '../../../../client-core/src/audio/killStreak'
 import { FEEL } from '../../../../shared/feel'
 import { type GameState, LAYOUT } from '../../../../shared/types'
-import { shakeNow } from '../../renderer/canvasRenderer'
+import { resetEffects, shakeNow } from '../../renderer/canvasRenderer'
 import { ME, newMatch } from './room'
 import { knobs, live } from './socket'
-import { type Beat, drop, type Finger, stage, trickById } from './tricks'
+import { type Beat, drop, type Finger, stage, trickById, TRICKS } from './tricks'
 
 const SEED = 7
 const SHOWN_MS = FEEL.shotShownMs
@@ -56,9 +56,9 @@ export function createScene(hold: Hold) {
   function take(key: Finger, down: boolean) {
     if (knobs.feel?.demo && !taken) {
       if (!down) return
-      for (const old of [...fingers]) finger(old, false)
+      begin()
       taken = true
-      at = 0
+      if (key === ' ' && live.room) live.room.deafUntil = 0
     }
     finger(key, down)
   }
@@ -68,6 +68,7 @@ export function createScene(hold: Hold) {
     const { room } = live
     const { feel } = knobs
     if (!feel) return
+    for (const { number } of TRICKS) number?.set(number.game, room?.state)
     const { number } = trickById(feel.trick)
     number?.set(
       feel.without ? (number.without ?? feel.amount ?? number.game) : (feel.amount ?? number.game),
@@ -90,6 +91,7 @@ export function createScene(hold: Hold) {
     at = 0
     before = undefined
     streak = createKillStreak()
+    resetEffects()
     // A jump in time tells the game that this is a new match, not the next moment of the last.
     room.restage(stage(newMatch({ wave: 1, crew: 1, from: 'start' }, SEED), trick, room.state.tick + 60))
     tune()
@@ -109,8 +111,9 @@ export function createScene(hold: Hold) {
       if (demo) begin()
       else at = 0
     }
+    const way = demo ? undefined : Number(fingers.has('ArrowRight')) - Number(fingers.has('ArrowLeft'))
+    drop(room.state, trick, at, way)
     if (demo) {
-      drop(room.state, trick, at)
       for (const [tick, key, down] of trick.fingers) if (tick === at) finger(key, down)
     }
     return { ...look(room.state), at: at++ }
@@ -144,7 +147,8 @@ export function createScene(hold: Hold) {
     return seen
   }
 
-  return { beat, take, tune }
+  const flying = () => !!knobs.feel && (taken || !knobs.feel.demo)
+  return { beat, take, tune, flying }
 }
 
 /**

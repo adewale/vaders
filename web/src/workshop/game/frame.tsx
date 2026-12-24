@@ -7,6 +7,7 @@ import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, type GameState, LAYOUT } from '../.
 import { chapterWave, fleetRush } from '../../../../shared/chapter'
 import { getScaledConfig } from '../../../../worker/src/game/scaling'
 import page from '../../../index.html?raw'
+import { drawnState } from '../../renderer/canvasRenderer'
 import { frameAt } from '../../router'
 import { drawBoxes, gliding } from './boxes'
 import { ME, running } from './room'
@@ -87,6 +88,8 @@ for (const store of ['localStorage', 'sessionStorage'] as const) {
 
 // The game's own page styles, so a change to them shows here too.
 document.head.insertAdjacentHTML('beforeend', page.match(/<style>[\s\S]*?<\/style>/)?.[0] ?? '')
+// Most of the keys in the hints do nothing in a scene.
+if (plan.feel) document.head.insertAdjacentHTML('beforeend', '<style>.key-hints { visibility: hidden }</style>')
 
 // Silent until the workshop's own Sound box is ticked.
 const Speakers = window.AudioContext
@@ -171,17 +174,19 @@ function beat() {
   })
 }
 let focus = ''
-/** Where the ship starts, so the page can look closer. The board moves with the style. */
+/** Where the page should look closer, and how low it may. The board moves with the style. */
 function aim() {
   const board = document.querySelector('[data-testid="game-canvas"]')
   if (!board || !knobs.feel) return
   const at = board.getBoundingClientRect()
   const { width, height } = DEFAULT_CONFIG
-  const x = at.left + (((trickById(knobs.feel.trick).x ?? width / 2) + 0.5) / width) * at.width
+  const trick = trickById(knobs.feel.trick)
+  const eye = scene.flying() ? live.room?.state.players[ME].x : (trick.eye ?? trick.x)
+  const x = at.left + (((eye ?? width / 2) + 0.5) / width) * at.width
   const y = at.top + (LAYOUT.PLAYER_Y / height) * at.height
   if (focus === `${x} ${y}`) return
   focus = `${x} ${y}`
-  tell({ focus: [x, y] })
+  tell({ focus: [x, y, at.bottom] })
 }
 
 // ─── The Clock ───────────────────────────────────────────────────────────────
@@ -250,14 +255,20 @@ if (!screen && !plan.feel) {
 const overlay = document.createElement('canvas')
 overlay.id = 'boxes'
 overlay.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9'
-function watchBoxes() {
+function paintBoxes() {
   if (!knobs.boxes) return overlay.remove()
   if (!overlay.isConnected) document.body.append(overlay)
-  const { seen } = live
-  const shown = seen && Math.min(1, (performance.now() - seen.at) / seen.state.config.tickIntervalMs)
-  drawBoxes(overlay, seen && gliding(seen.before, seen.state, shown ?? 1))
-  requestAnimationFrame(watchBoxes)
+  const drawn = drawnState()
+  drawBoxes(overlay, drawn && gliding(drawn.prevState, drawn.state, drawn.lerpT), !!knobs.feel)
 }
+// Right after the game draws, so the boxes are never a picture behind.
+const nextFrame = window.requestAnimationFrame.bind(window)
+window.requestAnimationFrame = (draw) =>
+  nextFrame((now) => {
+    const was = drawnState()
+    draw(now)
+    if (knobs.boxes && drawnState() !== was) paintBoxes()
+  })
 
 window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => {
   if (source !== window.parent) return
@@ -271,7 +282,7 @@ window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => 
     const { look, calm, endless, repeat, wave, skill } = knobs
     if (live.room) live.room.match = { ...live.room.match, endless, repeat, wave, skill }
     if (was.autopilot && !knobs.autopilot) letGo()
-    if (knobs.boxes && !was.boxes) watchBoxes()
+    if (knobs.boxes !== was.boxes || look !== was.look) paintBoxes()
     if (knobs.sound !== was.sound) listen()
     if (look !== was.look) {
       kept.set(STYLE, look)

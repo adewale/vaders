@@ -13,6 +13,8 @@ interface FrameProps {
   label: string
   /** How far in to look at the ship. */
   zoom?: number
+  /** Keep looking at it as it moves. */
+  follow?: boolean
   onReport?: (report: Report) => void
   onTookOver?: () => void
   onPressed?: (what: 'pause' | 'step' | 'escape') => void
@@ -70,6 +72,7 @@ function Game({
   scale,
   label,
   zoom = 1,
+  follow,
   onOpened,
   onReport,
   onTookOver,
@@ -79,7 +82,7 @@ function Game({
 }: FrameProps & { scale: number; onOpened?: (which: Opened, shown: boolean) => void }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
-  const [[x, y], setFocus] = useState([0, 0])
+  const [[x, y, floor], setFocus] = useState([0, 0, 0])
   const { width, height } = DEVICES[plan.device]
   // A change of mind about the plan is a new run, so this address never changes.
   const src = useMemo(() => `workshop-game.html${planToHash(plan)}`, [plan])
@@ -108,6 +111,11 @@ function Game({
     if (ready && knobs) frame.current?.contentWindow?.postMessage({ knobs } satisfies ToFrame, '*')
   }, [ready, knobs])
 
+  // Look no further than the edges of the window and the bottom of the board.
+  const [wide, high] = [width / zoom, height / zoom]
+  const left = Math.max(0, Math.min(width - wide, x - wide / 2))
+  const top = Math.min(floor - high, y - high * (zoom > 3 ? 0.56 : 0.66))
+
   return (
     <iframe
       ref={frame}
@@ -120,7 +128,8 @@ function Game({
       height={height}
       data-ready={ready}
       style={{
-        transform: `scale(${scale * zoom})${zoom > 1 ? ` translate(${width / 2 / zoom - x}px, ${(height * 0.66) / zoom - y}px)` : ''}`,
+        transform: `scale(${scale * zoom})${zoom > 1 ? ` translate(${-left}px, ${-top}px)` : ''}`,
+        transition: follow ? 'transform 0.12s linear' : undefined,
       }}
     />
   )

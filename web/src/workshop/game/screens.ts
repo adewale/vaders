@@ -59,6 +59,13 @@ function results(crew: number, over: Partial<GameState> = {}): GameState {
   return { ...state, status: 'game_over', result: 'defeat', ending: 'lives', score: 6420, ...over }
 }
 
+/** The fleet reached the ground while the pilot still had two ships. */
+function landed(): GameState {
+  const state = results(1, { ending: 'invaded' })
+  for (const p of Object.values(state.players)) Object.assign(p, { lives: 2, lastHit: 'shot', losses: { shot: 1 } })
+  return state
+}
+
 const others = (state: GameState) => Object.values(state.players).filter((p) => p.id !== ME)
 const solo = () => playedFor(330, { wave: 2, crew: 1, from: 'title' })
 /** Bots like to share a lane. Give each its own, so every ship can be seen. */
@@ -335,6 +342,14 @@ export const SCREENS: { title: string; list: GameScreen[] }[] = [
         note: 'Your score and what stood out.',
         state: () => results(1),
         words: 'score',
+      },
+      {
+        id: 'results-landed',
+        shows: 'GAME OVER',
+        name: 'Game over, aliens landed',
+        note: 'One landing ends the run, even with ships left. The screen says so.',
+        state: () => landed(),
+        words: 'invasion invaded score',
       },
       {
         id: 'results-team',

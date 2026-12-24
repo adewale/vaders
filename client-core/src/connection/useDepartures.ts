@@ -18,15 +18,16 @@ export function departureText(gone: Pick<Player, 'name' | 'slot'>[]): string {
 }
 
 /** "Alex left the game", for three seconds. */
-export function useDepartures(state: GameState | null, playerId: string | null): string {
+export function useDepartures(prev: GameState | null, state: GameState | null, playerId: string | null): string {
   const [notice, setNotice] = useState<{ text: string } | null>(null)
   // Two updates can arrive between redraws, so compare with the last one drawn.
+  // On the first draw there is none, and the update before has to do.
   const drawn = useRef<GameState | null>(null)
   useEffect(() => {
-    const text = departureText(departed(drawn.current, state).filter((p) => p.id !== playerId))
+    const text = departureText(departed(drawn.current ?? prev, state).filter((p) => p.id !== playerId))
     drawn.current = state
     if (text) setNotice({ text })
-  }, [state, playerId])
+  }, [prev, state, playerId])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(null), SHOWN_MS)

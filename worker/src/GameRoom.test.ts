@@ -247,9 +247,7 @@ async function refusal(gameRoom: GameRoom) {
   })
   try {
     // Node has no Response with status 101.
-    await gameRoom
-      .fetch(new Request('https://internal/ws', { headers: { Upgrade: 'websocket' } }))
-      .catch(() => {})
+    await gameRoom.fetch(new Request('https://internal/ws', { headers: { Upgrade: 'websocket' } })).catch(() => {})
   } finally {
     vi.unstubAllGlobals()
   }
@@ -1133,6 +1131,25 @@ describe('WebSocket Close Handling', () => {
     } finally {
       logSpy.mockRestore()
     }
+  })
+
+  it('tells the players that the aliens landed when ships were left', async () => {
+    const { gameRoom, ctx } = await createInitializedGameRoom()
+    const ws = createMockWebSocket()
+    ctx._webSockets.push(ws)
+    await joinPlayer(gameRoom, ws, 'Solo')
+    await gameRoom.webSocketMessage(ws as any, JSON.stringify({ type: 'start_solo' }))
+    const room = gameRoom as unknown as { game: GameState }
+    for (let i = 0; i < 900 && room.game.status !== 'playing'; i++) await gameRoom.alarm()
+    const alien = room.game.entities.find((e) => e.kind === 'alien')!
+    alien.y = LAYOUT.GAME_OVER_Y
+    ws.send.mockClear()
+    await gameRoom.alarm()
+    const sent = ws.send.mock.calls.map(([line]) => JSON.parse(line as string))
+    expect(sent).toContainEqual(expect.objectContaining({ type: 'event', name: 'invasion' }))
+    const last = sent.filter((m) => m.type === 'sync').at(-1)
+    expect(last.state).toMatchObject({ status: 'game_over', ending: 'invaded' })
+    expect(Object.values<{ lives: number }>(last.state.players)[0].lives).toBe(3)
   })
 
   it('tells a forfeit apart from a defeat in the log', async () => {

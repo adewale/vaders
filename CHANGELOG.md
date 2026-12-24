@@ -9,7 +9,8 @@ All notable changes to Vaders are documented in this file.
 - Hold Space to keep firing. Before, every shot took its own press.
 - When you press both arrows, the newest one wins. Before, the ship stopped.
 - Fixed: a key you held was ignored after your ship returned, and at the start of every wave.
-- Only the hull can be hit: five of the drawing's seven columns, with a narrower nose. The wing tips are safe.
+- Only the hull can be hit: five of the drawing's seven columns, in the two rows it is drawn in. The wing tips and the empty row above the nose are safe.
+- A diving alien touches you only where the drawings meet: up to three columns off centre. Before, it was six.
 - A new ship is protected for one second instead of half a second.
 - Your shot and its flash appear as you press, without waiting for the server.
 - Quick kills ring one note higher each time.

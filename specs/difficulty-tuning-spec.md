@@ -523,8 +523,9 @@ The square keeps the first half of a wave near its base speed.
   fire as well, it outweighed the flagship by more than it does now.
 - **Solo fire is 0.5x, not 1x.** A lone ship has nobody to draw shots away or
   to fight on while it respawns.
-- **Only the hull can be hit**: five of the drawing's seven columns. This is a
-  rule of the game and not part of the config, so older configs are easier than
+- **Only the hull can be hit**: five of the drawing's seven columns, and not the
+  empty row above it. Divers hit up to three columns off centre, where the
+  drawings still meet. This is a rule of the game and not part of the config, so older configs are easier than
   they were when they were measured.
 - **A new ship is protected for one second.** With half a second, between a
   fifth and a quarter of co-op deaths came within 2.5 seconds of the last one.

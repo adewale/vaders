@@ -49,9 +49,11 @@ export interface Trick {
   lap: number
   /** Where the ship starts. */
   x?: number
+  /** Where to look, if not at the ship. */
+  eye?: number
   fingers: [tick: number, key: Finger, down: boolean][]
-  /** Enemy shots that reach the ship's row at this tick, this far from its centre or at this column. */
-  falling?: { at: number; dx?: number; x?: number }[]
+  /** Enemy shots that reach the ship's row at this tick, this far from where it started. */
+  falling?: { at: number; dx: number }[]
   /** How far in to look. 1 shows the whole game. */
   zoom: number
   boxes?: boolean
@@ -94,13 +96,7 @@ const steps = (from: number, to: number, by: number) =>
   Array.from({ length: Math.round((to - from) / by) + 1 }, (_, i) => from + i * by)
 
 function hull(columns: number) {
-  const half = (columns - 1) / 2
-  const whole = (LAYOUT.PLAYER_WIDTH - 1) / 2
-  // Only the full width fills the empty air above the wings.
-  Object.assign(HITBOX, {
-    PLAYER_HALF_WIDTH: half,
-    PLAYER_NOSE_HALF_WIDTH: half >= whole ? half : Math.max(0, half - 1),
-  })
+  Object.assign(HITBOX, { PLAYER_HALF_WIDTH: (columns - 1) / 2 })
 }
 
 export const TRICKS: Trick[] = [
@@ -136,6 +132,7 @@ export const TRICKS: Trick[] = [
     words: 'direction both arrows movement',
     lap: 165,
     x: 64,
+    eye: 72,
     fingers: [
       [10, 'ArrowRight', true],
       [36, 'ArrowLeft', true],
@@ -146,7 +143,7 @@ export const TRICKS: Trick[] = [
       [114, 'ArrowRight', false],
       [140, 'ArrowLeft', false],
     ],
-    zoom: 1.6,
+    zoom: 1.88,
     lanes: [left, right, where(48, 96)],
     result: {
       name: 'Stood still with a key down',
@@ -160,22 +157,23 @@ export const TRICKS: Trick[] = [
     title: 'A new ship obeys the key you are already holding',
     note: 'Without it, a new ship ignores that key until you let go and press again.',
     words: 'respawn stuck ignore',
-    lap: 150,
-    x: 70,
+    lap: 120,
+    x: 40,
+    eye: 62,
     fingers: [
       [4, 'ArrowRight', true],
-      [130, 'ArrowRight', false],
+      [82, 'ArrowRight', false],
     ],
-    falling: [{ at: 14, x: 80 }],
-    zoom: 1.6,
-    lanes: [right, where(62, 116), hits],
+    falling: [{ at: 14, dx: 10 }],
+    zoom: 1.88,
+    lanes: [right, where(36, 92), hits],
     result: {
       name: 'From new ship to first move',
       of(lap, over) {
         const back = lap.findIndex((b, i) => i > 0 && b.x !== undefined && lap[i - 1].x === undefined)
         if (back < 0) return '–'
         const move = lap.findIndex((b, i) => i > back && b.x !== lap[back].x)
-        return move < 0 ? (over || lap.length - back > 45 ? 'Never' : '–') : seconds(move - back)
+        return move < 0 ? (over || lap.length - back > 35 ? 'Never' : '–') : seconds(move - back)
       },
     },
   },
@@ -222,14 +220,14 @@ export const TRICKS: Trick[] = [
       name: 'From press to picture',
       of(lap) {
         const waits = lap.flatMap((b) => b.shown ?? [])
-        return waits.length ? round(Math.round(waits.reduce((a, b) => a + b) / waits.length), 'ms') : '–'
+        return waits.length ? round(Math.round(waits.reduce((a, b) => a + b) / waits.length / 10) * 10, 'ms') : '–'
       },
     },
     number: {
       name: 'To the server and back, in both games',
       options: steps(0, 300, 25),
       game: 150,
-      note: 'A long way from the server.',
+      note: 'A long way from the server. The game’s own beat adds to it.',
       say: (ms) => round(ms, 'ms'),
       set: () => {},
     },
@@ -332,8 +330,8 @@ export const TRICKS: Trick[] = [
       { at: 25, dx: 0 },
       { at: 115, dx: 0 },
     ],
-    zoom: 1,
-    lanes: [hits, { name: 'Shake', draw: 'line', of: (b) => b.shake, from: 0, to: 8 }],
+    zoom: 2,
+    lanes: [hits, { name: 'Shake', draw: 'line', of: (b) => b.shake, from: 0, to: FEEL.shake }],
     result: { name: 'Furthest', of: (lap) => round(Math.max(0, ...lap.map((b) => b.shake)), 'px') },
     number: {
       name: 'How far',
@@ -350,6 +348,7 @@ export const TRICKS: Trick[] = [
 export const trickById = (id: string) => TRICKS.find((t) => t.id === id) ?? TRICKS[0]
 
 const FALL = 30 // Ticks an enemy shot is in sight before it reaches the ship.
+const EVERY = 60 // Ticks between enemy shots while a player flies.
 
 /** Set the scene, and carry on counting ticks from where the last one stopped. */
 export function stage(fresh: GameState, trick: Trick, from: number): GameState {
@@ -360,14 +359,30 @@ export function stage(fresh: GameState, trick: Trick, from: number): GameState {
   return state
 }
 
-/** Let go of the enemy shots that are due. The fleet's own would only get in the way. */
-export function drop(state: GameState, trick: Trick, now: number) {
+const inside = (x: number) => Math.max(LAYOUT.PLAYER_MIN_X, Math.min(LAYOUT.PLAYER_MAX_X, x))
+
+/**
+ * Let go of the enemy shots that are due. The fleet's own would only get in the way.
+ * `way` is where a player is heading. Their shots keep coming, aimed at where the ship will be.
+ */
+export function drop(state: GameState, trick: Trick, now: number, way?: number) {
   state.entities = state.entities.filter((e) => e.kind !== 'bullet' || e.dy === -1 || e.id.startsWith('scene_'))
-  for (const { at, dx = 0, x = (trick.x ?? 0) + dx } of trick.falling ?? []) {
-    if (now !== Math.max(0, at - FALL)) continue
-    // A shot falls four rows in every five ticks.
-    const y = LAYOUT.PLAYER_Y - Math.round(0.8 * Math.min(at, FALL))
-    const shot: BulletEntity = { kind: 'bullet', id: `scene_${at}`, x, y, ownerId: null, dy: 1 }
-    state.entities.push(shot)
+  const { falling = [] } = trick
+  if (way === undefined) {
+    for (const { at, dx } of falling) {
+      if (now === Math.max(0, at - FALL)) fall(state, (trick.x ?? 0) + dx, Math.min(at, FALL))
+    }
+  } else if (falling.length && now % EVERY === 0) {
+    const { x } = state.players[ME]
+    const { dx } = falling[(now / EVERY) % falling.length]
+    // A shot meant for the end of a demo's run is meant for the ship itself here.
+    fall(state, inside(x + way * FALL) + (Math.abs(dx) > 3 ? 0 : dx), FALL)
   }
+}
+
+/** A shot falls four rows in every five ticks. */
+function fall(state: GameState, x: number, ticks: number) {
+  const y = LAYOUT.PLAYER_Y - Math.round(0.8 * ticks)
+  const shot: BulletEntity = { kind: 'bullet', id: `scene_${state.tick}`, x, y, ownerId: null, dy: 1 }
+  state.entities.push(shot)
 }
