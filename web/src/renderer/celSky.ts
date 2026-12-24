@@ -261,6 +261,9 @@ function smooth({ gl, uniform, textures }: Stage, url: string): void {
 async function fetchArt(url: string) {
   if (art.has(url)) return
   const image = new Image()
+  // In a sandboxed page WebGL only takes images the server shares. Without
+  // that permission the load fails here, and the still painting stands in.
+  image.crossOrigin = 'anonymous'
   image.src = url
   await image.decode()
   art.set(url, image)
