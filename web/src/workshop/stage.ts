@@ -268,6 +268,33 @@ function glyph(ctx: Ctx, char: string, x: number, y: number) {
   else if (char !== ' ') ctx.fillText(char, x + COL / 2, y + ROW / 2 + 1)
 }
 
+const MONO = 'bold 13.3px Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace'
+/** A whole captured screen. A run is a length in cells, an ink, a paper and a set of text styles. */
+export function drawCells(ctx: Ctx, rows: string[], runs: number[], palette: string[]) {
+  const text = [...rows.join('')]
+  const cols = [...rows[0]].length
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, cols * COL, rows.length * ROW)
+  ctx.font = MONO
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  let cell = 0
+  for (let i = 0; i < runs.length; i += 4) {
+    const [length, ink, paper, style] = runs.slice(i, i + 4)
+    for (const end = cell + length; cell < end; cell++) {
+      const [x, y] = [(cell % cols) * COL, Math.floor(cell / cols) * ROW]
+      if (palette[paper]) {
+        ctx.fillStyle = palette[paper]
+        ctx.fillRect(x, y, COL + 0.3, ROW + 0.3)
+      }
+      ctx.fillStyle = palette[ink] || '#fff'
+      ctx.globalAlpha = style & 2 ? 0.6 : 1 // Dim.
+      glyph(ctx, text[cell], x, y)
+      ctx.globalAlpha = 1
+    }
+  }
+}
+
 export function terminal(
   cols: number,
   rows: number,
@@ -282,7 +309,7 @@ export function terminal(
     paint(ctx, tick) {
       ctx.fillStyle = GROUND.terminal
       ctx.fillRect(0, 0, cols * COL, rows * ROW)
-      ctx.font = 'bold 13.3px Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace'
+      ctx.font = MONO
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       const at = over.loop ? tick % over.loop : tick

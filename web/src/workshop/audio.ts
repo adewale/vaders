@@ -21,7 +21,7 @@ export interface Clip {
   seconds: number
 }
 
-export class GalleryAudio {
+export class WorkshopAudio {
   private readonly ctx = new AudioContext()
   private readonly cel = new WebAudioAdapter(this.ctx)
   private readonly classic = new WebAudioAdapter(this.ctx)
@@ -107,6 +107,10 @@ export class GalleryAudio {
     this.source?.stop()
     this.source = null
   }
+
+  /** What the terminal plays for an effect, or for its music. */
+  readonly terminalFile = async (id: WebSoundEvent | 'music'): Promise<AudioBuffer> =>
+    id === 'music' ? this.file(MUSIC_FILE) : this.terminalSound(id)
 
   /** The recording behind an effect. Classic also layers a quiet synth note over some of them. */
   async clip(look: Look, id: WebSoundEvent): Promise<Clip> {

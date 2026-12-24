@@ -158,7 +158,7 @@ Waves 1–3 stay calm. From wave 4 a fleet quickens as it thins (`fleetRush` in 
 - **Rendering**: HTML Canvas (120×36 grid → 960×576px at 8×16px per cell)
 - **Responsive scaling**: Canvas scales to viewport preserving 5:3 aspect ratio
 - **Mobile**: Viewports <600px show "Play on desktop" message (touch controls Phase 3)
-- **Preview page**: `web/gallery.html` + `web/src/gallery/`, served at `/gallery`. Add new sounds to `sounds.ts` and new art to `graphics.ts`
+- **Workshop page**: `web/workshop.html` + `web/src/workshop/`, served at `/workshop`. Add new sounds to `sounds.ts`, art to `graphics.ts`, screens to `game/screens.ts` and wording to `words.ts`. After changing `DEFAULT_DIFFICULTY`, run `cd web && bun run measure:waves`. After changing a terminal screen, run `bun run capture:terminal` there
 - **URL routing**: `/` (launch), `/room/:code` (join), `/solo` (solo), `/?matchmake=true`
 - **Input**: Browser KeyboardEvent → WebInputAdapter → heldKeys tracker → server
 - **Audio**: Web Audio API (user-gesture-gated AudioContext)

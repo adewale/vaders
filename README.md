@@ -199,14 +199,29 @@ bun run dev:client                 # TUI only
 cd web && npx vite                 # Web dev server on localhost:5173
 ```
 
-### Previewing sounds and graphics
+### Workshop: review one part at a time
 
-Run `cd web && npx vite` and open `http://localhost:5173/gallery.html`. The deployed
-game serves the same page at `/gallery`. It names every sound, tune and picture and
-shows the Cel, Classic and terminal versions side by side. Select a picture to
-enlarge it and step through its frames. The page uses the game's own renderers and
-audio, so it always matches the game. A test fails when a new sound or alien has no
-entry in `web/src/gallery/`.
+Run `cd web && npx vite` and open `http://localhost:5173/workshop.html`. The deployed
+game serves the same page at `/workshop`. No server is needed. It has a room for each
+part of the game:
+
+| Room | What is in it |
+|---|---|
+| Play | Any wave in the real game, with an autopilot, slow motion, lag, hit boxes, single attacks on demand, and frame and data rates |
+| Screens | Every menu, lobby, notice, big moment, result and error, in all three styles, on a desktop or a phone |
+| Graphics | Every ship, alien, effect, title and sky, in the Cel, Classic and terminal styles |
+| Sounds | Every effect and tune, and how loud each effect is beside the music |
+| Words | Everything the game says, with the browser and terminal wording side by side |
+| Difficulty | Ships lost in each wave, measured with bots, and what makes a wave hard |
+| Rules | Timings, points, keys, and what changes with the number of players |
+| Colours | Contrast, and which colours a colour-blind player would confuse |
+
+The page uses the game's own code, so it can't fall behind. Tests fail when a new sound
+or alien has no entry in `web/src/workshop/`, or when a listed line of text changes. After
+you change `DEFAULT_DIFFICULTY`, run `cd web && bun run measure:waves` (about ten minutes)
+to measure the waves again. A test reminds you. After you change a terminal screen, run
+`cd web && bun run capture:terminal` to take its picture again. No test can tell that the
+picture is old. The address of a room holds what you set up there, so you can share it.
 
 ### Cross-frontend multiplayer test
 

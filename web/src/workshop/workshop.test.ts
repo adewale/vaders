@@ -1,5 +1,5 @@
-// The page promises every sound and picture. These fail when the game gains one
-// that the page doesn't name.
+// The workshop promises every sound and picture. These fail when the game gains one
+// that the workshop doesn't name.
 import { readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,7 +16,7 @@ const named = new Set<string>([...sounds.map((s) => s.id), ...Object.keys(ALIASE
 const pictures = SECTIONS.flatMap((section) => section.list)
 const ids = new Set(pictures.map((p) => p.id))
 
-describe('the sound and graphics page', () => {
+describe('Sounds and Graphics', () => {
   it('names every sound the browser can play', () => {
     for (const id of [...Object.keys(SAMPLE_FILES), ...Object.keys(cues)]) expect(named).toContain(id)
   })

@@ -4,9 +4,11 @@ All notable changes to Vaders are documented in this file.
 
 ## [Unreleased]
 
-### Sound and graphics preview
+### Workshop
 
-- New page at `/gallery`. It plays every sound and tune, and shows every ship, alien, effect, title and sky in motion, by name, in all three styles.
+- New page at `/workshop` for reviewing one part of the game at a time. Its rooms are Play, Screens, Graphics, Sounds, Words, Difficulty, Rules and Colours.
+- Play runs any wave of the real game in the page, with an autopilot, slow motion, lag, hit boxes and single attacks on demand. Screens opens 33 menus, moments, notices, results and errors, 26 of them in the terminal too.
+- The whole page can be viewed as a colour-blind player would see it.
 - Fixed: Cel drew faint hairlines beside the flagship's wing tips and the mystery saucer.
 
 ### Game speed (both frontends)

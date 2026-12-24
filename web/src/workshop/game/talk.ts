@@ -1,0 +1,72 @@
+// What the workshop page and the game in its frame say to each other.
+import type { Device } from './screens'
+import type { Match } from './room'
+
+/** Fixed for the life of a frame. It travels in the frame's address. */
+export interface Plan {
+  look: 'cel' | 'classic'
+  device: Device
+  /** Turn shaking and other large movements off, as the browser setting does. */
+  calm: boolean
+  screen?: string
+  match?: Match
+}
+
+/** Can change while a match runs. */
+export interface Knobs {
+  look: Plan['look']
+  calm: boolean
+  /** 1 is full speed and 0 is paused. */
+  speed: number
+  /** Milliseconds to the server and back. */
+  lag: number
+  /** How much that varies, as a fraction. */
+  wobble: number
+  boxes: boolean
+  autopilot: boolean
+  sound: boolean
+  /** Lost ships always come back. */
+  endless: boolean
+  /** The same wave comes round again. */
+  repeat: boolean
+  wave: number
+  skill: Match['skill']
+}
+
+export const STRIKES = { dive: 'Dive', hunter: 'Hunter', beam: 'Beam', volley: 'Volley', saucer: 'Saucer' }
+export type Strike = keyof typeof STRIKES
+
+export type ToFrame =
+  | { knobs: Knobs }
+  | { step: true }
+  | { strike: Strike }
+  /** A key pressed on the page, for the game. */
+  | { key: string; down: boolean }
+
+export interface Report {
+  /** No match is on once the player goes back to the menu. */
+  status: string
+  wave: number
+  aliens: number
+  /** Ticks between marching steps right now. Nothing marches between waves, or in a bonus wave. */
+  march?: number
+  /** Enemy shots in the air. */
+  shots: number
+  lives: number
+  /** Your ships lost since the match began. */
+  lost: number
+  score: number
+  /** Ticks of play since the match began. */
+  ticks: number
+  /** Pictures drawn in the last second, and the longest wait between two, in milliseconds. */
+  frames: number
+  wait: number
+  /** Bytes a second the real server would send each player. */
+  data: number
+}
+export type FromFrame =
+  /** `shown` is false when a screen never said what it should. */
+  { ready: true; shown: boolean } | { report: Report } | { tookOver: true } | { pressed: 'pause' | 'step' | 'escape' }
+
+export const planToHash = (plan: Plan) => `#${encodeURIComponent(JSON.stringify(plan))}`
+export const planFromHash = (hash: string): Plan => JSON.parse(decodeURIComponent(hash.slice(1)))

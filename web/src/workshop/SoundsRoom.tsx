@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { WebSoundEvent } from '../adapters/WebAudioAdapter'
+import { type Clip, SLICES, type WorkshopAudio } from './audio'
+import { type Filter, LOOKS, lookName } from './looks'
+import { loudness } from './loudness'
+import { type Sound, SOUNDS, type Tune } from './sounds'
+import type { Look } from './stage'
+
+function Wave({ clip }: { clip?: Clip }) {
+  const edge = (side: 0 | 1) => clip?.shape.map((slice, x) => `${x},${(16 - slice[side] * 14).toFixed(1)}`) ?? []
+  return (
+    <svg viewBox={`0 0 ${SLICES} 32`} preserveAspectRatio="none" aria-hidden="true">
+      {clip && <polygon points={[...edge(1), ...edge(0).reverse()].join(' ')} />}
+    </svg>
+  )
+}
+
+const length = (seconds: number) =>
+  seconds < 0.1 ? `${Math.round(seconds * 1000)}\u00a0ms` : `${seconds.toFixed(1)}\u00a0s`
+
+function SoundButton({ audio, look, sound }: { audio: WorkshopAudio; look: Look; sound: Sound }) {
+  const [clip, setClip] = useState<Clip>()
+  const [plays, setPlays] = useState(0)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    audio.clip(look, sound.id).then(setClip, () => setFailed(true))
+  }, [audio, look, sound])
+  const play = () => {
+    audio.effect(look, sound.id).then(
+      () => setPlays((n) => n + 1),
+      () => setFailed(true),
+    )
+  }
+  // A blank keeps the button's height while the sound loads, so the page can't shift.
+  const seconds = clip ? length(clip.seconds) : '\u00a0'
+  return (
+    <button type="button" className="sound" onClick={play} aria-label={`Play ${sound.name}, ${lookName(look)}`}>
+      <span className="tag">
+        <i className="play" />
+        {lookName(look)}
+        <small>{failed ? 'Could not load' : look === 'cel' && sound.shared ? 'same as Classic' : seconds}</small>
+      </span>
+      <Wave clip={clip} />
+      {plays > 0 && <b key={plays} style={{ animationDuration: `${clip?.seconds ?? 0.5}s` }} />}
+    </button>
+  )
+}
+
+interface SoundsProps {
+  audio: WorkshopAudio
+  groups: typeof SOUNDS
+  music: Tune[]
+  filter: Filter
+  playing: string
+  onToggle: (look: Look, tune: Tune) => void
+}
+
+export function Sounds({ audio, groups, music, filter, playing, onToggle }: SoundsProps) {
+  const looks = LOOKS.filter(({ look }) => filter === 'all' || look === filter)
+  return (
+    <>
+      {groups.length > 0 && (
+        <section id="effects">
+          <h2>Sound effects</h2>
+          {groups.map((group) => (
+            <div key={group.title} className="group">
+              <h3 className="kind">{group.title}</h3>
+              {group.list.map((sound) => (
+                <article key={sound.id} className="row sounds" data-sound={sound.id} data-place={`s-${sound.id}`}>
+                  <div className="name">
+                    <h3>{sound.name}</h3>
+                    <p>{sound.when}</p>
+                  </div>
+                  {looks.map(({ look }) =>
+                    look === 'terminal' && sound.browserOnly ? (
+                      <p key={look} className="same">
+                        Not in the terminal
+                      </p>
+                    ) : (
+                      <SoundButton key={look} audio={audio} look={look} sound={sound} />
+                    ),
+                  )}
+                </article>
+              ))}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {music.length > 0 && (
+        <section id="music">
+          <h2>Music</h2>
+          {music.map((tune) => (
+            <article key={tune.id} className="row sounds" data-tune={tune.id} data-place={`t-${tune.id}`}>
+              <div className="name">
+                <h3>{tune.name}</h3>
+                <p>{tune.when}</p>
+              </div>
+              {looks.map(({ look }) => {
+                const same = look !== 'classic' && tune.same?.[look]
+                if (same) {
+                  return (
+                    <p key={look} className="same">
+                      <span>{lookName(look)}</span> {same}
+                    </p>
+                  )
+                }
+                const on = playing === `${look} ${tune.id}`
+                return (
+                  <button
+                    key={look}
+                    type="button"
+                    className="sound tune"
+                    aria-pressed={on}
+                    aria-label={`${on ? 'Stop' : 'Play'} ${tune.name}, ${lookName(look)}`}
+                    onClick={() => onToggle(look, tune)}
+                  >
+                    <span className="tag">
+                      <i className={on ? 'halt' : 'play'} />
+                      {lookName(look)}
+                      <small>{on ? 'Playing' : 'loops'}</small>
+                    </span>
+                  </button>
+                )
+              })}
+            </article>
+          ))}
+        </section>
+      )}
+    </>
+  )
+}
+
+// ─── Loudness ────────────────────────────────────────────────────────────────
+
+const [LOW, HIGH] = [-40, 15]
+const across = (db: number) => `${(100 * (Math.max(LOW, Math.min(HIGH, db)) - LOW)) / (HIGH - LOW)}%`
+const said = (db: number) => (Math.abs(db) < 0.5 ? '0 dB' : `${db > 0 ? '+' : '−'}${Math.abs(db).toFixed(0)} dB`)
+
+/** Every effect against the music of its style, so a quiet one stands out. */
+export function Loudness({ audio, filter }: { audio: WorkshopAudio; filter: Filter }) {
+  const [levels, setLevels] = useState<Partial<Record<Look, Map<WebSoundEvent, number>>>>({})
+  const [failed, setFailed] = useState(false)
+  const section = useRef<HTMLElement>(null)
+  const list = useMemo(() => SOUNDS.flatMap((group) => group.list), [])
+  const looks = LOOKS.filter(({ look }) => filter === 'all' || look === filter)
+
+  useEffect(() => {
+    // Measuring takes a second or two, so wait until someone comes to look.
+    const seen = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        seen.disconnect()
+        void (async () => {
+          for (const { look } of LOOKS) {
+            const ids = list.filter((s) => look !== 'terminal' || !s.browserOnly).map((s) => s.id)
+            const found = await loudness(look, ids, audio.terminalFile)
+            setLevels((was) => ({ ...was, [look]: found }))
+          }
+        })().catch(() => setFailed(true))
+      },
+      { rootMargin: '300px' },
+    )
+    if (section.current) seen.observe(section.current)
+    return () => seen.disconnect()
+  }, [audio, list])
+
+  return (
+    <section id="loudness" ref={section}>
+      <h2>Loudness</h2>
+      <p className="lead">
+        How loud each effect is beside the music of its own style. On the line, the two are equally loud. Far to the
+        left, the music covers the effect.
+      </p>
+      <p className="legend">
+        {looks.map(({ look, name }) => (
+          <span key={look}>
+            <i className={`dot ${look}`} /> {name}
+          </span>
+        ))}
+      </p>
+      {failed && <p>The sounds could not be measured in this browser.</p>}
+      {!failed && !levels.terminal && <p className="lead">Measuring every sound. This takes a few seconds.</p>}
+      <div className="levels" aria-busy={!failed && !levels.terminal}>
+        <div className="scale" aria-hidden="true">
+          {[-40, -30, -20, -10, 0, 10].map((db) => (
+            <span key={db} style={{ left: across(db) }}>
+              {db === 0 ? 'Music' : said(db)}
+            </span>
+          ))}
+        </div>
+        {list.map((sound) => (
+          <div key={sound.id} className="level">
+            <h3>{sound.name}</h3>
+            <div className="track">
+              <u style={{ left: across(0) }} />
+              {looks.map(({ look, name }) => {
+                const db = levels[look]?.get(sound.id)
+                if (db === undefined) return null
+                return (
+                  <button
+                    key={look}
+                    type="button"
+                    className={`dot ${look}`}
+                    style={{ left: across(db) }}
+                    aria-label={`Play ${sound.name}, ${name}, ${said(db)}`}
+                    onClick={() => void audio.effect(look, sound.id)}
+                  >
+                    <span role="tooltip">
+                      {name} {said(db)}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      <details>
+        <summary>Show the numbers</summary>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Effect</th>
+                {looks.map(({ look, name }) => (
+                  <th key={look}>{name}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((sound) => (
+                <tr key={sound.id}>
+                  <th scope="row">{sound.name}</th>
+                  {looks.map(({ look }) => {
+                    const db = levels[look]?.get(sound.id)
+                    return <td key={look}>{db === undefined ? '–' : said(db)}</td>
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+  )
+}

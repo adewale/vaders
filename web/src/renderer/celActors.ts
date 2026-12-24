@@ -32,7 +32,7 @@ export function celAlien(
   return tiles[aliens[rank][frame]]
 }
 
-const hulls: Record<string, string> = {
+export const CEL_HULLS: Record<string, string> = {
   octopus: '#4fd873',
   crab: '#ffe03a',
   squid: '#f2503c',
@@ -49,7 +49,7 @@ const hulls: Record<string, string> = {
 
 /** The main colour of an alien's plating, for its debris. */
 export function celHull({ role, type }: Pick<AlienEntity, 'role' | 'type'>): string {
-  return (role && hulls[role]) ?? hulls[type]
+  return (role && CEL_HULLS[role]) ?? CEL_HULLS[type]
 }
 
 export function celPilot(slot: PlayerSlot, tick: number): CelActor {

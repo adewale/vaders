@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 
 type ControlSection = { title: string; rows: Array<[string, string]> }
 
-const SECTIONS: ControlSection[] = [
+export const CONTROLS: ControlSection[] = [
   {
     title: 'MENU',
     rows: [
@@ -134,7 +134,7 @@ export function ControlsCheatsheet() {
         <h2 style={cel ? undefined : { margin: 0, color: '#0ff', fontSize: 24 }}>
           {cel ? <CelHeading title="CONTROLS" /> : 'CONTROLS'}
         </h2>
-        {SECTIONS.map((section) => (
+        {CONTROLS.map((section) => (
           <div key={section.title} style={cel ? undefined : { marginTop: 16 }}>
             <h3 style={cel ? undefined : { margin: 0, color: '#0ff', fontSize: 14, letterSpacing: '0.15em' }}>
               {section.title}

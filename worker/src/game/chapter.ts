@@ -25,10 +25,11 @@ import {
 } from '../../../shared/types'
 
 const CENTRE = Math.floor(LAYOUT.ALIEN_WIDTH / 2)
-const WARNING = 22
-const CHARGE_TICKS = 15
-const CAPTIVITY = 300
-const INTERCEPT_BONUS = 50
+export const WARNING = 22
+export const CHARGE_TICKS = 15
+export const CAPTIVITY = 300
+export const DISRUPTION = 90
+export const INTERCEPT_BONUS = 50
 // At least one whole ship must fit between two hulls. Three safe
 // positions give a little room to stop when using held movement.
 const PASSAGE = LAYOUT.ALIEN_WIDTH + LAYOUT.PLAYER_WIDTH
@@ -108,7 +109,8 @@ export function announce(state: GameState, kind: ChapterNotice['kind'], text: st
   state.chapter.notice = { text, kind, until: state.tick + 60 }
 }
 
-function launch(a: AlienEntity, target: Player, tick: number, bend: number) {
+/** Start an attack. The alien warns, then dives at this player. */
+export function launch(a: AlienEntity, target: Player, tick: number, bend: number) {
   a.flight = {
     phase: 'warning',
     start: tick,
@@ -122,10 +124,20 @@ function launch(a: AlienEntity, target: Player, tick: number, bend: number) {
   }
 }
 
+/** Ticks between raids. A dive always lands before the next one commits. */
+export function raidEvery(stage: number, pace: number): number {
+  return Math.max(DIVE_TICKS, Math.round((stage === 4 ? 150 : stage === 7 ? 135 : 114) / pace))
+}
+
+/** Ticks between flagship volleys. They quicken once two wings or fewer are left. */
+export function volleyEvery(fan: boolean, pace: number): number {
+  return Math.max(CHARGE_TICKS + 1, Math.round((fan ? 36 : 54) / pace))
+}
+
 function sendRaid(state: GameState, aliens: AlienEntity[], age: number, stage: number, pace: number) {
   // Raids pick one target at a time, so a bigger crew needs them more often
-  // to share the danger. A dive always lands before the next one commits.
-  const cadence = Math.max(DIVE_TICKS, Math.round((stage === 4 ? 150 : stage === 7 ? 135 : 114) / pace))
+  // to share the danger.
+  const cadence = raidEvery(stage, pace)
   if (age < 45 || (age - 45) % cadence !== 0) return
   const crew = Object.values(state.players).filter((p) => p.alive && p.rejoinUntil == null)
   if (!crew.length) return
@@ -293,7 +305,7 @@ export function resolveRaid(state: GameState, aliens: AlienEntity[], events: Ser
 
 export function onDestroyed(state: GameState, alien: AlienEntity, shooter: Player | undefined, aliens: AlienEntity[]) {
   if (alien.role === 'commander' && state.chapter) {
-    state.chapter.disruptedUntil = state.tick + 90
+    state.chapter.disruptedUntil = state.tick + DISRUPTION
     for (const a of aliens) {
       if (a.flight) returnHome(a, a.flight, state.tick)
     }
@@ -354,7 +366,7 @@ export function fireFlagship(state: GameState, aliens: AlienEntity[], canFire: b
     if (!canFire) return
     const ageAtFire = state.tick - chapter.started + CHARGE_TICKS
     const fan = aliens.filter((a) => a.role === 'wing').length <= 2
-    const interval = Math.max(CHARGE_TICKS + 1, Math.round((fan ? 36 : 54) / pace))
+    const interval = volleyEvery(fan, pace)
     if (ageAtFire % interval === 0 && aliens.some((a) => a.hp)) {
       chapter.salvo = { at: state.tick + CHARGE_TICKS, outer: (ageAtFire / interval) % 2 === 0, fan }
     }

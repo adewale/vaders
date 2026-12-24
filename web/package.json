@@ -16,7 +16,9 @@
     "test:e2e:firefox": "playwright test --project=firefox",
     "test:e2e:webkit": "playwright test --project=webkit",
     "test:e2e:all-browsers": "playwright test --project=chromium --project=firefox --project=webkit",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "measure:waves": "bun scripts/measure-waves.ts",
+    "capture:terminal": "bun ../client/src/screens.capture.tsx"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",
