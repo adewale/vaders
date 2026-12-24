@@ -255,7 +255,7 @@
 }
 
 /* Use the shortcuts' space without moving the board when a notice arrives. */
-.game-status:has(.reserved-seats.active, .chapter-banner > span) + footer {
+.game-status:has(.reserved-seats.active, .chapter-banner > span, .notice-bar span) + footer {
   visibility: hidden;
 }
 
@@ -357,6 +357,79 @@
   color: #350c21;
   box-shadow: 0 0 18px #ff8ba8;
 }
+/* The match has stopped, so the board stays in view to plan the next move. */
+.pause-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 22px;
+  padding-top: 7vh;
+  background: #000a;
+  color: #fff;
+  font: 18px var(--font-body);
+}
+.pause-overlay h2 {
+  margin: 0;
+  color: #ffe66b;
+  font: 40px var(--font-display);
+}
+.pause-actions {
+  display: flex;
+  gap: 14px;
+}
+.pause-actions kbd {
+  margin-left: 0.6em;
+  opacity: 0.65;
+  font: inherit;
+}
+.pause-overlay[data-art="classic"] button {
+  min-height: 44px;
+  padding: 8px 20px;
+  font: inherit;
+  color: #fff;
+  background: #061b2b;
+  border: 1px solid #3387a5;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pause-overlay[data-art="classic"] button.primary {
+  color: #ffef50;
+  border-color: #ffde45;
+  background: #231e08;
+}
+
+/* Room news sits on the strip under the board. Other screens have none, so
+   it takes the bottom edge there. */
+.notice-bar {
+  position: fixed;
+  inset: auto 0 6px;
+  z-index: 9998;
+  display: flex;
+  justify-content: center;
+  gap: 1em;
+  pointer-events: none;
+  font: bold clamp(14px, 2.2vw, 18px) / 1.1 var(--font-hud);
+}
+.notice-bar span {
+  display: inline-block;
+  padding: 3px 12px;
+  color: #ffe66b;
+  background: #100e25;
+  text-wrap: balance;
+}
+.notice-bar [data-testid="server-warning"] {
+  color: #ff957b;
+}
+.game-status .notice-bar {
+  position: static;
+}
+.touch-playfield .game-status {
+  font-size: inherit;
+}
+
 .game-options {
   position: fixed;
   inset: 0;
@@ -488,6 +561,32 @@
   color: #54efff;
   margin-top: 6px;
   text-wrap: balance;
+}
+.best-score {
+  margin-top: 6px;
+  color: #b3d0de;
+}
+.best-score.new {
+  color: #ffe66b;
+}
+.best-summary {
+  margin: 0;
+  text-align: center;
+  color: #b3d0de;
+  font-size: 16px;
+}
+.defeat-reason {
+  max-width: 34em;
+  margin-top: 10px;
+  text-align: center;
+  color: #e6eef2;
+  text-wrap: balance;
+}
+.defeat-reason strong {
+  color: #ffe66b;
+}
+.touch-layout .defeat-reason {
+  margin-top: 0;
 }
 .match-highlight {
   display: block;

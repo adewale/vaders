@@ -61,7 +61,7 @@
   pointer-events: none;
 }
 .cel-ui .vaders-screen :is(button, input), .cel-ui .device-prompt button,
-.cel-ui .connection-screen button, .cel-ui .game-options button,
+.cel-ui .connection-screen button, .cel-ui .game-options button, .cel-ui .pause-overlay button,
 .cel-ui .forfeit-dialog button, .cel-ui .touch-menu {
   border: 2px solid var(--ink);
   border-radius: 4px;
@@ -88,17 +88,18 @@
 }
 .cel-ui .vaders-screen button.primary,
 .cel-ui .game-options button.primary,
+.cel-ui .pause-overlay button.primary,
 .cel-ui .device-prompt button,
 .cel-ui .connection-screen button {
   color: var(--ink);
   background: var(--gold);
   box-shadow: inset 0 3px #fff8c5, inset 0 -5px #ff912c, 0 3px #a1313b;
 }
-.cel-ui :is(.vaders-screen, .device-prompt, .connection-screen, .game-options, .forfeit-dialog) button:enabled:hover {
+.cel-ui :is(.vaders-screen, .device-prompt, .connection-screen, .game-options, .pause-overlay, .forfeit-dialog) button:enabled:hover {
   transform: translateY(-2px);
   filter: brightness(1.16);
 }
-.cel-ui :is(.vaders-screen, .device-prompt, .connection-screen, .game-options, .forfeit-dialog) button:enabled:active {
+.cel-ui :is(.vaders-screen, .device-prompt, .connection-screen, .game-options, .pause-overlay, .forfeit-dialog) button:enabled:active {
   transform: translateY(2px);
   filter: brightness(.94);
 }
@@ -247,7 +248,7 @@
   text-shadow: 0 1px 3px #060415;
 }
 .cel-ui .launch-credit a:hover { color: var(--aqua); }
-.cel-ui .launch-screen > p {
+.cel-ui .launch-screen > p:not(.best-summary) {
   color: #ffadac;
   background: var(--ink);
   padding: 6px 14px;
@@ -534,6 +535,7 @@
   align-content: safe center;
   overflow: auto;
 }
+.cel-ui .game-options button.primary { justify-self: center; min-width: 240px; }
 .cel-ui .controls-backdrop { position: fixed; inset: 0; border: 0; background: none; cursor: pointer; }
 .cel-ui .controls-sheet, .cel-ui .forfeit-dialog {
   background: #151232;
@@ -565,13 +567,12 @@
   background: #bd3047;
   box-shadow: inset 0 2px #ff8779, inset 0 -4px #84263f, 0 3px var(--ink);
 }
-.cel-ui [data-testid="pause-overlay"] span {
-  color: var(--gold);
-  font: italic 900 26px/1.2 var(--font-body);
-  background: var(--ink);
-  padding: 12px 30px;
-  transform: skewX(-10deg);
-}
+.cel-ui .pause-overlay h2 { width: min(80vw, 420px); }
+.cel-ui .pause-overlay { background: #100e2599; }
+.cel-ui .best-score, .cel-ui .best-summary, .cel-ui .defeat-reason { text-shadow: 0 2px 4px var(--ink); }
+.cel-ui .best-summary { margin: 14px 0 0; color: var(--paper); }
+.cel-ui .best-score.new { color: var(--gold); font: italic 900 1.15em/1.2 var(--font-body); }
+.cel-ui .defeat-reason strong { color: var(--gold); }
 @media (max-width: 700px) {
   .cel-ui .controls-sheet { grid-template-columns: 1fr; gap: 8px; }
 }

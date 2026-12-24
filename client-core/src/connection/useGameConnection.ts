@@ -15,6 +15,7 @@ import type {
 import { decodeCompactSync } from '../../../shared/sync'
 import { LEAVE_CLOSE_CODE, RECONNECT_CLOSE_CODE } from '../../../shared/types'
 import { createRenderSampler } from './renderState'
+import { describeServerError, isRefusal } from './serverErrors'
 import { type Liveness, createLiveness, markAlive, isConnectionStale, PING_INTERVAL } from './liveness'
 
 // Application-level heartbeat. Browsers cannot send WebSocket protocol ping
@@ -56,6 +57,11 @@ function clearStoredRejoinToken(roomUrl: string): void {
 const RECONNECT_BASE_DELAY = 1000 // Start at 1 second
 const RECONNECT_MAX_DELAY = 10000 // Cap at 10 seconds
 const RECONNECT_MAX_ATTEMPTS = 5
+// Long enough for a reply, so agreement in progress isn't mistaken for a lost message.
+const INPUT_REPEAT_MS = 250
+// A shot the server hasn't confirmed by now never fired.
+const SHOT_CONFIRM_MS = 300
+const PAUSE_CONFIRM_MS = 1000
 
 // Event data types for type-safe access
 export type GameEventName = ServerEvent['name']
@@ -96,6 +102,13 @@ export function useGameConnection(roomUrl: string, playerName: string) {
   const livenessRef = useRef<Liveness>(createLiveness(Date.now()))
   const pingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const localInputRef = useRef<InputState>({ left: false, right: false })
+  const inputSentRef = useRef(0)
+  const serverStateRef = useRef<GameState | null>(null)
+  /** When we last asked for a pause. */
+  const pausingRef = useRef(0)
+  const playerIdRef = useRef<string | null>(null)
+  // A shot on its way to the server: when it left, and the last shot confirmed before it.
+  const shotRef = useRef<{ at: number; after: number } | null>(null)
   const rejoinTokenRef = useRef<string | null>(null)
 
   // Reconnection refs
@@ -150,6 +163,8 @@ export function useGameConnection(roomUrl: string, playerName: string) {
         }
 
         // Scope cached settings to one socket, including on reconnect.
+        let joined = false
+        let refused = false
         let settings: Pick<GameState, 'config' | 'difficulty'> | undefined
         ws.onmessage = (event) => {
           try {
@@ -161,6 +176,7 @@ export function useGameConnection(roomUrl: string, playerName: string) {
             }
 
             if (msg.type === 'sync') {
+              joined = true
               let game: GameState
               if ('compact' in msg) {
                 if (!settings) return // wait for the next full refresh
@@ -200,7 +216,8 @@ export function useGameConnection(roomUrl: string, playerName: string) {
                 }
                 return
               }
-              setState((s) => ({ ...s, error: `${msg.code}: ${msg.message}` }))
+              refused ||= isRefusal(msg.code) && !soloResultRef.current && !joined
+              setState((s) => ({ ...s, error: describeServerError(msg.code, msg.message) }))
               return
             }
 
@@ -239,7 +256,7 @@ export function useGameConnection(roomUrl: string, playerName: string) {
           }
 
           // Co-op results remain interactive until the team leaves or votes to replay.
-          if (!intentionalCloseRef.current && !soloResultRef.current) {
+          if (!intentionalCloseRef.current && !soloResultRef.current && !refused) {
             scheduleReconnect()
           }
         }
@@ -300,36 +317,70 @@ export function useGameConnection(roomUrl: string, playerName: string) {
 
   // Send a message
   const send = useCallback((msg: ClientMessage) => {
+    if (msg.type === 'pause') pausingRef.current = msg.on ? Date.now() : 0
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(msg))
     }
   }, [])
 
+  // The server takes any sign of play as a wish to carry on. A held trigger must
+  // not undo a pause that is still on its way there.
+  const stopped = useCallback(
+    () => !!serverStateRef.current?.paused || Date.now() - pausingRef.current < PAUSE_CONFIRM_MS,
+    [],
+  )
+
+  const sendInput = useCallback(() => {
+    inputSentRef.current = Date.now()
+    send({ type: 'input', held: localInputRef.current })
+  }, [send])
+
   // Update input state
   // IMPORTANT: We copy the input state to avoid reference issues
   const updateInput = useCallback(
     (held: InputState) => {
-      // Copy to avoid reference mutation issues
       localInputRef.current = { left: held.left, right: held.right }
-      send({ type: 'input', held: { left: held.left, right: held.right } })
+      // Held keys go out once the match carries on.
+      if (!stopped()) sendInput()
     },
-    [send],
+    [sendInput, stopped],
   )
 
   // Shoot
   const shoot = useCallback(() => {
-    send({ type: 'shoot' })
-  }, [send])
+    if (!stopped()) send({ type: 'shoot' })
+  }, [send, stopped])
 
   // Discrete move (one step per call) - for terminals without key release events
   const move = useCallback(
     (direction: 'left' | 'right') => {
-      send({ type: 'move', direction })
+      if (!stopped()) send({ type: 'move', direction })
     },
-    [send],
+    [send, stopped],
   )
 
+  /** Show a shot at once. The server still decides whether it counts. */
+  const showShot = useCallback(() => {
+    const me = playerIdRef.current && serverStateRef.current?.players[playerIdRef.current]
+    if (me) shotRef.current = { at: Date.now(), after: me.lastShotTick }
+  }, [])
+
   const { serverState, prevState, playerId, lastSyncTime } = state
+  serverStateRef.current = serverState
+  playerIdRef.current = playerId
+
+  if (!serverState?.paused && prevState?.paused) pausingRef.current = 0
+
+  // The server forgets held keys when a socket drops, and older servers forget
+  // them on respawn and at each new wave. Repeat them until the two agree.
+  useEffect(() => {
+    const me = playerId && serverState?.players[playerId]
+    if (!me || !me.alive || !me.inputState || serverState.status !== 'playing' || stopped()) return
+    const { left, right } = localInputRef.current
+    if (me.inputState.left === left && me.inputState.right === right) return
+    if (Date.now() - inputSentRef.current > INPUT_REPEAT_MS) sendInput()
+  }, [serverState, playerId, sendInput, stopped])
+
   const sample = useMemo(
     () => (serverState ? createRenderSampler(serverState, prevState, playerId) : null),
     [serverState, prevState, playerId],
@@ -340,9 +391,12 @@ export function useGameConnection(roomUrl: string, playerName: string) {
     (progress?: number, curved?: boolean) => {
       if (!sample || !serverState) return null
       const t = progress ?? (Date.now() - lastSyncTime) / serverState.config.tickIntervalMs
-      return sample(localInputRef.current, t, curved)
+      const me = playerId ? serverState.players[playerId] : undefined
+      const shot = shotRef.current
+      const firing = !!shot && !!me && me.lastShotTick === shot.after && Date.now() - shot.at < SHOT_CONFIRM_MS
+      return sample(localInputRef.current, t, curved, firing)
     },
-    [sample, serverState, lastSyncTime],
+    [sample, serverState, playerId, lastSyncTime],
   )
 
   return {
@@ -359,5 +413,6 @@ export function useGameConnection(roomUrl: string, playerName: string) {
     updateInput,
     move,
     shoot,
+    showShot,
   }
 }

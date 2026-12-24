@@ -387,7 +387,7 @@ describe('TUI multiplayer navigation at 120x36', () => {
       const playing = await app.frame()
       checkAscii(playing)
       expect(playing.split('\n')[1]).toMatch(/Seats reserved: P2 78s [·|] P3 45s/)
-      expect(playing.split('\n')[35]).toContain('X Menu Q Quit')
+      expect(playing.split('\n')[35]).toContain('X Menu ? Help Q Quit')
       app.sync({ ...teamGame('game_over'), readyPlayerIds: ['p1', 'p2'] })
       expect(await app.frame()).toContain('Rematch votes: 2/4')
       // On a new disconnect the server withdraws the vote but holds the seat.

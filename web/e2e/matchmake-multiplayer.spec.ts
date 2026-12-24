@@ -156,8 +156,8 @@ test.describe('Matchmake multiplayer', () => {
         // No ErrorBoundary fallback. No error toast. No crash.
         await expect(alice.getByRole('button', { name: /reload/i })).not.toBeVisible()
         await expect(bob.getByRole('button', { name: /reload/i })).not.toBeVisible()
-        await expect(alice.getByTestId('in-game-error-toast')).not.toBeVisible()
-        await expect(bob.getByTestId('in-game-error-toast')).not.toBeVisible()
+        await expect(alice.getByTestId('server-warning')).not.toBeVisible()
+        await expect(bob.getByTestId('server-warning')).not.toBeVisible()
       })
 
       await test.step('Step 9 — The game is actually PLAYABLE: server ticks advance, shooting spawns bullets, both clients are in sync', async () => {

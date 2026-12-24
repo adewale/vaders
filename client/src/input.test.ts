@@ -180,12 +180,13 @@ describe('createHeldKeysTracker', () => {
     tracker.cleanup()
   })
 
-  test('can hold both keys simultaneously', () => {
+  test('the newest of two held keys steers', () => {
     const tracker = createHeldKeysTracker()
     tracker.onPress({ type: 'key', key: 'left' })
     tracker.onPress({ type: 'key', key: 'right' })
-    expect(tracker.held.left).toBe(true)
-    expect(tracker.held.right).toBe(true)
+    expect(tracker.held).toEqual({ left: false, right: true })
+    tracker.onRelease({ type: 'key', key: 'right' })
+    expect(tracker.held).toEqual({ left: true, right: false })
     tracker.cleanup()
   })
 

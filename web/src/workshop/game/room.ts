@@ -3,6 +3,7 @@
 import type { ClientMessage, ServerMessage } from '../../../../shared/protocol'
 import { createDefaultGameState } from '../../../../shared/state-defaults'
 import { chapterWave } from '../../../../shared/chapter'
+import { isTeamGame } from '../../../../shared/team'
 import {
   type AlienEntity,
   DEFAULT_CONFIG,
@@ -140,7 +141,21 @@ export class LocalRoom {
     this.sync()
   }
 
+  private pause(on: boolean) {
+    if (!running(this.state) || isTeamGame(this.state)) return
+    this.state = { ...this.state, paused: on || undefined }
+    this.sync()
+  }
+
   hear(message: ClientMessage) {
+    // As in a real room, any sign of play carries on a paused match.
+    if (
+      this.state.paused &&
+      (message.type === 'shoot' ||
+        message.type === 'move' ||
+        (message.type === 'input' && (message.held.left || message.held.right)))
+    )
+      this.pause(false)
     const { state } = this
     switch (message.type) {
       case 'join':
@@ -192,9 +207,12 @@ export class LocalRoom {
           )
         }
         return
+      case 'pause':
+        this.pause(message.on)
+        return
       case 'forfeit':
         if (running(state)) {
-          this.state = { ...state, status: 'game_over', result: 'defeat' }
+          this.state = { ...state, status: 'game_over', result: 'defeat', ending: 'forfeit', paused: undefined }
           this.sync()
         }
     }
@@ -210,7 +228,7 @@ export class LocalRoom {
 
   /** One thirtieth of a second. `pace` tells the client how long that takes on screen. */
   tick(pace = 1) {
-    if (!running(this.state)) return
+    if (!running(this.state) || this.state.paused) return
     let { state } = this
     const actions = [
       ...(state.status === 'playing' ? orders(state, this.match.skill, this.seed, ME) : []),

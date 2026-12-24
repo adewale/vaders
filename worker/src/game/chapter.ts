@@ -20,7 +20,9 @@ import {
   type Player,
   type ServerEvent,
   type ScaledConfig,
+  type HitCause,
   createAlienFormation,
+  HITBOX,
   LAYOUT,
 } from '../../../shared/types'
 
@@ -34,6 +36,8 @@ export const INTERCEPT_BONUS = 50
 // positions give a little room to stop when using held movement.
 const PASSAGE = LAYOUT.ALIEN_WIDTH + LAYOUT.PLAYER_WIDTH
 const FLANK = PASSAGE + 2
+// An alien touches a ship when it reaches the hull. Wing tips may brush past.
+const CONTACT = CENTRE + HITBOX.PLAYER_HALF_WIDTH + 1
 
 function specialise(a: AlienEntity, role: AlienRole, points: number) {
   a.role = role
@@ -235,14 +239,19 @@ export function moveRaid(state: GameState, aliens: AlienEntity[], pace = 1) {
   }
 }
 
-export function loseLife(state: GameState, p: Player, events: ServerEvent[]) {
+export function loseLife(state: GameState, p: Player, events: ServerEvent[], cause: HitCause) {
   p.alive = false
+  p.lastHit = cause
+  p.losses = { ...p.losses, [cause]: (p.losses?.[cause] ?? 0) + 1 }
   p.lives--
   if (state.teamStats) state.teamStats.deathsThisWave++
-  p.inputState = { left: false, right: false }
   p.shotQueuedTick = null
   p.respawnAtTick = p.lives > 0 ? state.tick + state.config.respawnDelayTicks : null
   events.push({ type: 'event', name: 'player_died', data: { playerId: p.id } })
+}
+
+function diveCause({ role }: AlienEntity): HitCause {
+  return role === 'hunter' ? 'hunter' : role === 'shard' ? 'splitter' : 'dive'
 }
 
 function exposed(p: Player, tick: number) {
@@ -250,7 +259,7 @@ function exposed(p: Player, tick: number) {
 }
 
 function diveVictim(crew: Player[], alien: AlienEntity, tick: number) {
-  return crew.find((p) => exposed(p, tick) && Math.abs(p.x - (alien.x + CENTRE)) < LAYOUT.PLAYER_WIDTH)
+  return crew.find((p) => exposed(p, tick) && Math.abs(p.x - (alien.x + CENTRE)) < CONTACT)
 }
 
 function canRescue(state: GameState, victim: Player) {
@@ -275,7 +284,7 @@ export function resolveRaid(state: GameState, aliens: AlienEntity[], events: Ser
       } else if (!canRescue(state, prisoner) || state.tick >= (a.captiveUntil ?? 0)) {
         clearCaptive(a)
         delete prisoner.captured
-        loseLife(state, prisoner, events)
+        loseLife(state, prisoner, events, 'captive')
         announce(state, 'warning', `P${prisoner.slot} LOST  /  RESCUE FAILED`)
       }
     }
@@ -288,16 +297,15 @@ export function resolveRaid(state: GameState, aliens: AlienEntity[], events: Ser
       if (p && canRescue(state, p)) {
         p.captured = true
         p.alive = false
-        p.inputState = { left: false, right: false }
         p.shotQueuedTick = null
         a.captive = p.slot
         a.captiveUntil = state.tick + CAPTIVITY
         announce(state, 'capture', `P${p.slot} CAPTURED  /  SHOOT THE CAPTOR`)
-      } else if (p) loseLife(state, p, events)
+      } else if (p) loseLife(state, p, events, 'beam')
       returnHome(a, f, state.tick)
     } else if (a.y + LAYOUT.ALIEN_HEIGHT > LAYOUT.PLAYER_Y) {
       const victim = diveVictim(crew, a, state.tick)
-      if (victim) loseLife(state, victim, events)
+      if (victim) loseLife(state, victim, events, diveCause(a))
       returnHome(a, f, state.tick)
     }
   }

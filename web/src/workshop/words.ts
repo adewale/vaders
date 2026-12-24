@@ -3,6 +3,7 @@
 //
 // {Braces} mark what changes from match to match. The test beside this file
 // looks for the rest in the named source, so a rewrite there fails here.
+import { HITS } from '../../../client-core/src/defeat'
 import { clearTitle, waveBrief, waveTitle } from '../../../shared/chapter'
 import { CHAPTER_WAVES } from '../../../shared/types'
 
@@ -170,12 +171,38 @@ export const WORDS: Lines[] = [
     ],
   },
   {
+    id: 'words-hits',
+    title: 'What hit you',
+    note: 'After “Last ship lost to”, on the results screen.',
+    source: { browser: 'client-core/src/defeat.ts' },
+    list: Object.values(HITS).map(({ lost, tip }) => both(lost[0].toUpperCase() + lost.slice(1), tip)),
+  },
+  {
+    id: 'words-best',
+    title: 'Best score',
+    note: 'Under the score. Solo and team bests are kept apart, on this device only.',
+    source: { browser: 'client-core/src/best.ts' },
+    list: [
+      both('Your first match', 'Saved as your score to beat'),
+      both('A new best', 'New best score{, and your furthest wave}. Before: {6,420}'),
+      both('Further than ever, but not a best score', 'Your furthest wave yet. Best score: {6,420}'),
+      both('Any other match', 'Best: {6,420}, wave {5}'),
+      both('On the main menu', 'Best solo {6,420}, wave {5}'),
+    ],
+  },
+  {
+    id: 'words-left',
+    title: 'Somebody leaves',
+    source: { browser: 'client-core/src/connection/useDepartures.ts' },
+    list: [both('For three seconds', '{Comet} left the game')],
+  },
+  {
     id: 'words-touch',
     title: 'Phone and tablet',
     source: { browser: 'web/src/components/TouchGame.tsx' },
     list: [
-      { when: 'The menu opens during a match', browser: 'Game still in progress' },
-      { when: 'The phone is turned upright', browser: 'The match is still running.' },
+      { when: 'The menu opens during a match', browser: 'Your team is still playing' },
+      { when: 'The phone is turned upright', browser: 'Your game is paused.' },
       { when: 'Give up a team match', browser: 'Forfeit for all' },
       { when: 'Give up alone', browser: 'Forfeit' },
       { when: 'Carry on', browser: 'Resume' },
@@ -193,7 +220,7 @@ export const WORDS: Lines[] = [
         browser: 'Widen your window to at least 600 pixels.',
         terminal: 'Please resize your terminal.',
       },
-      { when: 'In the middle of a match', browser: 'Live games continue while this screen is open.' },
+      { when: 'In the middle of a match', browser: 'A solo game waits for you. A team game carries on.' },
     ],
   },
   {
@@ -216,15 +243,16 @@ export const WORDS: Lines[] = [
   {
     id: 'words-refused',
     title: 'The server says no',
-    note: 'Before you are in a room, players see the code as well, such as “room_full: Room is full”.',
-    source: { browser: 'worker/src/GameRoom.ts' },
+    source: { browser: 'client-core/src/connection/serverErrors.ts' },
     list: [
-      both('A fifth player joins', 'Room is full'),
-      both('The match has begun', 'Game already in progress'),
-      both('The match is about to begin', 'Game starting, try again'),
-      both('Joining twice', 'Already in room'),
-      both('A stuck key or a script', 'Too many messages, slow down'),
-      both('An unknown code', 'Room not initialized'),
+      both('A fifth player joins', 'That room is full. A room holds four players.'),
+      both('The match has begun', 'That match has already started.'),
+      both('The match is about to begin', 'That match is about to start, so it’s too late to join.'),
+      both('An unknown code', 'There’s no room with that code.'),
+      both('Joining twice', 'You’re already in this room.'),
+      both('Your seat was given up', 'Your place in this room has gone.'),
+      both('A stuck key or a script', 'Too many key presses at once. Slow down for a second.'),
+      both('A message it can’t read', 'The server didn’t understand that. If it happens again, restart the game.'),
     ],
   },
   {
@@ -248,9 +276,13 @@ export const WORDS: Lines[] = [
   {
     id: 'words-pause',
     title: 'Paused',
-    note: 'A team match does not stop, so this promises more than it does.',
-    source: { browser: 'web/src/components/PauseOverlay.tsx' },
-    list: [{ when: 'You switched to another tab', browser: 'Paused — click to resume' }],
+    note: 'Only a solo match can stop.',
+    source: { browser: 'web/src/components/PauseOverlay.tsx', terminal: 'client/src/components/PausePanel.tsx' },
+    list: [
+      both('P, help, or looking away', 'PAUSED'),
+      { when: 'Carry on', browser: 'Resume', terminal: 'Resume' },
+      { when: 'The way out', browser: 'Leave', terminal: 'End' },
+    ],
   },
 ]
 

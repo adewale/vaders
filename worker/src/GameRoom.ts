@@ -14,9 +14,11 @@ import type {
   PlayerSlot,
   ErrorCode,
   InputState,
+  Ending,
 } from '../../shared/types'
 import {
   HITBOX,
+  REFUSED_CLOSE_CODE,
   RECONNECT_CLOSE_CODE,
   LEAVE_CLOSE_CODE,
   WIPE_TIMING,
@@ -27,7 +29,7 @@ import {
   createBarrierSegments,
   validateDifficultyConfig,
 } from '../../shared/types'
-import { createTeamStats } from '../../shared/team'
+import { createTeamStats, isTeamGame } from '../../shared/team'
 import { compactSync, packSync } from '../../shared/sync'
 import { getScaledConfig, getPlayerSpawnX } from './game/scaling'
 import { gameReducer, type GameAction } from './game/reducer'
@@ -122,6 +124,16 @@ const ACTIVE = new Set<GameState['status']>(['playing', 'wipe_exit', 'wipe_hold'
 
 function canReserveSeat(game: GameState): boolean {
   return ACTIVE.has(game.status) || (game.status === 'game_over' && (game.mode === 'coop' || !!game.teamStats))
+}
+
+/** A match with ticks to run. A paused one keeps its place but runs none. */
+function running(game: GameState): boolean {
+  return ACTIVE.has(game.status) && !game.paused
+}
+
+/** Teammates play on, so only a match that began alone can stop. */
+function canPause(game: GameState): boolean {
+  return ACTIVE.has(game.status) && !isTeamGame(game)
 }
 
 function lobbyPlayer(id: string, name: string, slot: PlayerSlot, x: number): Player {
@@ -230,6 +242,7 @@ export class GameRoom extends DurableObject<Env> {
   // Wave-by-wave record of the running match. In memory only: a room evicted
   // in the middle of a match logs its ending without the breakdown.
   private record: MatchRecord | null = null
+  private pausedAt = 0
   private tickTimer: ReturnType<typeof setTimeout> | null = null
   private nextTickAt = 0
   // Consecutive tick or alarm failures (in-memory; resets on success or eviction).
@@ -485,22 +498,13 @@ export class GameRoom extends DurableObject<Env> {
     // WebSocket upgrade - use Hibernatable WebSockets API
     if (request.headers.get('Upgrade') === 'websocket') {
       if (!this.game) {
-        return new Response(JSON.stringify({ code: 'invalid_room', message: 'Room not initialized' }), {
-          status: 404,
-          headers: { 'Content-Type': 'application/json' },
-        })
+        return this.refuse('invalid_room', 'Room not initialized')
       }
       if (this.game.status === 'playing' && !url.searchParams.has('rejoin')) {
-        return new Response(JSON.stringify({ code: 'game_in_progress', message: 'Game in progress' }), {
-          status: 409,
-          headers: { 'Content-Type': 'application/json' },
-        })
+        return this.refuse('game_in_progress', 'Game in progress')
       }
       if (Object.keys(this.game.players).length >= 4 && !url.searchParams.has('rejoin')) {
-        return new Response(JSON.stringify({ code: 'room_full', message: 'Room is full' }), {
-          status: 429,
-          headers: { 'Content-Type': 'application/json' },
-        })
+        return this.refuse('room_full', 'Room is full')
       }
 
       // Create WebSocket pair and accept with hibernation
@@ -596,6 +600,17 @@ export class GameRoom extends DurableObject<Env> {
         gameStatus: this.game.status,
         playerCount: Object.keys(this.game.players).length,
       })
+
+      // Clients that predate pausing come back from a lost connection without
+      // knowing the match is held. Any sign of play carries it on.
+      if (
+        this.game.paused &&
+        playerId &&
+        this.game.players[playerId] &&
+        (msg.type === 'shoot' || msg.type === 'move' || (msg.type === 'input' && (msg.held?.left || msg.held?.right)))
+      ) {
+        this.setPaused(false)
+      }
 
       switch (msg.type) {
         case 'rejoin': {
@@ -854,6 +869,11 @@ export class GameRoom extends DurableObject<Env> {
           break
         }
 
+        case 'pause': {
+          if (playerId && this.game.players[playerId] && typeof msg.on === 'boolean') this.setPaused(msg.on)
+          break
+        }
+
         case 'shoot': {
           const shootAccepted = !!(playerId && this.game.players[playerId] && this.game.status === 'playing')
           if (!shootAccepted) {
@@ -916,6 +936,10 @@ export class GameRoom extends DurableObject<Env> {
         if (this.game.status === 'game_over') {
           // A disconnected voter must see the results again before returning to a lobby.
           this.game.readyPlayerIds = this.game.readyPlayerIds.filter((id) => id !== playerId)
+          this.fireAndForget('expire_reserved_seat', this.scheduleWakeNoLaterThan(player.rejoinUntil))
+        } else if (canPause(this.game)) {
+          // Nobody else is playing. Hold the match until this player is back.
+          this.setPaused(true)
           this.fireAndForget('expire_reserved_seat', this.scheduleWakeNoLaterThan(player.rejoinUntil))
         }
         this.persistState()
@@ -1190,12 +1214,32 @@ export class GameRoom extends DurableObject<Env> {
    * and do not rush through the missed ticks.
    */
   private scheduleTick() {
-    if (!this.game || !ACTIVE.has(this.game.status)) return
+    if (!this.game || !running(this.game)) return
     const interval = this.game.config.tickIntervalMs
     const now = Date.now()
     this.nextTickAt = Math.max(this.nextTickAt + interval, now)
     if (this.nextTickAt > now + interval) this.nextTickAt = now + interval
     this.armTickTimer(this.nextTickAt - now)
+  }
+
+  /** Freeze a solo match, or carry on from the same tick. */
+  private setPaused(on: boolean) {
+    if (!this.game || !canPause(this.game) || !!this.game.paused === on) return
+    const now = Date.now()
+    if (on) {
+      this.game.paused = true
+      this.pausedAt = now
+      this.stopTickTimer()
+    } else {
+      delete this.game.paused
+      // Time spent away is not a slow tick rate.
+      if (this.record && this.pausedAt) this.record.startedAt += now - this.pausedAt
+      this.scheduleTick()
+      this.fireAndForget('resume_watchdog', this.scheduleWakeNoLaterThan(now + WATCHDOG_MS))
+    }
+    this.persistState()
+    this.broadcastState()
+    this.log(on ? 'match_paused' : 'match_resumed', { tick: this.game.tick, wave: this.game.wave })
   }
 
   private armTickTimer(delay: number) {
@@ -1294,16 +1338,16 @@ export class GameRoom extends DurableObject<Env> {
     }
 
     // Handle game tick (including wipe phases)
-    if (!this.game || !ACTIVE.has(this.game.status)) {
+    if (!this.game || !running(this.game)) {
       // Keep the auth-timeout alarm alive only while unauthenticated sockets exist.
       if (
         this.ctx.getWebSockets().some((ws) => !(ws.deserializeAttachment() as WebSocketAttachment | null)?.playerId)
       ) {
         await this.ensureUnauthenticatedSocketAlarm()
       }
-      // A match can end while a seat is reserved. Clear expired seats at
-      // the terminal cleanup alarm even though active ticks have stopped.
-      if (this.game?.status === 'game_over') {
+      // A match can end or pause while a seat is reserved. Clear expired
+      // seats here, because no tick will.
+      if (this.game?.status === 'game_over' || this.game?.paused) {
         for (const player of Object.values(this.game.players)) {
           if (player.rejoinUntil != null) {
             if (player.rejoinUntil > Date.now()) await this.scheduleWakeNoLaterThan(player.rejoinUntil)
@@ -1323,7 +1367,7 @@ export class GameRoom extends DurableObject<Env> {
 
     // The timer died with the last instance, or never fired. Take over from it.
     if (this.tickTimer === null || Date.now() - this.nextTickAt > TIMER_LOST_MS) this.runTick()
-    if (this.game && ACTIVE.has(this.game.status)) {
+    if (this.game && running(this.game)) {
       // Nothing sent meanwhile depends on this write, so don't hold it back.
       await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS, { allowUnconfirmed: true })
     }
@@ -1332,7 +1376,7 @@ export class GameRoom extends DurableObject<Env> {
   private tick() {
     if (!this.game) return
 
-    if (!ACTIVE.has(this.game.status)) return
+    if (!running(this.game)) return
 
     // 0. Heartbeat reap (Option B): any player whose lastActiveTick is
     // > IDLE_STALE_TICKS behind the current tick is presumed phantom
@@ -1501,10 +1545,12 @@ export class GameRoom extends DurableObject<Env> {
     })
   }
 
-  private endGame(result: 'victory' | 'defeat', ending: 'lives' | 'invaded' | 'forfeit' | 'abandoned' | 'error') {
+  private endGame(result: 'victory' | 'defeat', ending: Ending) {
     if (!this.game) return
     this.game.status = 'game_over'
     this.game.result = result
+    this.game.ending = ending
+    delete this.game.paused
     this.game.readyPlayerIds = []
     this.inputQueue = []
     // No need to clear interval - we use alarms which auto-stop
@@ -1600,6 +1646,19 @@ export class GameRoom extends DurableObject<Env> {
         ws.send(data)
       } catch {}
     }
+  }
+
+  /**
+   * Turn a player away. A browser can't read the reply to a failed upgrade,
+   * so open the socket, say why and close it.
+   */
+  private refuse(code: ErrorCode, message: string): Response {
+    const pair = new WebSocketPair()
+    pair[1].accept()
+    this.sendError(pair[1], code, message)
+    pair[1].close(REFUSED_CLOSE_CODE, code)
+    this.log('join_refused', { code })
+    return new Response(null, { status: 101, webSocket: pair[0] })
   }
 
   /**

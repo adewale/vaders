@@ -99,9 +99,9 @@ export function createShotGate(getTiming: () => ShotGateTiming): {
  * this to stay silent for presses the server will ignore outright.
  */
 export function canLocalPlayerShoot(
-  state: Pick<GameState, 'status' | 'players'> | null | undefined,
+  state: Pick<GameState, 'status' | 'players' | 'paused'> | null | undefined,
   playerId: string | null | undefined,
 ): boolean {
-  if (!state || !playerId || state.status !== 'playing') return false
+  if (!state || !playerId || state.status !== 'playing' || state.paused) return false
   return state.players[playerId]?.alive === true
 }

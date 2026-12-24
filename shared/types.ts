@@ -19,6 +19,8 @@ interface Position {
 export const RECONNECT_CLOSE_CODE = 4000
 // Explicit menu exit releases the seat even if the close handshake is interrupted.
 export const LEAVE_CLOSE_CODE = 4001
+// The server turned a player away and has already said why.
+export const REFUSED_CLOSE_CODE = 4002
 
 /** Standard game dimensions - fixed size for all players */
 export const STANDARD_WIDTH = 120
@@ -49,13 +51,20 @@ export const LAYOUT = {
 // These match the visual sprite sizes for accurate collision detection
 
 export const HITBOX = {
-  PLAYER_HALF_WIDTH: 3, // Player.x is center, sprite width 7, so half is 3
+  PLAYER_HALF_WIDTH: 2, // The hull, 5 of the drawing's 7 columns. Wing tips are safe.
+  PLAYER_NOSE_HALF_WIDTH: 1, // Only these columns are filled in the top row
   ALIEN_WIDTH: 7, // Left-edge based, full sprite width
   ALIEN_HEIGHT: 2, // Full sprite height (used in alien-barrier collision)
   UFO_WIDTH: 7, // Left-edge based, full sprite width
   BARRIER_SEGMENT_WIDTH: 3, // Each segment is 3 braille chars wide
   BARRIER_SEGMENT_HEIGHT: 2, // Each segment is 2 rows tall
 } as const
+
+/** What can take a ship. */
+export type HitCause = 'shot' | 'volley' | 'dive' | 'hunter' | 'splitter' | 'beam' | 'captive'
+
+/** How a match ended. */
+export type Ending = 'lives' | 'invaded' | 'forfeit' | 'abandoned' | 'error'
 
 // ─── Player ───────────────────────────────────────────────────────────────────
 
@@ -98,6 +107,9 @@ export interface Player {
   rescues?: number
   interceptions?: number
   savedWave?: number
+  // What took each ship, for the results. Also names the last one.
+  losses?: Partial<Record<HitCause, number>>
+  lastHit?: HitCause
   // Heartbeat: tick of the last inbound message from this player's WS.
   // Refreshed on every webSocketMessage. Server reaps players whose
   // lastActiveTick is > IDLE_STALE_TICKS behind the current tick during
@@ -276,15 +288,15 @@ export function applyPlayerInput(currentX: number, input: { left: boolean; right
 
 /**
  * Check if a bullet hits a player.
- * Player.x is CENTER of sprite (width 7), so visual span is [x-3, x+4).
- * Y uses tolerance (COLLISION_V=2) to account for bullet movement.
+ * Player.x is the CENTER of a 7-wide drawing. A near miss must look like one,
+ * so the wing tips don't count, and the shoulders count only once the shot
+ * has passed the empty corner above them.
  */
 export function checkPlayerHit(bX: number, bY: number, pX: number, pY: number): boolean {
-  return (
-    bX >= pX - HITBOX.PLAYER_HALF_WIDTH &&
-    bX < pX + HITBOX.PLAYER_HALF_WIDTH + 1 &&
-    Math.abs(bY - pY) < LAYOUT.COLLISION_V
-  ) // Keep Y tolerance for bullet movement
+  const across = Math.abs(Math.floor(bX) - pX)
+  if (across > HITBOX.PLAYER_HALF_WIDTH) return false
+  const top = across > HITBOX.PLAYER_NOSE_HALF_WIDTH ? pY : pY - 1
+  return bY >= top && bY < pY + LAYOUT.COLLISION_V
 }
 
 /**
@@ -710,6 +722,8 @@ export interface GameState {
   teamStats?: TeamStats // Set for matches that started in co-op, even if a player later leaves.
   status: GameStatus
   result: 'victory' | 'defeat' | null
+  ending?: Ending // Set with game_over
+  paused?: boolean // Solo only: no tick runs until the player returns
   tick: number
   rngSeed: number // Seeded RNG state for determinism
 

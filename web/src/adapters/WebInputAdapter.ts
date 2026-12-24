@@ -14,6 +14,7 @@ const KEY_MAP: Record<string, VadersKey> = {
   s: 'solo',
   r: 'ready',
   x: 'forfeit',
+  p: 'pause',
   '1': '1',
   '2': '2',
   '3': '3',

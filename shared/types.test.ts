@@ -245,7 +245,7 @@ describe('LAYOUT Constants', () => {
     // margin (right wall → max center), or the rightmost columns become
     // unreachable. PLAYER_MAX_X was computed with the LEFT-edge formula
     // (120 - 7 - 1 = 112), which left 4 columns dead on the right.
-    const half = HITBOX.PLAYER_HALF_WIDTH
+    const half = (LAYOUT.PLAYER_WIDTH - 1) / 2
     const leftEdgeAtMin = LAYOUT.PLAYER_MIN_X - half
     const rightEdgeAtMax = LAYOUT.PLAYER_MAX_X + half
     expect(leftEdgeAtMin).toBe(0) // sprite can touch the left wall

@@ -130,6 +130,7 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
 
   switch (action.type) {
     case 'TICK':
+      if (state.paused) return { state, events: [], persist: false }
       // Handle wipe phase ticks separately
       if (state.status === 'wipe_exit' || state.status === 'wipe_hold' || state.status === 'wipe_reveal') {
         return wipeTickReducer(state)
@@ -203,9 +204,8 @@ function inputReducer(state: GameState, playerId: string, input: InputState): Re
   const player = state.players[playerId]
   if (!player) return { state, events: [], persist: false }
 
-  // Ignore input while dead or respawning
-  if (!player.alive) return { state, events: [], persist: false }
-
+  // Keep it even while the ship is away. A key pressed or held through a
+  // respawn or a title card must steer from the first moment it can.
   const next = structuredClone(state)
   const nextPlayer = next.players[playerId]
 
@@ -481,10 +481,6 @@ function wipeTickReducer(state: GameState): ReducerResult {
               entity.entering = false
             }
           }
-          // Clear all players' input state so movement from previous wave doesn't carry over
-          for (const player of Object.values(next.players)) {
-            player.inputState = { left: false, right: false }
-          }
           break
       }
     }
@@ -573,8 +569,6 @@ function tickReducer(state: GameState): ReducerResult {
         delete player.rescueY
         player.respawnAtTick = null
         player.invulnerableUntilTick = next.tick + next.config.invulnerabilityTicks
-        // Clear input state on respawn - player must press keys again to move
-        player.inputState = { left: false, right: false }
         events.push({ type: 'event', name: 'player_respawned', data: { playerId: player.id } })
       }
       continue
@@ -660,6 +654,7 @@ function tickReducer(state: GameState): ReducerResult {
         // Invasion! Game over regardless of lives
         next.status = 'game_over'
         next.result = 'defeat'
+        next.ending = 'invaded'
         next.lives = 0
         events.push({ type: 'event', name: 'invasion', data: undefined })
         return { state: next, events, persist: true }
@@ -765,7 +760,8 @@ function tickReducer(state: GameState): ReducerResult {
       if (checkPlayerHit(bullet.x, bullet.y, player.x, LAYOUT.PLAYER_Y)) {
         bullet.y = 100 // Mark for removal
         consumedBullets.add(bullet.id)
-        loseLife(next, player, events)
+        // Only a battery shot has a port after the alien's id.
+        loseLife(next, player, events, bullet.id.split('_').length > 4 ? 'volley' : 'shot')
         break
       }
     }
@@ -942,6 +938,7 @@ function tickReducer(state: GameState): ReducerResult {
   } else if (aliensReachedBottom || allPlayersOutOfLives) {
     next.status = 'game_over'
     next.result = 'defeat'
+    next.ending = allPlayersOutOfLives ? 'lives' : 'invaded'
     // B6: Ensure lives reflects actual state at game_over
     next.lives = 0
     events.push({ type: 'event', name: 'game_over', data: { result: 'defeat' } })

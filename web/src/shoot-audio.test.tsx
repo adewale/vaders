@@ -25,6 +25,7 @@ const playSpy = vi.fn()
 const startMusicSpy = vi.fn()
 const setMusicRushSpy = vi.fn()
 const shootSpy = vi.fn()
+const showShotSpy = vi.fn()
 const sendSpy = vi.fn()
 const updateInputSpy = vi.fn()
 let mockConnectionState: {
@@ -62,6 +63,7 @@ vi.mock('../../client-core/src/connection/useGameConnection', () => {
       send: sendSpy,
       updateInput: updateInputSpy,
       shoot: shootSpy,
+      showShot: showShotSpy,
     }),
   }
 })
@@ -75,6 +77,7 @@ vi.mock('./adapters/WebAudioAdapter', () => {
     startMusic = startMusicSpy
     setMusicRush = setMusicRushSpy
     stopMusic = vi.fn()
+    setPaused = vi.fn()
     resume = vi.fn()
     setMuted = vi.fn()
     isMuted = vi.fn(() => false)
@@ -316,9 +319,8 @@ describe('local shoot audio wiring', () => {
       dispatchKey(' ')
     })
 
-    // Protocol message still fires — the server will ignore it if the
-    // handshake isn't complete, but the client shouldn't silently drop it.
-    expect(shootSpy).toHaveBeenCalledTimes(1)
+    // There is no gun to fire until the server has said which ship is ours.
+    expect(shootSpy).not.toHaveBeenCalled()
     const shootCalls = playSpy.mock.calls.filter((c) => c[0] === 'shoot')
     expect(shootCalls).toHaveLength(0)
   })
@@ -351,6 +353,10 @@ describe('local shoot audio wiring', () => {
       navigateToRoom()
       render(<App />)
     }
+    const tap = () => {
+      dispatchKey(' ')
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }))
+    }
     const shootSounds = () => playSpy.mock.calls.filter((c) => c[0] === 'shoot').length
 
     afterEach(() => {
@@ -361,9 +367,9 @@ describe('local shoot audio wiring', () => {
       vi.useFakeTimers()
       setup()
       act(() => {
-        dispatchKey(' ')
+        tap()
         vi.advanceTimersByTime(20)
-        dispatchKey(' ')
+        tap()
         vi.advanceTimersByTime(1000)
       })
       expect(shootSpy).toHaveBeenCalledTimes(2) // every press still reaches the server
@@ -374,9 +380,9 @@ describe('local shoot audio wiring', () => {
       vi.useFakeTimers()
       setup()
       act(() => {
-        dispatchKey(' ')
+        tap()
         vi.advanceTimersByTime(150) // inside the last 4 ticks of the ~198ms cooldown
-        dispatchKey(' ')
+        tap()
       })
       expect(shootSounds()).toBe(1)
       act(() => {

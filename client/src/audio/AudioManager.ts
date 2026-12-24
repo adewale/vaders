@@ -4,7 +4,8 @@
 import { spawn } from 'bun'
 import { existsSync } from 'fs'
 import { getUserConfig, setUserConfig } from '../config/userConfig'
-import { type SoundName, SOUND_FILES, BELL_PATTERNS } from './sounds'
+import type { StreakSound } from '../../../client-core/src/audio/chapter'
+import { bells, soundFile, type SoundName } from './sounds'
 import { isPlayerAvailable, resolveWavPlayer, type ResolvedPlayer } from './audioPlayers'
 import { getAudioPlayer, playTerminalBell } from '../terminal'
 
@@ -19,7 +20,7 @@ const DEBOUNCE_MS = 50
 class AudioManager {
   private static instance: AudioManager
   private muted: boolean
-  private lastPlayTime: Map<SoundName, number> = new Map()
+  private lastPlayTime: Map<SoundName | StreakSound, number> = new Map()
   private player: ResolvedPlayer | null
 
   private constructor() {
@@ -41,7 +42,7 @@ class AudioManager {
   /**
    * Play a sound effect
    */
-  play(sound: SoundName): void {
+  play(sound: SoundName | StreakSound): void {
     if (this.muted) return
 
     // Debounce: prevent sound spam
@@ -50,7 +51,7 @@ class AudioManager {
     if (now - lastTime < DEBOUNCE_MS) return
     this.lastPlayTime.set(sound, now)
 
-    const soundPath = this.player && SOUND_FILES[sound]
+    const soundPath = this.player && soundFile(sound)
     if (this.player && soundPath && existsSync(soundPath)) {
       this.playFile(this.player, soundPath)
     } else {
@@ -76,8 +77,8 @@ class AudioManager {
   /**
    * Play terminal bell pattern (fallback)
    */
-  private playBell(sound: SoundName): void {
-    const count = BELL_PATTERNS[sound]
+  private playBell(sound: SoundName | StreakSound): void {
+    const count = bells(sound)
     playTerminalBell(count)
   }
 

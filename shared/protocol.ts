@@ -29,6 +29,7 @@ export type ClientMessage =
   | { type: 'rematch'; want: boolean } // Opt into or withdraw from a return to the lobby
   | { type: 'input'; held: InputState } // Held-state networking (no seq needed)
   | { type: 'move'; direction: 'left' | 'right' } // Discrete movement (one step per message)
+  | { type: 'pause'; on: boolean } // Solo only. Moving or shooting also resumes
   | { type: 'shoot' } // Discrete action (rate-limited server-side)
   | { type: 'ping' }
 

@@ -1,52 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { useArtStyle } from './ArtStyle'
+import { CelHeading } from './CelHeading'
+import { useDevice } from './DeviceGate'
 
-/**
- * Visual-only "paused" overlay that appears when the tab is hidden.
- *
- * The server is authoritative, so we do not actually pause gameplay — this
- * is purely user feedback that their input is not being sent while the tab
- * is in the background. Dismisses on visibilitychange back to visible or on
- * click.
- */
-export function PauseOverlay() {
-  const [visible, setVisible] = useState<boolean>(typeof document !== 'undefined' ? document.hidden : false)
-
-  useEffect(() => {
-    const handler = () => {
-      if (document.hidden) {
-        setVisible(true)
-      } else {
-        setVisible(false)
-      }
-    }
-    document.addEventListener('visibilitychange', handler)
-    return () => document.removeEventListener('visibilitychange', handler)
-  }, [])
-
-  if (!visible) return null
+/** A solo match has stopped on the server. The board stays in view, to plan the next move. */
+export function PauseOverlay({ onResume, onLeave }: { onResume: () => void; onLeave: () => void }) {
+  const cel = useArtStyle() === 'cel'
+  const { touch } = useDevice()
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => button.current?.focus({ preventScroll: true }), [])
 
   return (
-    <button
-      type="button"
-      data-testid="pause-overlay"
-      onClick={() => setVisible(false)}
-      style={{
-        border: 0,
-        padding: 0,
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0, 0, 0, 0.6)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 10000,
-        cursor: 'pointer',
-        fontFamily: 'var(--font-body)',
-        color: '#fff',
-        fontSize: 24,
-      }}
-    >
-      <span>Paused — click to resume</span>
-    </button>
+    <div className="pause-overlay" data-testid="pause-overlay" data-art={cel ? 'cel' : 'classic'}>
+      <h2 aria-label="Paused">{cel ? <CelHeading title="PAUSED" /> : 'PAUSED'}</h2>
+      <div className="pause-actions">
+        <button type="button" ref={button} className="primary" data-testid="resume" onClick={onResume}>
+          Resume{!touch && <kbd>P</kbd>}
+        </button>
+        <button type="button" onClick={onLeave}>
+          Leave{!touch && <kbd>Esc</kbd>}
+        </button>
+      </div>
+    </div>
   )
 }

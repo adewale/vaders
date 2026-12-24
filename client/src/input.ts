@@ -34,6 +34,7 @@ export function normalizeKey(event: KeyEvent): VadersKey | null {
     if (char === 's') return { type: 'key', key: 's' }
     if (char === 'r') return { type: 'key', key: 'r' }
     if (char === 'x') return { type: 'key', key: 'x' }
+    if (char === 'p') return { type: 'key', key: 'p' }
     return { type: 'char', char: event.sequence }
   }
 

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { GameState } from '../../../shared/types'
 import { chapterBanner } from '../../../shared/chapter'
 import { waveAward } from '../../../shared/team'
@@ -18,9 +18,10 @@ import { ReservedSeats } from './ReservedSeats'
 // at the call site rather than scattered through the codebase. Mirrors the
 // TUI's bottom-row shortcut legend so new players don't have to hit ? to
 // discover forfeit / mute.
-const GAME_HINTS: Array<[string, string]> = [
+const gameHints = (solo: boolean): Array<[string, string]> => [
   ['← →', 'Move'],
   ['SPACE', 'Shoot'],
+  ...(solo ? [['P', 'Pause'] as [string, string]] : []),
   ['X', 'Forfeit'],
   ['M', 'Mute SFX'],
   ['N', 'Mute Music'],
@@ -38,6 +39,9 @@ interface GameScreenProps {
   getRenderState?: (lerpT?: number, curved?: boolean) => GameState | null
   playerId: string | null
   prevState?: GameState | null
+  /** A solo match can pause. */
+  solo?: boolean
+  notices?: ReactNode
 }
 
 function animateWhileVisible(draw: FrameRequestCallback) {
@@ -63,7 +67,14 @@ function animateWhileVisible(draw: FrameRequestCallback) {
   }
 }
 
-export function GameScreen({ state, getRenderState, playerId, prevState = null }: GameScreenProps) {
+export function GameScreen({
+  state,
+  getRenderState,
+  playerId,
+  prevState = null,
+  solo = false,
+  notices,
+}: GameScreenProps) {
   const artStyle = useArtStyle()
   const cel = artStyle === 'cel'
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -202,7 +213,10 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
     return (
       <div className="touch-playfield">
         {playfield}
-        {callout}
+        <div className="game-status">
+          {notices}
+          {callout}
+        </div>
       </div>
     )
   }
@@ -213,9 +227,10 @@ export function GameScreen({ state, getRenderState, playerId, prevState = null }
       {playfield}
       <div className="game-status">
         {seats}
+        {notices}
         {callout}
       </div>
-      <HintsBar screen="game" hints={GAME_HINTS} />
+      <HintsBar screen="game" hints={gameHints(solo)} />
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { InputState } from '../../../shared/types'
 import { WebTouchInputAdapter } from '../adapters/WebTouchInputAdapter'
 import { useArtStyle } from './ArtStyle'
@@ -11,6 +11,9 @@ interface TouchGameProps {
   playing: boolean
   multiplayer: boolean
   confirming: boolean
+  /** The menu covers the controls, so a solo match stops while it is open. */
+  onMenu: (open: boolean) => void
+  onResume: () => void
   onMove: (held: InputState) => void
   onShoot: () => void
   tickMs: number
@@ -25,6 +28,8 @@ export function TouchGame({
   playing,
   multiplayer,
   confirming,
+  onMenu,
+  onResume,
   onMove,
   onShoot,
   tickMs,
@@ -33,7 +38,13 @@ export function TouchGame({
   onLeave,
 }: TouchGameProps) {
   const cel = useArtStyle() === 'cel'
-  const [menu, setMenu] = useState(false)
+  const [menu, showMenu] = useState(false)
+  const setMenu = (open: boolean) => {
+    showMenu(open)
+    onMenu(open)
+    if (!open) onResume()
+  }
+  useEffect(() => () => onMenu(false), [onMenu])
   const panel = useRef<HTMLDivElement>(null)
   const { blocked } = useDevice()
   const suspended = menu || confirming || blocked
@@ -75,7 +86,7 @@ export function TouchGame({
       </div>
       {blocked && !menu && (
         <PlayPrompt>
-          <small>The match is still running.</small>
+          <small>{multiplayer ? 'Your team is still playing.' : 'Your game is paused.'}</small>
           <button type="button" onClick={() => setMenu(true)}>
             Menu
           </button>
@@ -88,7 +99,7 @@ export function TouchGame({
               <CelHeading title="MENU" />
             </h2>
           )}
-          <p>Game still in progress</p>
+          <p>{multiplayer ? 'Your team is still playing' : 'Paused'}</p>
           {audio}
           <div className="touch-row">
             <button type="button" onClick={onLeave}>

@@ -29,7 +29,7 @@ export interface GameScreen {
   /** Keys to press once the screen is up. */
   press?: string[]
   /** What the server or the network does wrong. */
-  trouble?: 'busy' | 'silent' | 'lost' | 'gone' | 'hidden' | 'crash'
+  trouble?: 'busy' | 'silent' | 'lost' | 'gone' | 'crash'
   /** An error message the server sends. */
   error?: string
   /** Words that are on screen once it has opened, in every style. */
@@ -53,7 +53,10 @@ function results(crew: number, over: Partial<GameState> = {}): GameState {
   if (third) third.interceptions = 3
   if (state.teamStats)
     Object.assign(state.teamStats, { shotsFired: 480, hits: 236, perfectWaves: 2, lastPlayerSaves: 1 })
-  return { ...state, status: 'game_over', result: 'defeat', score: 6420, ...over }
+  for (const p of Object.values(state.players)) {
+    Object.assign(p, { lastHit: 'hunter', losses: { shot: 2, hunter: 1 } } satisfies Partial<Player>)
+  }
+  return { ...state, status: 'game_over', result: 'defeat', ending: 'lives', score: 6420, ...over }
 }
 
 const others = (state: GameState) => Object.values(state.players).filter((p) => p.id !== ME)
@@ -129,8 +132,8 @@ export const SCREENS: { title: string; list: GameScreen[] }[] = [
       },
       {
         id: 'controls-help',
-        browserOnly: 'The terminal keeps its keys on the bottom line instead.',
         shows: 'Forfeit',
+        terminalShows: 'Hold to keep firing',
         name: 'Controls help',
         note: 'Press ? anywhere.',
         path: '/',
@@ -200,16 +203,14 @@ export const SCREENS: { title: string; list: GameScreen[] }[] = [
       },
       {
         id: 'pause',
-        browserOnly: 'A terminal can’t tell that you looked away.',
-        shows: 'Paused',
+        shows: 'Resume',
         name: 'Paused',
-        note: 'You switched to another tab. The match carries on without you.',
-        state: solo,
-        trouble: 'hidden',
+        note: 'Solo only. P, help, another tab or a turned phone stops the match.',
+        words: 'stop wait resume',
+        state: () => ({ ...solo(), paused: true }),
       },
       {
         id: 'teammate-left',
-        browserOnly: 'The terminal only drops their name from the bottom line.',
         shows: 'left',
         name: 'Teammate left',
         note: 'A notice that fades after a few seconds.',
@@ -234,8 +235,7 @@ export const SCREENS: { title: string; list: GameScreen[] }[] = [
       },
       {
         id: 'server-warning',
-        browserOnly: 'The terminal never shows these.',
-        shows: 'slow down',
+        shows: 'Slow down',
         name: 'Server warning',
         note: 'The server refused something, here too many messages.',
         state: solo,
@@ -381,7 +381,7 @@ export const SCREENS: { title: string; list: GameScreen[] }[] = [
       },
       {
         id: 'room-full',
-        shows: 'Room is full',
+        shows: 'room is full',
         name: 'Room is full',
         note: 'A fifth player opened the link.',
         error: 'room_full: Room is full',

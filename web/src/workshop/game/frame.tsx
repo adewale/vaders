@@ -283,10 +283,6 @@ void import('../../App').then(async ({ App }) => {
   const inMatch = !screen || screen.state?.().status === 'playing'
   if (inMatch && !screen?.trouble) await until(() => !!root.querySelector('canvas'))
   await pause(80)
-  if (screen?.trouble === 'hidden') {
-    Object.defineProperty(document, 'hidden', { get: () => true })
-    document.dispatchEvent(new Event('visibilitychange'))
-  }
   let shown = !screen?.press && !screen?.shows
   // A key can come before the game listens for it.
   for (let i = 0; i < 6 && !shown; i++) {

@@ -1,5 +1,10 @@
 import type { GameState, TeamStats } from './types'
 
+/** Began with teammates, even if only one is left. */
+export function isTeamGame(state: GameState): boolean {
+  return state.mode === 'coop' || !!state.teamStats
+}
+
 export function createTeamStats(): TeamStats {
   return {
     shotsFired: 0,

@@ -3,6 +3,8 @@
 
 import { useState, useEffect } from 'react'
 import type { GameState } from '../../../shared/types'
+import { type BestResult, bestLine } from '../../../client-core/src/best'
+import { explainDefeat } from '../../../client-core/src/defeat'
 import { matchHighlight } from '../../../shared/chapter'
 import { teamSummary } from '../../../shared/team'
 import { ASCII_BORDER, ASCII_SYMBOLS, UNICODE_SYMBOLS } from '../capabilities'
@@ -19,6 +21,8 @@ interface GameOverScreenProps {
   state: GameState
   currentPlayerId: string
   selectedIndex: number
+  best?: BestResult | null
+  news?: string
   onPlayAgain?: () => void
   onMainMenu?: () => void
 }
@@ -39,6 +43,8 @@ export function GameOverScreen({
   state,
   currentPlayerId,
   selectedIndex,
+  best,
+  news,
   onPlayAgain,
   onMainMenu,
 }: GameOverScreenProps) {
@@ -53,6 +59,7 @@ export function GameOverScreen({
   const rematch = rematchStatus(state, currentPlayerId)
   const notice = useSeatNotice(state, currentPlayerId)
   const summary = teamSummary(state)
+  const defeat = explainDefeat(state, currentPlayerId)
   const retryLabel = rematch
     ? rematch.voted
       ? 'Withdraw Vote'
@@ -67,6 +74,7 @@ export function GameOverScreen({
     { label: 'Quit', key: 'Q' },
   ]
 
+  const ascii = (text: string) => (unicode ? text : text.replaceAll('’', "'"))
   const boxWidth = Math.min(70, gameWidth - 4)
 
   // Victory confetti
@@ -158,7 +166,15 @@ export function GameOverScreen({
         ) : (
           <text fg={COLORS.ui.wave}>Wave Reached: {state.wave}</text>
         )}
+        {best && <text fg={best.newScore ? COLORS.ui.success : COLORS.ui.label}>{bestLine(best)}</text>}
         {summary && <text fg={COLORS.ui.selectedText}>{summary}</text>}
+        {defeat && (
+          <box flexDirection="column" marginTop={1}>
+            <text fg={COLORS.ui.warning}>{ascii(defeat.reason)}</text>
+            {defeat.tip && <text fg={COLORS.ui.selectedText}>{ascii(defeat.tip)}</text>}
+            {defeat.tally && <text fg={COLORS.ui.label}>{ascii(defeat.tally)}</text>}
+          </box>
+        )}
         <box height={1} />
         <text fg={COLORS.ui.selectedText}>
           <b>Player Stats:</b>
@@ -180,7 +196,7 @@ export function GameOverScreen({
             </box>
           )
         })}
-        {notice && <text fg={COLORS.ui.warning}>{notice}</text>}
+        {(news || notice) && <text fg={COLORS.ui.warning}>{news || notice}</text>}
         {rematch && (
           <>
             <box height={1} />

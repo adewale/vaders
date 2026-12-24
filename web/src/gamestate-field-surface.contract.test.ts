@@ -121,6 +121,10 @@ const GAMESTATE_SERVER_ONLY_FIELDS: Record<string, string> = {
   nextEntityId: 'server-only: reducer entity-id counter; client sees entity ids on entities',
   // Fleet size and last step of a quickening march. App passes the whole
   // state to shared fleetRush(), which reads this to pace the music.
+  // Why the match ended. Both results screens pass the state to explainDefeat().
+  ending: 'read through client-core explainDefeat()',
+  // App reads this from the connection, not from a `state` prop.
+  paused: 'read by App as serverState.paused, for the pause screen and the music',
   march: 'read through shared fleetRush(); the renderer sees the pace as positions',
   // Difficulty document snapshot driving the reducer's per-tick scaling
   // (speed/shoot/grid/lives/barriers + wave ramp). The client experiences it

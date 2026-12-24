@@ -34,6 +34,8 @@ Math.random = () => {
 
 const { AudioManager, MusicManager } = await import('./audio')
 AudioManager.prototype.play = () => {}
+const { bestStore } = await import('./config/userConfig')
+Object.assign(bestStore, { load: () => ({}), save: () => {} })
 for (const name of Object.getOwnPropertyNames(MusicManager.prototype)) {
   if (/^(start|play)/.test(name)) (MusicManager.prototype as never as Record<string, () => void>)[name] = () => {}
 }

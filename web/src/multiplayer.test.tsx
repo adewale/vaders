@@ -56,6 +56,7 @@ function mount(state: GameState, touch = false) {
     updateInput,
     move: vi.fn(),
     shoot,
+    showShot: vi.fn(),
     getRenderState: () => null,
   }
   vi.mocked(useGameConnection).mockReturnValue(connection)

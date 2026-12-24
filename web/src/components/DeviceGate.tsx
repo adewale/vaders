@@ -60,7 +60,7 @@ export function DeviceGate({ children }: { children: ReactNode }) {
           {children}
         </div>
       )}
-      {hide && <PlayPrompt>{started && <small>Live games continue while this screen is open.</small>}</PlayPrompt>}
+      {hide && <PlayPrompt>{started && <small>A solo game waits for you. A team game carries on.</small>}</PlayPrompt>}
     </Device.Provider>
   )
 }

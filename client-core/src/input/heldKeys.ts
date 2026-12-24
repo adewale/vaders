@@ -3,7 +3,7 @@
 
 import type { VadersKey } from './types'
 
-// ─── Key State Tracking ───────────────────────────────────────────────────────
+type Direction = 'left' | 'right'
 
 export interface HeldKeys {
   left: boolean
@@ -11,83 +11,74 @@ export interface HeldKeys {
 }
 
 /**
- * Create a held-keys tracker for movement input.
+ * Track the arrow keys and say which way to steer. The newest key wins, so
+ * rolling from one arrow to the other never leaves the ship standing still.
+ * Letting go of the newest key returns to the older one if it is still down.
  *
  * @param timeoutMs - Key release timeout in ms. When > 0, keys auto-release
  *   after this duration (for terminals without native key-release support).
  *   When 0 (default), timeout fallback is disabled.
  */
 export function createHeldKeysTracker(timeoutMs: number = 0): {
+  /** The way to steer. Never both. */
   held: HeldKeys
-  onPress: (key: VadersKey) => boolean // Returns true if held state changed
+  onPress: (key: VadersKey) => boolean // Returns true if the steering changed
   onRelease: (key: VadersKey) => boolean
+  /** Let go of everything. Returns true if the ship was being steered. */
+  reset: () => boolean
   cleanup: () => void // Call to clear timeouts
   usesTimeoutFallback: boolean // Whether timeout-based release is used
 } {
   const useTimeoutFallback = timeoutMs > 0
   const held: HeldKeys = { left: false, right: false }
-  const timeouts: { left: ReturnType<typeof setTimeout> | null; right: ReturnType<typeof setTimeout> | null } = {
-    left: null,
-    right: null,
+  // Oldest first. Key repeat must not change the order.
+  let down: Direction[] = []
+  const timeouts: Partial<Record<Direction, ReturnType<typeof setTimeout>>> = {}
+
+  const directionOf = (key: VadersKey): Direction | null =>
+    key.type === 'key' && (key.key === 'left' || key.key === 'right') ? key.key : null
+
+  function steer(): boolean {
+    const newest = down.at(-1)
+    const changed = held.left !== (newest === 'left') || held.right !== (newest === 'right')
+    held.left = newest === 'left'
+    held.right = newest === 'right'
+    return changed
   }
 
-  function clearKeyTimeout(key: 'left' | 'right') {
-    if (timeouts[key]) {
-      clearTimeout(timeouts[key]!)
-      timeouts[key] = null
-    }
-  }
-
-  function setKeyTimeout(key: 'left' | 'right') {
-    // Only use timeout fallback when explicitly enabled
-    if (!useTimeoutFallback) return
-
-    clearKeyTimeout(key)
-    timeouts[key] = setTimeout(() => {
-      // Auto-release if no new press or release event received
-      held[key] = false
-      timeouts[key] = null
-    }, timeoutMs)
+  function letGo(direction: Direction): boolean {
+    clearTimeout(timeouts[direction])
+    delete timeouts[direction]
+    down = down.filter((d) => d !== direction)
+    return steer()
   }
 
   function onPress(key: VadersKey): boolean {
-    if (key.type !== 'key') return false
-
-    let changed = false
-    if (key.key === 'left') {
-      if (!held.left) changed = true
-      held.left = true
-      setKeyTimeout('left') // Reset timeout on each press (if fallback enabled)
+    const direction = directionOf(key)
+    if (!direction) return false
+    if (useTimeoutFallback) {
+      clearTimeout(timeouts[direction])
+      timeouts[direction] = setTimeout(() => letGo(direction), timeoutMs)
     }
-    if (key.key === 'right') {
-      if (!held.right) changed = true
-      held.right = true
-      setKeyTimeout('right') // Reset timeout on each press (if fallback enabled)
-    }
-    return changed
+    if (!down.includes(direction)) down.push(direction)
+    return steer()
   }
 
   function onRelease(key: VadersKey): boolean {
-    if (key.type !== 'key') return false
-
-    let changed = false
-    if (key.key === 'left' && held.left) {
-      held.left = false
-      clearKeyTimeout('left')
-      changed = true
-    }
-    if (key.key === 'right' && held.right) {
-      held.right = false
-      clearKeyTimeout('right')
-      changed = true
-    }
-    return changed
+    const direction = directionOf(key)
+    return direction ? letGo(direction) : false
   }
 
   function cleanup() {
-    clearKeyTimeout('left')
-    clearKeyTimeout('right')
+    clearTimeout(timeouts.left)
+    clearTimeout(timeouts.right)
   }
 
-  return { held, onPress, onRelease, cleanup, usesTimeoutFallback: useTimeoutFallback }
+  function reset() {
+    cleanup()
+    down = []
+    return steer()
+  }
+
+  return { held, onPress, onRelease, reset, cleanup, usesTimeoutFallback: useTimeoutFallback }
 }

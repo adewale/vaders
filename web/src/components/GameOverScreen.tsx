@@ -3,6 +3,8 @@ import { useDevice } from './DeviceGate'
 import type { GameState, Player, PlayerSlot } from '../../../shared/types'
 import { matchHighlight, waveTitle } from '../../../shared/chapter'
 import { teamSummary } from '../../../shared/team'
+import { type BestResult, bestLine } from '../../../client-core/src/best'
+import { explainDefeat } from '../../../client-core/src/defeat'
 import { COLORS } from '../../../client-core/src/sprites/colors'
 import { MenuHeroes } from './MenuHeroes'
 import { PilotPortrait } from './PilotPortrait'
@@ -47,12 +49,13 @@ function rankPlayers(players: Record<string, Player>): LeaderboardEntry[] {
 interface GameOverScreenProps {
   state: GameState
   playerId: string | null
+  best?: BestResult | null
   onReplay: () => void
   onRematch?: (want: boolean) => void
   onQuit: () => void
 }
 
-export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }: GameOverScreenProps) {
+export function GameOverScreen({ state, playerId, best, onReplay, onRematch, onQuit }: GameOverScreenProps) {
   const { touch } = useDevice()
   const cel = useArtStyle() === 'cel'
   const isVictory = state.result === 'victory'
@@ -63,6 +66,7 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
   // teammate leaves. Older Workers send mode=coop but cannot accept votes.
   const rematch = !!state.teamStats
   const summary = teamSummary(state)
+  const defeat = explainDefeat(state, playerId)
   // A reserved seat still blocks the lobby until the teammate returns or expires.
   const votes = leaderboard.filter(
     ({ player }) => player.rejoinUntil == null && state.readyPlayerIds.includes(player.id),
@@ -206,7 +210,21 @@ export function GameOverScreen({ state, playerId, onReplay, onRematch, onQuit }:
               {summary}
             </p>
           )}
+          {best && (
+            <p className={best.newScore ? 'best-score new' : 'best-score'} data-testid="best-score">
+              {bestLine(best)}
+            </p>
+          )}
         </div>
+
+        {defeat && (
+          <div className="defeat-reason" data-testid="defeat-reason">
+            <p>
+              <strong>{defeat.reason}</strong> {defeat.tip}
+            </p>
+            {defeat.tally && <p>{defeat.tally}</p>}
+          </div>
+        )}
 
         {leaderboard.length > 0 && (
           <div

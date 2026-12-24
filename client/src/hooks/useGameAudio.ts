@@ -5,6 +5,8 @@ import { useRef, useEffect } from 'react'
 import { AudioManager } from '../audio/AudioManager'
 import { MusicManager } from '../audio/MusicManager'
 import { didFormationStep } from '../../../client-core/src/animation/formation'
+import { streakSound } from '../../../client-core/src/audio/chapter'
+import { createKillStreak } from '../../../client-core/src/audio/killStreak'
 import { detectAudioTriggers } from '../../../client-core/src/audio/triggers'
 import type { GameState } from '../../../shared/types'
 
@@ -16,6 +18,7 @@ import type { GameState } from '../../../shared/types'
  */
 export function useGameAudio(currentState: GameState | null, playerId: string | null): void {
   const prevStateRef = useRef<GameState | null>(null)
+  const streakRef = useRef(createKillStreak())
   const audio = AudioManager.getInstance()
   const music = MusicManager.getInstance()
 
@@ -33,6 +36,10 @@ export function useGameAudio(currentState: GameState | null, playerId: string | 
     for (const sound of sounds) {
       audio.play(sound)
     }
+
+    // Each quick kill in a row rings a note higher.
+    const streak = currentState ? streakRef.current.next(prevState, currentState, playerId) : 0
+    if (streak > 1) audio.play(streakSound(streak))
 
     // Control music playback
     // Switch tracks only when requested by the shared trigger detector.

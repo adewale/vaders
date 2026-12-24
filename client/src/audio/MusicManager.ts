@@ -26,6 +26,9 @@ class MusicManager {
   private muted: boolean
   private track: MusicTrack = 'normal'
   private lastError_: string | null = null
+  private paused = false
+  /** Asked to play while the game was paused. */
+  private waiting = false
 
   private constructor() {
     this.muted = getUserConfig().musicMuted
@@ -51,6 +54,8 @@ class MusicManager {
       this.track = track
     }
     if (this.process || this.muted) return
+    this.waiting = this.paused
+    if (this.paused) return
     const path = track === 'last_stand' ? chapterAudioPath(track) : MUSIC_PATH
     if (!existsSync(path)) {
       this.lastError_ = 'Music file not found'
@@ -103,14 +108,30 @@ class MusicManager {
 
   private stopPlayback(): void {
     this.lastError_ = null
+    this.waiting = false
     if (this.process) {
       try {
         this.process.kill()
+        // A stopped player can't act on that until it wakes.
+        if (this.paused) this.process.kill('SIGCONT')
       } catch {
         // Process may have already exited
       }
       this.process = null
     }
+  }
+
+  /** Hold the track where it is, and carry on from there. */
+  setPaused(paused: boolean): void {
+    if (paused === this.paused) return
+    this.paused = paused
+    if (this.process) {
+      try {
+        this.process.kill(paused ? 'SIGSTOP' : 'SIGCONT')
+      } catch {
+        // The track may have just ended.
+      }
+    } else if (!paused && this.waiting) void this.start()
   }
 
   /**
