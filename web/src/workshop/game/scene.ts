@@ -73,7 +73,7 @@ export function createScene(hold: Hold) {
       feel.without ? (number.without ?? feel.amount ?? number.game) : (feel.amount ?? number.game),
       room?.state,
     )
-    const slow = knobs.speed || 1
+    const slow = knobs.speed || 0.25
     const delay = feel.trick === 'instant-shot' ? (feel.amount ?? number?.game ?? 0) : 0
     // Slow motion slows the network too, or the wait would look shorter than it is.
     knobs.lag = delay / slow
@@ -179,7 +179,7 @@ function watchShots() {
       const dark = light()
       const look = () => {
         const wait = performance.now() - start
-        if (light() - dark > 0.05) took = wait * (knobs.speed || 1)
+        if (light() - dark > 0.05) took = wait * (knobs.speed || 0.25)
         else if (wait < 2000) watch = requestAnimationFrame(look)
       }
       watch = requestAnimationFrame(look)

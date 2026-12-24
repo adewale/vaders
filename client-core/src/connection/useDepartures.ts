@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { GameState, Player } from '../../../shared/types'
 
 const SHOWN_MS = 3000
@@ -11,16 +11,22 @@ export function departed(prev: GameState | null, state: GameState | null): Playe
 
 export function departureText(gone: Pick<Player, 'name' | 'slot'>[]): string {
   if (!gone.length) return ''
-  return `${gone.map((p) => p.name?.trim() || `P${p.slot}`).join(' and ')} left the game`
+  // The browser gives everyone the same name. The score line tells them apart by number.
+  const who = (p: Pick<Player, 'name' | 'slot'>) =>
+    p.name?.trim() && p.name !== 'Player' ? p.name.trim() : `P${p.slot}`
+  return `${gone.map(who).join(' and ')} left the game`
 }
 
 /** "Alex left the game", for three seconds. */
-export function useDepartures(prev: GameState | null, state: GameState | null, playerId: string | null): string {
+export function useDepartures(state: GameState | null, playerId: string | null): string {
   const [notice, setNotice] = useState<{ text: string } | null>(null)
+  // Two updates can arrive between redraws, so compare with the last one drawn.
+  const drawn = useRef<GameState | null>(null)
   useEffect(() => {
-    const text = departureText(departed(prev, state).filter((p) => p.id !== playerId))
+    const text = departureText(departed(drawn.current, state).filter((p) => p.id !== playerId))
+    drawn.current = state
     if (text) setNotice({ text })
-  }, [prev, state, playerId])
+  }, [state, playerId])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(null), SHOWN_MS)

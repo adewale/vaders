@@ -717,7 +717,7 @@ function GameContainer({
   // At this point serverState is non-null
   const state = serverState!
 
-  const overlays = <NoticeBar error={error} prevState={prevState} state={state} playerId={playerId} />
+  const overlays = <NoticeBar error={error} state={state} playerId={playerId} />
 
   // Count down in the lobby: the board has nothing to show until the first wave.
   if (state.status === 'waiting' || state.status === 'countdown') {

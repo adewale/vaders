@@ -14,13 +14,8 @@ interface TeamControlsProps {
 }
 
 /** What the server objects to, or who just left. */
-export function useNews(
-  state: GameState | null,
-  prev: GameState | null,
-  playerId: string | null,
-  error: string | null,
-) {
-  const left = useDepartures(prev, state, playerId)
+export function useNews(state: GameState | null, playerId: string | null, error: string | null) {
+  const left = useDepartures(state, playerId)
   return useServerWarning(error) || left
 }
 

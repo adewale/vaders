@@ -8,16 +8,14 @@ import { useServerWarning } from '../../../client-core/src/connection/useServerW
  */
 export function NoticeBar({
   error,
-  prevState,
   state,
   playerId,
 }: {
   error: string | null
-  prevState: GameState | null
   state: GameState
   playerId: string | null
 }) {
-  const left = useDepartures(prevState, state, playerId)
+  const left = useDepartures(state, playerId)
   const warning = useServerWarning(error)
 
   return (

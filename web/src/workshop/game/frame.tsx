@@ -165,7 +165,8 @@ function beat() {
   const now = scene.beat()
   // A key has to reach the room before the tick it was pressed in.
   setTimeout(() => {
-    room.tick(knobs.speed || 1)
+    // Step by step, the game's own timers must not run ahead of the room.
+    room.tick(knobs.speed || 0.25)
     if (now) tell({ beat: now })
   })
 }

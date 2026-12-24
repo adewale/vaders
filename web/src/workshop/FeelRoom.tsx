@@ -343,7 +343,7 @@ function Half({
             <li key={lane.name}>{lane.name}</li>
           ))}
         </ol>
-        <canvas ref={score} aria-hidden="true" />
+        <canvas ref={score} role="img" aria-label={`Timeline of the game ${side} it`} />
       </div>
     </figure>
   )

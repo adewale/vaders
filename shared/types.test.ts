@@ -810,9 +810,9 @@ describe('playable difficulty overrides', () => {
   test('checks base probabilities, the highest ramped rate and integral tick limits', () => {
     const config = structuredClone(DEFAULT_DIFFICULTY)
     delete config.arc
-    config.waveRamp.shootPctPerWave = 4
-    expect(validateDifficultyConfig(config)).toEqual([]) // The default peaks at 0.0288 × 29 = 0.835
-    config.perPlayerCount[4].shootMult = 2.5 // A higher override reaches 0.040 × 29 = 1.16
+    config.waveRamp.shootPctPerWave = 2
+    expect(validateDifficultyConfig(config)).toEqual([]) // The default peaks at 0.040 × 15 = 0.6
+    config.perPlayerCount[4].shootMult = 5 // A higher override reaches 0.080 × 15 = 1.2
     expect(validateDifficultyConfig(config)).toContain('perPlayerCount.4 shot probability exceeds 1')
     config.waveRamp.shootPctPerWave = 0
     config.base.alienShootRate = 1.2
