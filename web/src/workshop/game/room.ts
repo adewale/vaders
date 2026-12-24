@@ -234,10 +234,11 @@ export class LocalRoom {
   tick(pace = 1) {
     if (!running(this.state) || this.state.paused) return
     let { state } = this
-    // A tick late, so the screen sees the ship go and reacts to the hit.
+    // Only once the ship is back, or on its last life. The screen may skip an
+    // update, and it shakes when it sees fewer ships than before.
     if (this.match.endless) {
       state = structuredClone(state)
-      for (const p of Object.values(state.players)) refill(p, state)
+      for (const p of Object.values(state.players)) if (p.alive || p.lives < 2) refill(p, state)
     }
     const actions = [
       ...(state.status === 'playing' ? orders(state, this.match.skill, this.seed, ME) : []),

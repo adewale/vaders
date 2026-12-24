@@ -488,6 +488,7 @@ const barrierShimmers = new Map<number, number>()
 /** Reset all stateful effect systems. Call between unrelated test runs. */
 export function resetEffects(): void {
   lastProcessedTick = -1
+  lastDrawn = undefined
   skyLeanTick = -1
   banks.clear()
   confettiStarted = false
@@ -528,6 +529,8 @@ function celHudCommand(state: GameState, playerId: string | null, small: boolean
  * Convert game state into an ordered list of draw commands.
  * This is a pure function with no side effects (except starfield memoization).
  */
+/** A third of a second. */
+const LOOK_BACK_TICKS = 10
 let lastDrawn: { state: GameState; prevState?: GameState | null; lerpT?: number } | undefined
 /** Exactly what the latest picture shows, so the workshop can draw hit areas over it. */
 export const drawnState = () => lastDrawn
@@ -553,6 +556,12 @@ export function buildDrawCommands(
   if (lastProcessedTick > 0 && state.tick < lastProcessedTick) {
     resetEffects()
   }
+  // A busy machine skips snapshots. What happened in them still needs its
+  // explosion, shake and flash, so look back to the last picture drawn. Not
+  // far back: a tab that was hidden for a while starts afresh.
+  const drawn = lastDrawn?.state
+  const skipped = drawn && prevState && drawn.roomCode === state.roomCode && drawn.tick < prevState.tick
+  const since = skipped && state.tick - drawn.tick <= LOOK_BACK_TICKS ? drawn : prevState
   lastDrawn = { state, prevState, lerpT }
 
   const commands: DrawCommand[] = []
@@ -1520,14 +1529,14 @@ export function buildDrawCommands(
   // user feedback that damage feedback felt jarring in coop. The flash
   // still fades linearly, and the shake is now deterministic (see
   // executor below).
-  if (prevState && tickAdvanced && detectLocalDamage(prevState, state, playerId)) {
+  if (since && tickAdvanced && detectLocalDamage(since, state, playerId)) {
     // For spectators retain the global fallback, but don't mistake a rescue
     // for damage. A simultaneous real hit still gets feedback.
     const hit =
       playerId !== null
         ? !inRescue(state.players[playerId])
         : !playerEntries.some(inRescue) ||
-          playerEntries.some((p) => !inRescue(p) && p.lives < prevState.players[p.id]?.lives)
+          playerEntries.some((p) => !inRescue(p) && p.lives < since.players[p.id]?.lives)
     if (hit) {
       triggerShake(FEEL.shake, FEEL.shakeTicks)
       triggerFlash('rgba(255, 0, 0, 0.20)', 3)
@@ -1539,12 +1548,12 @@ export function buildDrawCommands(
   // reset effects between calls still see the new transition. The decay is
   // driven by tickAdvanced below so the same tick isn't charged twice.
   // Score bump is debounced — see SCORE_BUMP_COOLDOWN_TICKS.
-  if (prevState) {
-    if (state.score > prevState.score && state.tick - lastScoreBumpTick >= SCORE_BUMP_COOLDOWN_TICKS) {
+  if (since) {
+    if (state.score > since.score && state.tick - lastScoreBumpTick >= SCORE_BUMP_COOLDOWN_TICKS) {
       scoreBumpTicks = 3
       lastScoreBumpTick = state.tick
     }
-    if (state.wave > prevState.wave) waveBurstTicks = 6
+    if (state.wave > since.wave) waveBurstTicks = 6
   }
 
   // Decay shake/flash counters on tick advance
@@ -1568,12 +1577,12 @@ export function buildDrawCommands(
   }
 
   // Match the last visible alien, even when the formation steps on the kill tick.
-  if (prevState && tickAdvanced) {
+  if (since && tickAdvanced) {
     const currentAliveAlienIds = new Set(aliens.filter((a) => a.alive).map((a) => a.id))
-    for (const prevAlien of getAliens(prevState.entities)) {
+    for (const prevAlien of getAliens(since.entities)) {
       if (prevAlien.alive && !currentAliveAlienIds.has(prevAlien.id) && !seenDeadAlienIds.has(prevAlien.id)) {
         seenDeadAlienIds.add(prevAlien.id)
-        const y = formationY(prevAlien, prevState)
+        const y = formationY(prevAlien, since)
         if (cel) {
           const radius = prevAlien.role === 'core' ? 88 : prevAlien.role === 'wing' ? 59 : 37
           explosionSystem.spawn(
@@ -1586,13 +1595,13 @@ export function buildDrawCommands(
             radius,
           )
         } else {
-          const art = alienArt(prevAlien, previousAlienPose, prevState.tick)
+          const art = alienArt(prevAlien, previousAlienPose, since.tick)
           explosionSystem.spawnAlien(prevAlien.x, y, art.pixels, art.gradientColors, state.tick)
         }
       }
     }
     const currentAliveUfoIds = new Set(ufos.filter((u) => u.alive).map((u) => u.id))
-    for (const prevUfo of getUFOs(prevState.entities)) {
+    for (const prevUfo of getUFOs(since.entities)) {
       if (prevUfo.alive && !currentAliveUfoIds.has(prevUfo.id) && !seenDeadUfoIds.has(prevUfo.id)) {
         seenDeadUfoIds.add(prevUfo.id)
         explosionSystem.spawn(
@@ -1610,8 +1619,8 @@ export function buildDrawCommands(
     // fires a slot-coloured explosion at the player's last-known ship position.
     // Player.x is the CENTER of the sprite; explosion origin uses the LEFT edge
     // to match how alien/UFO explosions are positioned (top-left).
-    for (const prevPlayerId of Object.keys(prevState.players)) {
-      const prevPlayer = prevState.players[prevPlayerId]
+    for (const prevPlayerId of Object.keys(since.players)) {
+      const prevPlayer = since.players[prevPlayerId]
       const currPlayer = state.players[prevPlayerId]
       if (inRescue(currPlayer)) continue
       if (prevPlayer.alive && currPlayer != null && !currPlayer.alive && !seenDeadPlayerIds.has(prevPlayerId)) {

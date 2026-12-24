@@ -54,12 +54,15 @@ export function useDamageFeedback(
   playerId: string | null,
 ): DamageFeedbackFrame {
   const hitTickRef = useRef<number | null>(null)
-  const checkedTickRef = useRef<number | null>(null)
+  const checkedRef = useRef<GameState | null>(null)
 
   // Check once per server tick; renders between ticks reuse the result.
-  if (checkedTickRef.current !== state.tick) {
-    checkedTickRef.current = state.tick
-    if (detectLocalDamage(prevState, state, playerId)) hitTickRef.current = state.tick
+  // Two ticks can arrive between renders, so compare with the last one checked.
+  const last = checkedRef.current
+  if (last?.tick !== state.tick) {
+    checkedRef.current = state
+    const before = last && last.roomCode === state.roomCode && last.tick < state.tick ? last : prevState
+    if (detectLocalDamage(before, state, playerId)) hitTickRef.current = state.tick
   }
 
   if (state.status !== 'playing' || hitTickRef.current === null) return NO_FEEDBACK
