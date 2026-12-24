@@ -2,7 +2,7 @@
 import { createKillStreak } from '../../../../client-core/src/audio/killStreak'
 import { FEEL } from '../../../../shared/feel'
 import { type GameState, LAYOUT } from '../../../../shared/types'
-import { resetEffects, shakeNow } from '../../renderer/canvasRenderer'
+import { drawnState, resetEffects, shakeNow } from '../../renderer/canvasRenderer'
 import { ME, newMatch } from './room'
 import { knobs, live } from './socket'
 import { type Beat, drop, type Finger, stage, trickById, TRICKS } from './tricks'
@@ -151,39 +151,22 @@ export function createScene(hold: Hold) {
   return { beat, take, tune, flying }
 }
 
-/**
- * Times a press to the first picture of its flash, by looking at the game's own
- * pixels just above the ship. No other measure is sure to match what is seen.
- */
+/** Times a press to the first picture with its shot in it. */
 function watchShots() {
-  const small = document.createElement('canvas')
-  small.width = small.height = 8
-  const ctx = small.getContext('2d', { willReadFrequently: true })!
   let took: number | undefined
   let watch = 0
-
-  function light() {
-    const board = document.querySelector<HTMLCanvasElement>('[data-testid="game-canvas"]')
-    const { seen } = live
-    if (!board || !seen) return 0
-    const [cell, row] = [board.width / seen.state.config.width, board.height / seen.state.config.height]
-    const x = seen.state.players[ME].x
-    ctx.drawImage(board, x * cell, (LAYOUT.PLAYER_Y - 2) * row, cell, 2 * row, 0, 0, 8, 8)
-    const { data } = ctx.getImageData(0, 0, 8, 8)
-    let sum = 0
-    for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2]
-    return sum / (64 * 765)
-  }
+  const mine = () =>
+    (drawnState()?.state.entities ?? []).filter((e) => e.kind === 'bullet' && e.ownerId === ME).map((e) => e.id)
 
   return {
     pressed() {
       if (knobs.feel?.trick !== 'instant-shot') return
       cancelAnimationFrame(watch)
       const start = performance.now()
-      const dark = light()
+      const old = new Set(mine())
       const look = () => {
         const wait = performance.now() - start
-        if (light() - dark > 0.05) took = wait * (knobs.speed || 0.25)
+        if (mine().some((id) => !old.has(id))) took = wait * (knobs.speed || 0.25)
         else if (wait < 2000) watch = requestAnimationFrame(look)
       }
       watch = requestAnimationFrame(look)

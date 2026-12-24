@@ -29,7 +29,7 @@ All notable changes to Vaders are documented in this file.
 ### Workshop
 
 - New page at `/workshop` for reviewing one part of the game at a time. Its rooms are Play, Feel, Screens, Graphics, Sounds, Words, Difficulty, Rules and Colours.
-- Play runs any wave of the real game in the page, with an autopilot, slow motion, lag, hit boxes and single attacks on demand. Screens opens 33 menus, moments, notices, results and errors, 26 of them in the terminal too.
+- Play runs any wave of the real game in the page, with an autopilot, slow motion, lag, hit boxes and single attacks on demand. Screens opens 34 menus, moments, notices, results and errors, 31 of them in the terminal too.
 - Feel plays two games side by side, with and without one of nine tricks. A timeline under each shows your keys and what came of them. You can fly both ships, slow them down and change the numbers.
 - The whole page can be viewed as a colour-blind player would see it.
 - Fixed: Cel drew faint hairlines beside the flagship's wing tips and the mystery saucer.
