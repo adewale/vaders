@@ -137,6 +137,8 @@ test('two thumbs steer and fire together, rotation releases inputs and preserves
   await page.setViewportSize(landscape)
   await expect(page.getByTestId('game-canvas')).toBeVisible()
   await expect(page.getByTestId('device-prompt')).toHaveCount(0)
+  // Turning the phone hides the board, which pauses a solo match.
+  await page.getByTestId('resume').tap()
   const stopped = await player(page)
   expect(stopped.id).toBe(first.id)
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await point('right', 3)] })

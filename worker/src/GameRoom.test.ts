@@ -3316,6 +3316,19 @@ describe('room lifecycle and recovery', () => {
     expect(state().paused).toBeUndefined()
   })
 
+  it('applies keys at once while paused, so a sleeping room never forgets a release', async () => {
+    const { start, send, state, frames } = await lobby(1)
+    await start()
+    const mine = () => Object.values(state().players)[0].inputState
+    await send(0, 'input', { held: { left: true, right: false } })
+    await send(0, 'pause', { on: true })
+    expect(mine()).toEqual({ left: true, right: false })
+    await send(0, 'input', { held: { left: false, right: false } })
+    expect(mine()).toEqual({ left: false, right: false })
+    expect(state().paused).toBe(true)
+    expect(Object.values<Player>(frames(0).at(-1).state.players)[0].inputState).toEqual({ left: false, right: false })
+  })
+
   it('never pauses a match with a team, even once the others have left', async () => {
     const { start, send, state, leave } = await lobby(2)
     await start()

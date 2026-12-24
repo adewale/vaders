@@ -843,6 +843,12 @@ export class GameRoom extends DurableObject<Env> {
           }
           if (inputAccepted) {
             this.inputQueue.push({ type: 'PLAYER_INPUT', playerId, input: msg.held })
+            // No tick is coming to apply it.
+            if (this.game.paused) {
+              this.settleKeys()
+              this.persistState()
+              this.broadcastState()
+            }
           }
           break
         }
@@ -1222,11 +1228,25 @@ export class GameRoom extends DurableObject<Env> {
     this.armTickTimer(this.nextTickAt - now)
   }
 
+  /**
+   * Apply the keys pressed and let go since the last tick. A paused room can
+   * be put to sleep, and one that forgot a key had been let go would wake up
+   * with the ship still moving.
+   */
+  private settleKeys() {
+    if (!this.game) return
+    for (const action of this.inputQueue) {
+      if (action.type === 'PLAYER_INPUT') this.game = gameReducer(this.game, action).state
+    }
+    this.inputQueue = this.inputQueue.filter((action) => action.type !== 'PLAYER_INPUT')
+  }
+
   /** Freeze a solo match, or carry on from the same tick. */
   private setPaused(on: boolean) {
     if (!this.game || !canPause(this.game) || !!this.game.paused === on) return
     const now = Date.now()
     if (on) {
+      this.settleKeys()
       this.game.paused = true
       this.pausedAt = now
       this.stopTickTimer()

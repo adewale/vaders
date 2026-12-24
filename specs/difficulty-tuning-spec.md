@@ -543,24 +543,24 @@ Difficulty room draws all 32 waves, and beginners too.
 
 | Crew | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
 |------|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 0 | 0 | 0 | .10 | .40 | 0 | .25 | .60 | 0 | 0 | .05 | .10 | .75 | 0 | .10 | .90 |
-| 2 | 0 | 0 | 0 | .18 | .53 | 0 | .13 | .57 | .10 | .23 | .33 | .25 | .68 | 0 | .60 | .80 |
-| 3 | 0 | 0 | 0 | .20 | .30 | 0 | .50 | .48 | .20 | .60 | .48 | .55 | .85 | 0 | .77 | 1.02 |
-| 4 | 0 | 0 | 0 | .16 | .41 | 0 | .21 | .75 | .39 | .50 | .46 | .45 | .71 | 0 | .88 | 2.75 |
+| 1 | 0 | 0 | 0 | .10 | .25 | 0 | .05 | .55 | 0 | 0 | .05 | .10 | .25 | 0 | .05 | .85 |
+| 2 | 0 | 0 | 0 | .10 | .18 | 0 | .10 | .28 | .10 | .23 | .40 | .23 | .50 | 0 | .43 | .65 |
+| 3 | 0 | 0 | 0 | .22 | .27 | 0 | .38 | .50 | .20 | .62 | .52 | .55 | .75 | 0 | .83 | 1.13 |
+| 4 | 0 | 0 | 0 | .13 | .29 | 0 | .23 | .65 | .33 | .53 | .49 | .38 | .64 | 0 | .99 | 2.39 |
 
 | Crew | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 |
 |------|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 0 | .05 | 0 | .20 | .75 | 0 | .20 | 2.60 | 0 | .10 | 0 | .35 | .95 | 0 | .30 | 2.20 |
-| 2 | .15 | .45 | .50 | .70 | .98 | 0 | 1.45 | 1.85 | .35 | .75 | 1.63 | 1.45 | 1.60 | 0 | 3.18 | 2.30 |
-| 3 | .48 | 1.03 | 1.32 | 1.33 | 1.43 | 0 | 1.97 | 2.33 | .77 | 1.40 | 2.05 | 1.53 | 1.72 | 0 | 3.93 | 2.50 |
-| 4 | .44 | .69 | .98 | .76 | 1.20 | 0 | 2.30 | 2.80 | .48 | 1.19 | 1.68 | 1.14 | 1.85 | 0 | 3.16 | 2.70 |
+| 1 | 0 | .05 | 0 | .10 | .60 | 0 | .20 | 2.35 | 0 | .10 | 0 | .20 | .35 | 0 | .30 | 2.40 |
+| 2 | .15 | .45 | .50 | .68 | .85 | 0 | 1.25 | 1.53 | .33 | .80 | 1.48 | 1.25 | 1.45 | 0 | 2.93 | 1.63 |
+| 3 | .47 | 1.00 | 1.48 | 1.23 | 1.35 | 0 | 2.05 | 2.23 | .85 | 1.55 | 1.88 | 1.47 | 1.60 | 0 | 3.58 | 2.50 |
+| 4 | .44 | .63 | 1.05 | .86 | 1.41 | 0 | 1.98 | 2.99 | .49 | 1.13 | 1.76 | 1.27 | 1.96 | 0 | 3.33 | 2.61 |
 
-The most a skilled bot loses in one wave is 2.6 of 3 ships solo, 3.2 of 4 in a
-pair, 3.9 of 5 in a crew of three and 3.2 of 5 in a crew of four.
+The most a skilled bot loses in one wave is 2.4 of 3 ships solo, 2.9 of 4 in a
+pair, 3.6 of 5 in a crew of three and 3.3 of 5 in a crew of four.
 
 Whole games keep the ships lost along the way. This is the last wave reached, over
-60 games per row, with `ship-v6` in brackets. Both ran with today's hit area and
-bots.
+60 games per row, with `ship-v6` in brackets. Both ran just before the row above
+the ship and wide dives stopped counting, so games should now last a little longer.
 
 | Crew | Skilled, median | Skilled, reached wave 24 | Beginner, median |
 |------|-----------------|--------------------------|------------------|
@@ -586,7 +586,7 @@ notice one shot in five.
 - Bigger crews still last longer: a skilled crew of four gets eight waves
   further than a skilled solo player.
 - Solo waves 9 to 12 are gentle after the flagship.
-- In the fourth chapter, wave 31 costs a co-op crew up to 1.4 more ships
+- In the fourth chapter, wave 31 costs a co-op crew up to 1.3 more ships
   each than the flagship in wave 32.
 
 Reproduce a comparison with

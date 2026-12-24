@@ -11,6 +11,8 @@ test.describe('phone reconnection', () => {
   test('restores the same player and touch controls', async ({ page }) => {
     await checkRejoin(page)
     await expect(page.locator('[data-action=fire]')).toBeVisible()
+    // A lost connection pauses a solo match.
+    await page.getByTestId('resume').tap()
     await page.getByRole('button', { name: 'Menu' }).tap()
     await page.getByRole('button', { name: 'Leave' }).tap()
     await expect(page.getByTestId('vaders-logo')).toBeVisible()
