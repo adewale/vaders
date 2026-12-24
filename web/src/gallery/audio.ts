@@ -16,8 +16,8 @@ const TERMINAL_LEVEL = 0.2
 const RENDERED_GAIN = 0.5 // client/src/audio/chapterAudio.ts writes its files at half level.
 
 export interface Clip {
-  /** Peaks from 0 to 1, for the picture of the sound. */
-  peaks: number[]
+  /** Lowest and highest point of each slice, from -1 to 1, for the picture of the sound. */
+  shape: [low: number, high: number][]
   seconds: number
 }
 
@@ -120,20 +120,23 @@ export class GalleryAudio {
   }
 }
 
-const BARS = 40
+/** Enough slices to see each swing of a short sound. */
+export const SLICES = 300
 
 function measure(buffer: AudioBuffer, offset = 0, seconds = buffer.duration): Clip {
   const data = buffer.getChannelData(0)
   const start = Math.round(offset * buffer.sampleRate)
-  const step = (seconds * buffer.sampleRate) / BARS
-  const peaks = Array.from({ length: BARS }, (_, bar) => {
-    let peak = 0
-    for (let i = Math.floor(start + bar * step); i < start + (bar + 1) * step; i++) {
-      peak = Math.max(peak, Math.abs(data[i] ?? 0))
+  const step = (seconds * buffer.sampleRate) / SLICES
+  let top = 1e-6
+  const shape = Array.from({ length: SLICES }, (_, slice): [number, number] => {
+    let [low, high] = [1, -1]
+    for (let i = Math.floor(start + slice * step); i <= start + (slice + 1) * step; i++) {
+      low = Math.min(low, data[i] ?? 0)
+      high = Math.max(high, data[i] ?? 0)
     }
-    return peak
+    top = Math.max(top, -low, high)
+    return [low, high]
   })
   // Each picture fills its own height. It shows the shape of a sound, not how loud it is.
-  const top = Math.max(...peaks, 1e-6)
-  return { peaks: peaks.map((p) => p / top), seconds }
+  return { shape: shape.map(([low, high]) => [low / top, high / top]), seconds }
 }

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { type Clip, GalleryAudio } from './audio'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type Clip, GalleryAudio, SLICES } from './audio'
 import { type Graphic, PARADE, SECTIONS } from './graphics'
-import { ArtReady, Picture } from './Picture'
+import { ArtReady, Picture, reduced } from './Picture'
 import { MUSIC, type Sound, SOUNDS, type Tune } from './sounds'
 import { type Look, loadArt, type View } from './stage'
 
@@ -20,16 +20,16 @@ interface Open {
 }
 
 function Wave({ clip }: { clip?: Clip }) {
+  const edge = (side: 0 | 1) => clip?.shape.map((slice, x) => `${x},${(16 - slice[side] * 14).toFixed(1)}`) ?? []
   return (
-    <svg viewBox="0 0 160 32" preserveAspectRatio="none" aria-hidden="true">
-      {clip?.peaks.map((p, i) => {
-        const h = Math.max(1.5, p * 30)
-        // biome-ignore lint/suspicious/noArrayIndexKey: bars have no identity beyond their place
-        return <rect key={i} x={i * 4 + 0.75} y={16 - h / 2} width={2.5} height={h} />
-      })}
+    <svg viewBox={`0 0 ${SLICES} 32`} preserveAspectRatio="none" aria-hidden="true">
+      {clip && <polygon points={[...edge(1), ...edge(0).reverse()].join(' ')} />}
     </svg>
   )
 }
+
+const length = (seconds: number) =>
+  seconds < 0.1 ? `${Math.round(seconds * 1000)}\u00a0ms` : `${seconds.toFixed(1)}\u00a0s`
 
 function SoundButton({ audio, look, sound }: { audio: GalleryAudio; look: Look; sound: Sound }) {
   const [clip, setClip] = useState<Clip>()
@@ -44,7 +44,8 @@ function SoundButton({ audio, look, sound }: { audio: GalleryAudio; look: Look; 
       () => setFailed(true),
     )
   }
-  const seconds = clip ? `${clip.seconds.toFixed(1)} s` : ''
+  // A blank keeps the button's height while the sound loads, so the page can't shift.
+  const seconds = clip ? length(clip.seconds) : '\u00a0'
   return (
     <button type="button" className="sound" onClick={play} aria-label={`Play ${sound.name}, ${lookName(look)}`}>
       <span className="tag">
@@ -58,18 +59,24 @@ function SoundButton({ audio, look, sound }: { audio: GalleryAudio; look: Look; 
   )
 }
 
-function matches(query: string, ...text: string[]) {
-  const all = text.join(' ').toLowerCase()
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => all.includes(word))
+/** Names and keywords first. Descriptions count only when nothing has the word in its name. */
+function search<T extends { name: string }>(
+  query: string,
+  list: T[],
+  keys: (item: T) => string,
+  notes: (item: T) => string,
+) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const having = (text: (item: T) => string) =>
+    list.filter((item) => words.every((word) => text(item).toLowerCase().includes(word)))
+  const named = having((item) => `${item.name} ${keys(item)}`)
+  return named.length ? named : having((item) => `${item.name} ${keys(item)} ${notes(item)}`)
 }
 
 function Viewer({ open, onPick, onClose }: { open: Open; onPick: (view: View) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const { graphic, view } = open
-  const [held, setHeld] = useState<number>()
+  const [held, setHeld] = useState(() => (reduced() ? (view.pose ?? 0) : undefined))
   useEffect(() => dialog.current?.showModal(), [])
   const step = (by: number) => {
     const from = held ?? view.pose ?? 0
@@ -87,14 +94,17 @@ function Viewer({ open, onPick, onClose }: { open: Open; onPick: (view: View) =>
         <header>
           <div>
             <h2 id="viewer-name">{graphic.name}</h2>
-            <p>{graphic.note}</p>
+            {graphic.note && <p>{graphic.note}</p>}
           </div>
           <button type="button" id="viewer-close" onClick={() => dialog.current?.close()}>
             Close
           </button>
         </header>
-        <div className="big" style={{ maxWidth: `min(100%, calc(62dvh * ${view.width / view.height}))` }}>
-          <Picture view={view} tick={held} label={`${graphic.name}, ${caption(view)}`} />
+        <div
+          className={`big ${graphic.shape ?? ''}`}
+          style={{ '--shape': view.width / view.height } as React.CSSProperties}
+        >
+          <Picture view={view} tick={held} play label={`${graphic.name}, ${caption(view)}`} />
         </div>
         <footer>
           <div className="choices">
@@ -104,7 +114,7 @@ function Viewer({ open, onPick, onClose }: { open: Open; onPick: (view: View) =>
                 type="button"
                 aria-pressed={v === view}
                 onClick={() => {
-                  setHeld(undefined)
+                  if (!reduced()) setHeld(undefined)
                   onPick(v)
                 }}
               >
@@ -140,10 +150,10 @@ function Viewer({ open, onPick, onClose }: { open: Open; onPick: (view: View) =>
 function GraphicRow({ graphic, filter, onOpen }: { graphic: Graphic; filter: Filter; onOpen: (open: Open) => void }) {
   const views = graphic.views.filter((v) => filter === 'all' || v.look === filter)
   return (
-    <article className={`row ${graphic.shape ?? 'tiles'}`} data-graphic={graphic.id}>
+    <article className={`row ${graphic.shape ?? 'tiles'}`} data-graphic={graphic.id} data-place={graphic.id}>
       <div className="name">
         <h3>{graphic.name}</h3>
-        <p>{graphic.note}</p>
+        {graphic.note && <p>{graphic.note}</p>}
       </div>
       <div className="views" data-count={views.length} data-labels={views.some((v) => v.label)}>
         {views.map((view) => (
@@ -165,8 +175,60 @@ function GraphicRow({ graphic, filter, onOpen }: { graphic: Graphic; filter: Fil
   )
 }
 
+/** The section or row at the top of the window, so a change of style can put it back. */
+function place() {
+  const top = (document.querySelector('nav')?.getBoundingClientRect().bottom ?? 0) + 8
+  const rows = [...document.querySelectorAll<HTMLElement>('main [data-place]')]
+  const from = rows.findIndex((el) => el.getBoundingClientRect().bottom > top)
+  // The first row that starts in view is the one being read, unless a tall one still fills the window.
+  const next = rows.findIndex((el) => el.getBoundingClientRect().top > top - 24)
+  const at = next >= 0 && rows[next].getBoundingClientRect().top < window.innerHeight * 0.6 ? next : from
+  // Nothing to keep while the header is still in view.
+  if (at < 0 || (at === 0 && rows[0].getBoundingClientRect().top > top)) return
+  // This row may not exist in the new style. Then the next one that does will do.
+  return { names: rows.slice(at).map((el) => el.dataset.place), y: rows[at].getBoundingClientRect().top }
+}
+
 function jump(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: 'instant' })
+}
+
+/** The section links, with the one being read marked and kept in view. */
+function Links({ links }: { links: string[][] }) {
+  const [here, setHere] = useState('')
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let frame = 0
+    const look = () => {
+      frame = 0
+      const line = (strip.current?.getBoundingClientRect().bottom ?? 0) + 40
+      const passed = [...document.querySelectorAll('main section')].filter((s) => s.getBoundingClientRect().top < line)
+      setHere(passed.at(-1)?.id ?? '')
+    }
+    const soon = () => {
+      frame ||= requestAnimationFrame(look)
+    }
+    soon()
+    window.addEventListener('scroll', soon, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', soon)
+    }
+  }, [])
+  useEffect(() => {
+    const box = strip.current
+    const link = box?.querySelector<HTMLElement>(`[href="#${here}"]`)
+    if (box) box.scrollLeft = link ? link.offsetLeft - (box.clientWidth - link.offsetWidth) / 2 : 0
+  }, [here])
+  return (
+    <div className="links" ref={strip}>
+      {links.map(([id, title]) => (
+        <a key={id} href={`#${id}`} aria-current={here === id ? 'location' : undefined}>
+          {title}
+        </a>
+      ))}
+    </div>
+  )
 }
 
 export function Gallery() {
@@ -184,23 +246,75 @@ export function Gallery() {
     if (id) void document.fonts.ready.then(() => requestAnimationFrame(() => jump(id)))
   }, [])
 
-  const looks = LOOKS.filter(({ look }) => filter === 'all' || look === filter)
-  const sounds = useMemo(
-    () =>
-      SOUNDS.map((group) => ({
-        ...group,
-        list: group.list.filter((s) => matches(query, s.name, s.when, s.id, group.title, 'sound')),
-      })).filter((group) => group.list.length),
-    [query],
-  )
-  const music = MUSIC.filter((t) => matches(query, t.name, t.when, 'music'))
-  const sections = SECTIONS.map((section) => ({
-    ...section,
-    list: section.list.filter(
-      (g) =>
-        matches(query, g.name, g.note, section.title) && (filter === 'all' || g.views.some((v) => v.look === filter)),
-    ),
-  })).filter((section) => section.list.length)
+  // "cel diver" means the diver, in Cel.
+  const typed = query
+    .toLowerCase()
+    .split(/\s+/)
+    .find((word) => LOOKS.some((l) => l.look === word)) as Look | undefined
+  const shown: Filter = typed ?? filter
+  const words = typed ? query.toLowerCase().replace(typed, '') : query
+
+  const kept = useRef<ReturnType<typeof place>>(undefined)
+  const pickStyle = (look: Filter) => {
+    kept.current = place()
+    if (typed) setQuery(words.trim())
+    setFilter(look)
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the new style is laid out
+  useLayoutEffect(() => {
+    const was = kept.current
+    kept.current = undefined
+    if (!was) return
+    for (const name of was.names) {
+      const row = document.querySelector(`[data-place="${name}"]`)
+      if (!row) continue
+      window.scrollBy({ top: row.getBoundingClientRect().top - was.y, behavior: 'instant' })
+      return
+    }
+  }, [filter])
+
+  const find = (text: string) => {
+    setQuery(text)
+    // Bring the first result to the top of the window.
+    const main = document.querySelector('main')
+    const bar = document.querySelector('nav')
+    if (main && bar && main.getBoundingClientRect().top < bar.getBoundingClientRect().bottom) {
+      requestAnimationFrame(() => main.scrollIntoView({ behavior: 'instant' }))
+    }
+  }
+
+  const looks = LOOKS.filter(({ look }) => shown === 'all' || look === shown)
+  const { sounds, music, sections } = useMemo(() => {
+    const heard = new Set(
+      search(
+        words,
+        SOUNDS.flatMap((g) => g.list),
+        (s) => `${s.id} ${s.words ?? ''} sound effect`,
+        (s) => s.when,
+      ),
+    )
+    const seen = new Set(
+      search(
+        words,
+        SECTIONS.flatMap((s) => s.list.map((g) => ({ ...g, of: s.words ?? '', graphic: g }))),
+        (g) => `${g.words ?? ''} ${g.of}`,
+        (g) => g.note ?? '',
+      ).map((g) => g.graphic),
+    )
+    return {
+      sounds: SOUNDS.map((g) => ({ ...g, list: g.list.filter((s) => heard.has(s)) })).filter((g) => g.list.length),
+      music: search(
+        words,
+        MUSIC,
+        () => 'music tune song',
+        (t) => t.when,
+      ),
+      sections: SECTIONS.map((s) => ({
+        ...s,
+        list: s.list.filter((g) => seen.has(g) && (shown === 'all' || g.views.some((v) => v.look === shown))),
+      })).filter((s) => s.list.length),
+    }
+  }, [words, shown])
 
   const toggleTune = (look: Look, tune: Tune) => {
     const key = `${look} ${tune.id}`
@@ -213,6 +327,7 @@ export function Gallery() {
     audio.music(look, tune).catch(() => setPlaying(''))
   }
   const current = MUSIC.find((t) => playing.endsWith(` ${t.id}`))
+  const currentLook = LOOKS.find((l) => playing.startsWith(`${l.look} `))
   const links = [
     ...(sounds.length ? [['sounds', 'Sound effects']] : []),
     ...(music.length ? [['music', 'Music']] : []),
@@ -241,8 +356,8 @@ export function Gallery() {
                 key={look}
                 id={`style-${look}`}
                 type="button"
-                aria-pressed={filter === look}
-                onClick={() => setFilter(look)}
+                aria-pressed={shown === look}
+                onClick={() => pickStyle(look)}
               >
                 {name}
               </button>
@@ -254,7 +369,7 @@ export function Gallery() {
             placeholder="Find by name"
             aria-label="Find a sound or picture by name"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => find(e.target.value)}
           />
           {current && (
             <button
@@ -266,20 +381,14 @@ export function Gallery() {
                 setPlaying('')
               }}
             >
-              Stop music: {current.name}
+              Stop music: {current.name}, {currentLook?.name}
             </button>
           )}
         </div>
-        <div className="links">
-          {links.map(([id, title]) => (
-            <a key={id} href={`#${id}`}>
-              {title}
-            </a>
-          ))}
-        </div>
+        <Links links={links} />
       </nav>
 
-      <main data-filter={filter}>
+      <main data-filter={shown}>
         {!links.length && <p className="none">Nothing here is called “{query}”.</p>}
 
         {sounds.length > 0 && (
@@ -289,7 +398,7 @@ export function Gallery() {
               <div key={group.title} className="group">
                 <h3 className="kind">{group.title}</h3>
                 {group.list.map((sound) => (
-                  <article key={sound.id} className="row sounds" data-sound={sound.id}>
+                  <article key={sound.id} className="row sounds" data-sound={sound.id} data-place={`s-${sound.id}`}>
                     <div className="name">
                       <h3>{sound.name}</h3>
                       <p>{sound.when}</p>
@@ -314,7 +423,7 @@ export function Gallery() {
           <section id="music">
             <h2>Music</h2>
             {music.map((tune) => (
-              <article key={tune.id} className="row sounds" data-tune={tune.id}>
+              <article key={tune.id} className="row sounds" data-tune={tune.id} data-place={`t-${tune.id}`}>
                 <div className="name">
                   <h3>{tune.name}</h3>
                   <p>{tune.when}</p>
@@ -356,7 +465,7 @@ export function Gallery() {
             <h2>{section.title}</h2>
             <div className="rows">
               {section.list.map((graphic) => (
-                <GraphicRow key={graphic.id} graphic={graphic} filter={filter} onOpen={setOpen} />
+                <GraphicRow key={graphic.id} graphic={graphic} filter={shown} onOpen={setOpen} />
               ))}
             </div>
           </section>

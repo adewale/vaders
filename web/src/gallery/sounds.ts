@@ -9,6 +9,8 @@ export interface Sound {
   id: WebSoundEvent
   name: string
   when: string
+  /** Other words people might search for. */
+  words?: string
   /** The Cel style has no recording of its own and plays the Classic one. */
   shared?: boolean
   /** Only the browser can play it. */
@@ -19,11 +21,26 @@ export const SOUNDS: { title: string; list: Sound[] }[] = [
   {
     title: 'Fighting',
     list: [
-      { id: 'shoot', name: 'Player shot', when: 'You fire. The pitch varies a little on every shot.' },
-      { id: 'alien_killed', name: 'Alien destroyed', when: 'A shot kills an alien. The pitch varies here too.' },
-      { id: 'player_died', name: 'Your ship destroyed', when: 'An alien shot or a diving alien hits you.' },
+      {
+        id: 'shoot',
+        words: 'bullet laser fire missile',
+        name: 'Player shot',
+        when: 'You fire. The pitch varies a little on every shot.',
+      },
+      {
+        id: 'alien_killed',
+        words: 'enemy explosion',
+        name: 'Alien destroyed',
+        when: 'A shot kills an alien. The pitch varies here too.',
+      },
+      {
+        id: 'player_died',
+        words: 'explosion death',
+        name: 'Your ship destroyed',
+        when: 'An alien shot or a diving alien hits you.',
+      },
       { id: 'alien_step', name: 'Alien march step', when: 'Each time the whole fleet takes a step.' },
-      { id: 'ufo', name: 'Mystery saucer appears', when: 'The bonus saucer enters along the top.' },
+      { id: 'ufo', words: 'ufo', name: 'Mystery saucer appears', when: 'The bonus saucer enters along the top.' },
     ],
   },
   {
@@ -34,14 +51,19 @@ export const SOUNDS: { title: string; list: Sound[] }[] = [
       { id: 'beam_warning', name: 'Tractor beam warning', when: 'A captor switches on its beam.' },
       { id: 'capture', name: 'Ship captured', when: 'The beam takes a ship.' },
       { id: 'rescue', name: 'Ship rescued', when: 'A captured ship is freed, or a last stand is won.' },
-      { id: 'armour_hit', name: 'Flagship armour hit', when: 'A shot damages the flagship without breaking it.' },
+      {
+        id: 'armour_hit',
+        words: 'boss',
+        name: 'Flagship armour hit',
+        when: 'A shot damages the flagship without breaking it.',
+      },
     ],
   },
   {
     title: 'Match and menus',
     list: [
-      { id: 'countdown_tick', name: 'Countdown tick', when: '3, 2, 1 before the first wave.' },
-      { id: 'game_start', name: 'Game start', when: 'Wave 1 begins.' },
+      { id: 'countdown_tick', name: 'Countdown tick', when: 'Once, as the match counts down to the first wave.' },
+      { id: 'game_start', words: 'begin', name: 'Game start', when: 'Wave 1 begins.' },
       { id: 'wave_complete', name: 'Wave cleared', when: 'The last alien of a wave is gone.' },
       { id: 'game_over', name: 'Game over', when: 'The match ends.' },
       { id: 'menu_navigate', name: 'Menu move', when: 'You move between menu items.', shared: true },

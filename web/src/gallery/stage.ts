@@ -7,6 +7,7 @@ import {
   type AlienEntity,
   type AlienRole,
   type BulletEntity,
+  type ChapterNotice,
   type ClassicAlienType,
   type Entity,
   type GameState,
@@ -45,6 +46,14 @@ export interface View {
   /** Nothing moves, so one painting is enough. */
   still?: boolean
   paint(ctx: Ctx, tick: number): void
+  /** The game writes its messages in HTML. Such a view is shown with the game's own style sheet. */
+  message?: Message
+}
+export interface Message {
+  text: string
+  kind?: ChapterNotice['kind']
+  /** Hangs under the wave cleared title. */
+  award?: boolean
 }
 
 /** Everything the painters need before the first picture. Skies can arrive late. */
@@ -134,6 +143,10 @@ type Crop = readonly [x: number, y: number, width: number, height: number]
 
 interface Shoot {
   crop: Crop
+  /** Pixels to move the crop with its subject, so a marching alien flaps in place. */
+  follow?: (tick: number) => number
+  /** Keep this many pixels in the middle clear and fade the rest. */
+  focus?: number
   frame: (tick: number) => GameState
   label?: string
   /** Record this many ticks once and repeat them. Needed wherever one tick depends on the last. */
@@ -160,7 +173,7 @@ function backdrop(c: DrawCommand): boolean {
 }
 
 export function playfield(look: 'cel' | 'classic', shoot: Shoot): View {
-  const { crop, frame, loop, me = null, scene, scale = 1, hurt } = shoot
+  const { crop, frame, loop, me = null, scene, scale = 1, hurt, follow, focus } = shoot
   const [x, y, width, height] = crop
   const build = (tick: number, before: GameState | null) => {
     const drawn = buildDrawCommands(frame(tick), me, before, scale, 1, look)
@@ -195,7 +208,7 @@ export function playfield(look: 'cel' | 'classic', shoot: Shoot): View {
       ctx.fillStyle = GROUND[look]
       ctx.fillRect(0, 0, width, height)
       ctx.save()
-      ctx.translate(-x, -y)
+      ctx.translate(-x - (follow?.(tick) ?? 0), -y)
       // The tube effect copies the whole canvas, so it has to follow the crop.
       setCRTEnabled(false)
       executeDrawCommands(ctx, drawn, tick, scale)
@@ -203,12 +216,23 @@ export function playfield(look: 'cel' | 'classic', shoot: Shoot): View {
       ctx.restore()
       if (flash >= 0) resetEffects()
       if (look === 'classic') applyCRTEffect(ctx, width, height, tick, scale)
+      if (focus) {
+        const side = (width - focus) / 2
+        ctx.globalAlpha = 0.72
+        ctx.fillStyle = GROUND[look]
+        ctx.fillRect(0, 0, side, height)
+        ctx.fillRect(width - side, 0, side, height)
+        ctx.globalAlpha = 1
+      }
     },
   }
 }
 
-/** The same moment in both browser styles. */
-export const both = (shoot: Shoot): View[] => [playfield('cel', shoot), playfield('classic', shoot)]
+/** The same moment in both browser styles. Classic can differ, for one because its debris fades sooner. */
+export const both = (shoot: Shoot, classic?: Partial<Shoot>): View[] => [
+  playfield('cel', shoot),
+  playfield('classic', { ...shoot, ...classic }),
+]
 
 export const entities = (...list: Entity[]) => ({ entities: list })
 
