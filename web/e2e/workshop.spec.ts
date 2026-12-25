@@ -140,12 +140,25 @@ test('the workshop opens the screens of the real game', async ({ page }) => {
   await page.mouse.click(x + width / 2, y + height * 0.584)
   await expect(page).toHaveURL(/mark=end-game-for-everyone-button/)
   await expect(page.frameLocator('iframe').getByRole('dialog')).toBeVisible()
-  // The name beside a thing counts as the thing.
-  await page.mouse.click(x + width * 0.25, y + height * 0.584)
+  // The same thing again takes the mark away, and its name in the margin puts it back.
+  await page.mouse.click(x + width / 2, y + height * 0.584)
   await expect(page).not.toHaveURL(/mark=/)
+  const name = page.getByRole('link', { name: 'End game for everyone button' })
+  await name.click()
+  await expect(page).toHaveURL(/mark=end-game-for-everyone-button/)
+  await expect(name).toHaveAttribute('aria-current', 'true')
+  await expect(page.locator('.caption')).toHaveText('The address links to End game for everyone button')
+  // A name means the same thing in every style, the terminal's picture included.
+  for (const style of ['classic', 'terminal']) {
+    await page.goto(`/workshop.html#screens?show=match-team&style=${style}&mark=crab-c5`)
+    await expect(page.locator('.caption')).toHaveText('The address links to Crab C5', { timeout: 15_000 })
+  }
+  const shot = (await page.locator('.shot').boundingBox())!
+  await page.mouse.click(shot.x + (shot.width * 62) / 120, shot.y + (shot.height * 13) / 36)
+  await expect(page).toHaveURL(/mark=crab-c7/)
   // A line of a terminal picture is where its number says, at any size.
-  await page.goto('/workshop.html#screens?show=main-menu&style=all&names=true')
-  const line = await page.getByRole('button', { name: 'Line 12' }).boundingBox()
+  await page.goto('/workshop.html#screens?show=main-menu&style=terminal')
+  const line = await page.getByRole('link', { name: 'Line 12:' }).boundingBox()
   const picture = (await page.locator('.shot canvas').boundingBox())!
   expect(line!.y + line!.height / 2).toBeCloseTo(picture.y + (picture.height * 11.5) / 36, 0)
   await page.getByText('Show names').click()

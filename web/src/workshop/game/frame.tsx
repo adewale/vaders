@@ -11,15 +11,15 @@ import { drawnState } from '../../renderer/canvasRenderer'
 import { frameAt } from '../../router'
 import { board, clean, drawBoxes, gliding } from './boxes'
 import { type Moment, readMoment, writeMoment } from './moment'
-import { inside, matchParts, onTop, type Part, partAt, screenParts } from './parts'
-import { drawTags, type Tag } from './tags'
+import { matchParts, onTop, type Part, partAt, ranks, screenParts } from './parts'
+import { drawMarks, drawPlate, drawSpotlight, type Mark } from './tags'
 import { ME, running } from './room'
 import { createScene } from './scene'
 import { DEVICES, screenById } from './screens'
 import { knobs, live, localSocket } from './socket'
 import { slug } from '../slug'
 import { type Finger, trickById } from './tricks'
-import { type FromFrame, planFromHash, type ToFrame } from './talk'
+import { type FromFrame, type Names, planFromHash, type ToFrame } from './talk'
 
 const plan = planFromHash(location.hash)
 const screen = plan.screen ? screenById(plan.screen) : undefined
@@ -276,28 +276,89 @@ overlay.style.cssText =
 const MOMENT_AGO = 12
 let parts: Part[] = []
 let pageParts: Part[] = []
-let tags: Tag[] = []
 let dialog: Element | null = null
 let pointer: [x: number, y: number] | undefined
-function nameInMatch(state: GameState): Part[] {
+function nameInMatch(state: GameState): { found: Part[]; marks: Mark[] } {
   const at = board(state)
-  if (!at || onTop(root)) return []
+  if (!at || onTop(root)) return { found: [], marks: [] }
   const seen = {
     before: live.room?.past.at(-MOMENT_AGO)?.state,
     look: knobs.look ?? plan.look,
     small: at.cell < 6, // As in `canvasRenderer.ts`, where a cell is 8 wide at full size.
-    still: picking(),
   }
-  return matchParts(state, seen).map(({ box: [x, y, w, h], ...part }) => ({
-    ...part,
-    box: [at.left + x * at.cell, at.top + y * at.row, w * at.cell, h * at.row],
-  }))
+  const place = (x: number, y: number) => ({ x: at.left + x * at.cell, y: at.top + y * at.row })
+  const { edges, strays } = ranks(state)
+  const marks = edges.map(({ text, x, y }) => ({ text, ...place(x, y) }))
+  const found = matchParts(state, seen).map(({ box: [x, y, w, h], ...part }) => {
+    if (part.tag && (!part.ranked || strays.has(part.name))) {
+      marks.push({ text: part.tag, ...place(x + w / 2, y + h + 0.55) })
+    }
+    const from = place(x, y)
+    return { ...part, box: [from.x, from.y, w * at.cell, h * at.row] as Part['box'] }
+  })
+  return { found, marks }
 }
-/** A name counts as the thing it names. */
-const under = (x: number, y: number) => tags.filter(({ box }) => inside(box, x, y)).at(-1)?.part ?? partAt(parts, x, y)
 const slugged = (part?: Part) => part && slug(part.name)
 /** Nothing can be picked in a match that is running. There the clicks belong to the game. */
 const picking = () => knobs.names && (!!screen || !knobs.speed)
+
+let told = ''
+/** What the page needs for its margins and its caption. */
+function tellNames(pointed?: Part, marked?: Part) {
+  const { innerWidth: w, innerHeight: h } = window
+  const names: Names = {
+    pointed: pointed?.name,
+    marked: marked?.name,
+    aside: screen
+      ? parts
+          .filter((part) => part.aside)
+          .map(({ name, box }) => ({ name, box: [box[0] / w, box[1] / h, box[2] / w, box[3] / h] }))
+      : [],
+  }
+  const now = JSON.stringify(names, (_, value) => (typeof value === 'number' ? Math.round(value * 1000) / 1000 : value))
+  if (now === told) return
+  told = now
+  tell({ names })
+}
+
+const nextFrame = window.requestAnimationFrame.bind(window)
+/** How dark it is around the thing in the light, and how dark it is getting. */
+let depth = 0
+let light: Part['box'] | undefined
+let easing = false
+function ease(to: number) {
+  if (knobs.calm || Math.abs(to - depth) < 0.02) depth = to
+  else depth += (to - depth) * 0.3
+  if (depth === to || easing) return
+  easing = true
+  nextFrame(() => {
+    easing = false
+    paintOver()
+  })
+}
+
+/** Between two aliens of a fleet, whichever is closer. */
+function nearby(x: number, y: number): Part | undefined {
+  let [best, least]: [Part | undefined, number] = [undefined, 1]
+  for (const part of parts) {
+    if (!part.ranked) continue
+    const [left, top, w, h] = part.box
+    const away = Math.max(Math.abs(x - left - w / 2) / (w * 0.75), Math.abs(y - top - h / 2) / h)
+    if (away < least) [best, least] = [part, away]
+  }
+  return best
+}
+/** The light stays on while the mouse crosses a gap, so the picture never flashes. */
+const LINGER = 260
+let last: { id: string; at: number } | undefined
+function steady(part?: Part) {
+  const [, , w, h] = part?.box ?? [0, 0, 0, 0]
+  const sky = w * h > window.innerWidth * window.innerHeight * 0.85
+  const now = performance.now()
+  if (part && !sky) last = { id: slugged(part)!, at: now }
+  else if (last && now - last.at < LINGER) return last.id
+  return slugged(part)
+}
 
 function paintOver() {
   if (!knobs.boxes && !knobs.names && !knobs.mark) return overlay.remove()
@@ -312,12 +373,22 @@ function paintOver() {
   const state = inMatch && drawn ? gliding(drawn.prevState, drawn.state, drawn.lerpT) : undefined
   if (state && knobs.boxes) drawBoxes(ctx, state, !!knobs.feel)
   if (!knobs.names && !knobs.mark) return
+  const { found, marks } = state ? nameInMatch(state) : { found: [], marks: [] }
   // What the page draws lies over the match.
-  parts = [...(state ? nameInMatch(state) : []), ...pageParts]
-  const over = picking() && pointer ? slugged(under(...pointer)) : undefined
-  const pointed = over ? parts.find((part) => slugged(part) === over) : undefined
-  const marked = knobs.mark ? parts.find((part) => slugged(part) === knobs.mark) : undefined
-  tags = drawTags(ctx, knobs.names ? parts : [], knobs.scale || 1, marked, pointed)
+  parts = [...found, ...pageParts]
+  const over = picking() ? (pointer ? steady(partAt(parts, ...pointer) ?? nearby(...pointer)) : knobs.point) : undefined
+  const find = (id?: string) => (id ? parts.find((part) => slugged(part) === id) : undefined)
+  const [pointed, marked] = [find(over), find(knobs.mark)]
+  const scale = knobs.scale || 1
+  const lit = pointed ?? marked
+  // A running match needs all of its light.
+  const dim = !!lit && (!!screen || !knobs.speed)
+  if (dim) light = lit.box
+  ease(dim ? (lit === marked ? 0.68 : 0.36) : 0)
+  if (light && depth) drawSpotlight(ctx, light, scale, depth)
+  if (knobs.names) drawMarks(ctx, marks, scale, dim)
+  if (lit && !(knobs.margins && lit.aside)) drawPlate(ctx, lit, scale, lit === marked)
+  tellNames(pointed, marked)
 }
 /** A page changes without telling anyone, and more slowly than a match. */
 function lookAgain() {
@@ -345,7 +416,7 @@ for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchst
       if (type !== 'click') return
       e.preventDefault()
       const { clientX, clientY } = e as MouseEvent
-      const at = slugged(under(clientX, clientY))
+      const at = slugged(partAt(parts, clientX, clientY) ?? nearby(clientX, clientY))
       tell({ marked: at === knobs.mark ? undefined : at })
     },
     true,
@@ -358,7 +429,6 @@ const pointAt = (to?: [number, number]) => {
 window.addEventListener('pointermove', (e) => pointAt([e.clientX, e.clientY]), true)
 document.documentElement.addEventListener('pointerleave', () => pointAt())
 // Right after the game draws, so the boxes are never a picture behind.
-const nextFrame = window.requestAnimationFrame.bind(window)
 window.requestAnimationFrame = (draw) =>
   nextFrame((now) => {
     const was = drawnState()
@@ -435,13 +505,17 @@ void import('../../App').then(async ({ App }) => {
   if (plan.calm) calmStyles()
   // A match is up once it has a board and has drawn on it.
   const inMatch = !screen || screen.state?.().status === 'playing'
-  if (inMatch && !screen?.trouble) await until(() => !!root.querySelector('canvas'))
+  if (inMatch && !screen?.trouble) await until(() => !!root.querySelector('canvas, .device-prompt'))
   await pause(80)
   let shown = !screen?.press && !screen?.shows
   // A key can come before the game listens for it.
   for (let i = 0; i < 6 && !shown; i++) {
     for (const key of screen?.press ?? []) press(key)
-    shown = await until(() => says(screen?.shows ?? ''), screen?.press ? 600 : 8000)
+    // A window of the wrong shape says so instead.
+    shown = await until(
+      () => says(screen?.shows ?? '') || !!root.querySelector('.device-prompt'),
+      screen?.press ? 600 : 8000,
+    )
     if (!screen?.press) break
   }
   if (screen?.hold && plan.look === 'cel') {

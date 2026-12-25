@@ -8,8 +8,12 @@ export type Box = [x: number, y: number, width: number, height: number]
 export interface Part {
   name: string
   box: Box
-  /** Written beside it all the time. Without one, the name shows when it is pointed at. */
+  /** A few letters written beside it in a match. */
   tag?: string
+  /** An alien. While it keeps its place in the ranks, the edges of the fleet say where that is. */
+  ranked?: boolean
+  /** Named in the margin of a screen. Anything else shows its name when it is pointed at. */
+  aside?: boolean
 }
 
 // ─── In a Match ──────────────────────────────────────────────────────────────
@@ -36,7 +40,7 @@ function scoreLine(state: GameState, look: Look, small: boolean): Part[] {
     box: [(x - reach) / cell, top / row, (2 * reach) / cell, (bottom - top) / row],
   })
   const deep = look === 'cel' && !small ? 27 : 48
-  const found = [at('Score line', 480, 480, 0, deep)]
+  const found: Part[] = [{ ...at('Score line', 480, 480, 0, deep), aside: true }]
   if (look !== 'cel') {
     const step = 46
     found.push(
@@ -83,33 +87,28 @@ export interface Seen {
   look?: Look
   /** Whether the score line is in its larger size. */
   small?: boolean
-  /** A paused match has time for more names. */
-  still?: boolean
 }
-export function matchParts(
-  state: GameState,
-  { before, look = 'cel', small = false, still = false }: Seen = {},
-): Part[] {
+export function matchParts(state: GameState, { before, look = 'cel', small = false }: Seen = {}): Part[] {
   const found: Part[] = []
   const { width } = state.config
   const { ALIEN_HEIGHT: high, ALIEN_WIDTH: wide, PLAYER_Y: ground } = LAYOUT
   const crew = Object.values(state.players)
-  const paused = (tag: string) => (still ? tag : undefined)
-  found.push(...scoreLine(state, look, small))
-  if (state.status === 'wipe_hold') found.push({ name: 'Wave title', box: [width / 6, 9, (width * 2) / 3, 16] })
+  // The terminal has a score line of its own.
+  if (look !== 'terminal') found.push(...scoreLine(state, look, small))
+  if (state.status === 'wipe_hold')
+    found.push({ name: 'Wave title', box: [width / 6, 9, (width * 2) / 3, 16], aside: true })
 
   const alive = new Set<string>()
   for (const e of state.entities) {
     if (e.kind === 'alien' && e.alive) {
       alive.add(e.id)
       const name = alienName(e)
-      found.push({ name, box: [e.x, e.y, wide, high], tag: seat(e) })
+      found.push({ name, box: [e.x, e.y, wide, high], tag: seat(e), ranked: true })
       const lock = diveLock(e, state.tick)
-      if (lock)
-        found.push({ name: `Landing marker of ${name}`, box: [lock.x, LOCK_Y, wide, 1], tag: paused('Landing marker') })
+      if (lock) found.push({ name: `Landing marker of ${name}`, box: [lock.x, LOCK_Y, wide, 1], aside: true })
       if (e.beamUntil != null) {
         const long = ground + 2 - e.y - high
-        found.push({ name: `Tractor beam of ${name}`, box: [e.x, e.y + high, wide, long], tag: paused('Tractor beam') })
+        found.push({ name: `Tractor beam of ${name}`, box: [e.x, e.y + high, wide, long], aside: true })
       }
       if (e.captive != null) {
         found.push({
@@ -119,12 +118,12 @@ export function matchParts(
         })
       }
     } else if (e.kind === 'ufo' && e.alive) {
-      found.push({ name: 'Mystery saucer', box: [e.x, e.y, HITBOX.UFO_WIDTH, high], tag: 'Mystery saucer' })
+      found.push({ name: 'Mystery saucer', box: [e.x, e.y, HITBOX.UFO_WIDTH, high], aside: true })
     }
   }
   for (const e of before?.entities ?? []) {
     if (e.kind === 'alien' && e.alive && !alive.has(e.id)) {
-      found.push({ name: `Explosion of ${alienName(e)}`, box: [e.x, e.y, wide, high], tag: paused(`×${seat(e)}`) })
+      found.push({ name: `Explosion of ${alienName(e)}`, box: [e.x, e.y, wide, high] })
     }
   }
   state.entities
@@ -133,7 +132,12 @@ export function matchParts(
       const [w, h] = [HITBOX.BARRIER_SEGMENT_WIDTH, HITBOX.BARRIER_SEGMENT_HEIGHT]
       const name = `Barrier ${i + 1}`
       const across = Math.max(...segments.map((s) => s.offsetX)) + 1
-      found.push({ name, box: [x, LAYOUT.BARRIER_Y, across * w, 2 * h], tag: name })
+      found.push({
+        name,
+        box: [x, LAYOUT.BARRIER_Y, across * w, 2 * h],
+        // The Cel barriers have a number painted on, until it is shot off.
+        tag: small || (look === 'cel' && segments.every((s) => s.health > 0)) ? undefined : name,
+      })
       for (const s of segments) {
         const at = `${['top', 'bottom'][s.offsetY]} block ${s.offsetX + 1}`
         found.push({ name: `${name}, ${at}`, box: [x + s.offsetX * w, LAYOUT.BARRIER_Y + s.offsetY * h, w, h] })
@@ -154,9 +158,51 @@ export function matchParts(
     used.set(name, nth)
     // One cell is hard to hit with a finger or a mouse.
     const box: Box = [x - 0.75, y - 0.25, 2.5, 1.5]
-    found.push({ name: nth > 1 ? `${name}, number ${nth}` : name, box, tag: paused(`${x + 1}`) })
+    found.push({ name: nth > 1 ? `${name}, number ${nth}` : name, box })
   }
   return found
+}
+
+/** Letters and numbers along the edges of a fleet, as on a chessboard. */
+export interface Edge {
+  text: string
+  x: number
+  y: number
+}
+/** Whoever has left the ranks, or never had any, has to carry a name along. */
+export function ranks(state: GameState): { edges: Edge[]; strays: Set<string> } {
+  const { ALIEN_COL_SPACING: across, ALIEN_ROW_SPACING: down, ALIEN_WIDTH: wide, ALIEN_HEIGHT: high } = LAYOUT
+  const aliens = state.entities.filter((e): e is AlienEntity => e.kind === 'alien' && e.alive)
+  /** Where the first seat would be, going by this alien. */
+  const corner = (a: AlienEntity): [number, number] => [a.x - a.col * across, a.y - a.row * down]
+  const near = (a: AlienEntity, [x, y]: [number, number]) =>
+    Math.abs(corner(a)[0] - x) < 1.2 && Math.abs(corner(a)[1] - y) < 0.6
+  let ranked: AlienEntity[] = []
+  let first: [number, number] = [0, 0]
+  for (const a of aliens) {
+    if (ranked.includes(a)) continue
+    if (a.flight) continue
+    const same = aliens.filter((other) => near(other, corner(a)))
+    if (same.length > ranked.length) [ranked, first] = [same, corner(a)]
+  }
+  if (ranked.length < 3 || ranked.length < aliens.length / 2) ranked = []
+  const strays = new Set(aliens.filter((a) => !ranked.includes(a)).map(alienName))
+  if (!ranked.length) return { edges: [], strays }
+  const [rows, cols] = [[...new Set(ranked.map((a) => a.row))], [...new Set(ranked.map((a) => a.col))]]
+  const left = first[0] + Math.min(...cols) * across
+  const right = first[0] + Math.max(...cols) * across + wide
+  const top = first[1] + Math.min(...rows) * down
+  const edges = [
+    ...rows.flatMap((row) =>
+      [left - 1.8, right + 1.8].map((x) => ({
+        text: String.fromCharCode(65 + row),
+        x,
+        y: first[1] + row * down + high / 2,
+      })),
+    ),
+    ...cols.map((col) => ({ text: `${col + 1}`, x: first[0] + col * across + wide / 2, y: top - 0.75 })),
+  ]
+  return { edges: edges.filter(({ x }) => x > 0.5 && x < state.config.width - 0.5), strays }
 }
 
 // ─── On a Screen ─────────────────────────────────────────────────────────────
@@ -235,6 +281,40 @@ const NAMES: Named[] = [
 const ANY = NAMES.map(([select]) => select).join()
 const INNER = NAMES.findIndex(([, name]) => name === 'explanation')
 
+/** Where the thing can be seen. A paragraph is as wide as its column, but its words are not. */
+const DRAWN = 'img, svg, canvas, input'
+function shows(el: Element) {
+  const { backgroundColor, backgroundImage, borderTopWidth, clipPath } = getComputedStyle(el)
+  const clear = /^(transparent|rgba\(.*, 0\))$/.test(backgroundColor) && backgroundImage === 'none'
+  return !clear || borderTopWidth !== '0px' || clipPath !== 'none' || el.matches(DRAWN)
+}
+/** A card in Cel leans, which its own box knows nothing about. */
+function wholeRect(el: Element) {
+  const { left, top, width, height } = el.getBoundingClientRect()
+  const lean =
+    el.matches('.score-row, .seat') && getComputedStyle(el, '::before').transform !== 'none' ? height * 0.06 : 0
+  return new DOMRect(left - lean, top, width + 2 * lean, height)
+}
+function seenBox(el: Element): Box {
+  const { left, top, width, height } = wholeRect(el)
+  // The lettering of a drawn title leaves room at both ends.
+  if (el.matches('h1, h2') && el.querySelector(DRAWN)) {
+    return [left + width * 0.13, top + height * 0.1, width * 0.74, height * 0.8]
+  }
+  if (shows(el)) return [left, top, width, height]
+  const rects = [...el.querySelectorAll('*')].filter(shows).map(wholeRect)
+  const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  while (texts.nextNode()) {
+    const words = document.createRange()
+    words.selectNodeContents(texts.currentNode)
+    rects.push(...words.getClientRects())
+  }
+  const seen = rects.filter((r) => r.width > 1 && r.height > 1)
+  if (!seen.length) return [left, top, width, height]
+  const [x, y] = [Math.min(...seen.map((r) => r.left)), Math.min(...seen.map((r) => r.top))]
+  return [x, y, Math.max(...seen.map((r) => r.right)) - x, Math.max(...seen.map((r) => r.bottom)) - y]
+}
+
 /** Whatever has to be dealt with first. Nothing beneath it can be used, or named. */
 export const onTop = (root: Element) => root.querySelector('.controls, dialog[open]')
 
@@ -246,14 +326,13 @@ export function screenParts(root: Element): Part[] {
   const top = onTop(root)
   for (const el of top ? [top, ...top.querySelectorAll(ANY)] : root.querySelectorAll(ANY)) {
     if (!el.matches(ANY)) continue
-    const { left, top, width, height } = el.getBoundingClientRect()
+    const { width, height } = el.getBoundingClientRect()
     if (width < 4 || height < 4 || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
     // A button that covers the whole window is only there to close what is open.
     if (el.matches('button') && height >= window.innerHeight) continue
     const at = NAMES.findIndex(([select]) => el.matches(select))
     const [, called] = NAMES[at]
-    const own = typeof called === 'string' ? called : called(el)
-    let name = own
+    let name = typeof called === 'string' ? called : called(el)
     const inner = at >= INNER
     const whole = inner && [...found].reverse().find(([other]) => other !== el && other.contains(el))?.[1].name
     if (whole) name = `${whole}, ${name}`
@@ -261,10 +340,8 @@ export function screenParts(root: Element): Part[] {
     used.set(name, nth)
     if (nth > 1 || /^(Seat|Scoreboard place)$/.test(name)) name = `${name} ${nth}`
     found.set(el, { name, inner })
-    let tag: string | undefined = name.replace('Scoreboard place', 'Place')
-    // The parts of a part would only be in the way. A box of its own has the room.
-    if (whole) tag = whole === 'Forfeit box' ? capital(own) : undefined
-    list.push({ el, name, box: [left, top, width, height], tag })
+    // The parts of a part would crowd the margin.
+    list.push({ el, name, box: seenBox(el), aside: !whole || whole === 'Forfeit box' })
   }
   return list.map(({ el: _, ...part }) => part)
 }

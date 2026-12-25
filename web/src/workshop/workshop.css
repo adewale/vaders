@@ -23,7 +23,9 @@
   --pale: #cdd3fb;
   --gold: #ffeb62;
   --aqua: #70f6fb;
-  --gutter: max(16px, 4vw);
+  --wide: 1760px;
+  /* The page and everything above it share one left edge, however wide the window. */
+  --gutter: max(16px, 4vw, (100vw - var(--wide)) / 2 + 16px);
 }
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: calc(var(--bar, 96px) + 8px); scroll-behavior: smooth; overflow-anchor: none; }
@@ -45,14 +47,29 @@ button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--aqua); outline-offset: 2px; }
 
-/* A name is a link to what it names. */
-.to { color: inherit; text-decoration: underline 1px #8f8bd6; text-underline-offset: 0.22em; }
-.to:hover { color: var(--gold); text-decoration: underline 2px; }
-/* What the address points to. */
-[data-found] { outline: 3px solid var(--gold); outline-offset: 6px; border-radius: 4px; }
-.sound[data-found], .tile[data-found] { outline-offset: 2px; }
-/* These slide sideways, which would cut the frame off. */
-.bars[data-found] { outline-offset: -3px; }
+/* A name is a link to what it names. The sign for that takes no room, so nothing moves when it shows. */
+.to { color: inherit; text-decoration: none; }
+.to::after {
+  content: "";
+  display: inline-block;
+  width: 0.78em;
+  height: 0.78em;
+  margin: 0 -1.2em 0 0.42em;
+  vertical-align: -0.04em;
+  background: var(--gold);
+  opacity: 0;
+  transition: opacity 0.12s;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M10 14a5 5 0 0 0 7.1 0l3.4-3.4a5 5 0 0 0-7.1-7.1L12 4.900M14 10a5 5 0 0 0-7.100 0l-3.400 3.400a5 5 0 0 0 7.100 7.100L12 19.100'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.to:hover, .to:focus-visible, [data-found] > * > * > .to, [data-found] > * > .to { color: var(--gold); }
+.to:hover::after, .to:focus-visible::after { opacity: 1; }
+@media (hover: none) { .to::after { opacity: 0.45; } }
+/* What the address points to is lit, and flares for a moment so the eye finds it. */
+[data-found] { --lit: #3d3878; background: var(--lit); box-shadow: -14px 0 var(--lit), 14px 0 var(--lit); animation: found 1.1s ease-out; }
+.swatches [data-found] { background: none; box-shadow: 0 0 0 6px var(--panel), 0 0 0 8px var(--gold); border-radius: 2px; animation: none; }
+.sound[data-found], .tile[data-found] { box-shadow: 0 0 0 2px var(--gold); animation: none; }
+@keyframes found { from { --lit: #8a7a4e; } }
+@property --lit { syntax: "<color>"; inherits: false; initial-value: #3d3878; }
 
 .top {
   display: grid;
@@ -63,7 +80,7 @@ button { cursor: pointer; }
 }
 .top > div { padding: 8px 8px 8px var(--gutter); }
 .top h1 { color: var(--gold); }
-.top canvas { height: 96px; object-fit: cover; object-position: 100% 12%; mask-image: linear-gradient(90deg, transparent, #000 30%); }
+.top canvas { width: min(100%, 860px); height: 96px; margin-left: auto; object-fit: cover; object-position: 100% 12%; mask-image: linear-gradient(90deg, transparent, #000 30%); }
 
 nav {
   position: sticky;
@@ -145,7 +162,7 @@ main[data-sight="red"] :is(canvas, iframe, .swatches i, .chips i, .dot), .chips[
 main[data-sight="blue"] :is(canvas, iframe, .swatches i, .chips i, .dot), .chips[data-sight="blue"] i { filter: url("#see-blue"); }
 main[data-sight="grey"] :is(canvas, iframe, .swatches i, .chips i, .dot), .chips[data-sight="grey"] i { filter: url("#see-grey"); }
 
-main { max-width: 1500px; min-height: 100vh; margin: auto; padding: 0 var(--gutter) 80px; }
+main { min-height: 100vh; margin: auto; padding: 0 var(--gutter) 80px; }
 section { padding-top: 40px; }
 /* So a link to the last part of a room can bring it to the top. */
 main > section:last-child:not(:first-child) { min-height: calc(100dvh - var(--bar, 96px)); }
@@ -345,7 +362,9 @@ dialog::backdrop { background: #0a0818d9; }
 .stage header .menu { display: none; }
 .stage header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; }
 .stage header p { color: var(--pale); padding-top: 4px; }
-.stage .turn { display: flex; gap: 8px; }
+.stage .turn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.stage .turn :is(button, label) { white-space: nowrap; }
+.stage .turn label { margin-right: 14px; }
 .frames { display: grid; gap: 16px; }
 .frames figure { margin: 0; }
 .frames[data-count="3"] { grid-template-columns: 1fr 1fr; gap: 20px 16px; }
@@ -356,26 +375,63 @@ dialog::backdrop { background: #0a0818d9; }
 .frames[data-device="sideways"] .frame { max-width: min(100%, 844px); }
 .frames[data-device="upright"] .frame { max-width: min(100%, 390px, calc((100dvh - 280px) * var(--shape))); }
 .shot { position: relative; max-width: calc((100dvh - 280px) * 5 / 3); border-radius: 8px; background: #000; aspect-ratio: 5 / 3; }
-.screens-room .legend { margin-bottom: 8px; }
-/* Numbers for the lines of a terminal picture, in the margin. */
-.shot[data-lines="true"] { container-type: size; }
-.shot[data-lines="true"] canvas { margin-left: 24px; width: calc(100% - 24px); }
-.line-names { position: absolute; top: 0; left: 0; width: 100%; height: calc((100cqw - 24px) * 3 / 5); display: grid; grid-template-rows: repeat(36, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
-.line-names li { min-height: 0; }
-.line-names button { display: grid; grid-template-columns: 24px 1fr; align-items: center; width: 100%; height: 100%; min-height: 0; padding: 0; border-radius: 0; background: none; }
-.line-names span { justify-self: center; color: var(--pale); font-size: min(12px, calc((100cqw - 24px) / 60)); line-height: 0; }
-.line-names button:hover { box-shadow: inset 0 0 0 2px var(--paper); }
-.line-names button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--gold); }
-.line-names button[aria-pressed="true"] span { color: var(--gold); font-weight: 800; }
-/* Too small for a number on each line, so one in five. */
-@container (max-width: 560px) {
-  .line-names span { visibility: hidden; font-size: 11px; }
-  .line-names li:nth-child(5n) span, .line-names button[aria-pressed="true"] span { visibility: visible; }
-  .line-names:has([aria-pressed="true"]) button:not([aria-pressed="true"]) span { visibility: hidden; }
-  .line-names button[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--gold); }
+/* Names in the margins of a screen, joined to it by lines. */
+.plate { position: relative; }
+.plate[data-beside="true"] { padding-inline: 172px; }
+.plate .frame, .lined { margin-inline: auto; }
+.lined { position: relative; container: lined / inline-size; max-width: calc((100dvh - 330px) * 5 / 3); }
+.lined .shot { max-width: none; }
+/* Clear of the list beside it. */
+.lined[data-names="true"] { padding-left: 20px; }
+.lined[data-names="true"] canvas { cursor: pointer; }
+.plate svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.plate path { fill: none; stroke: #8d89d8; stroke-width: 1; }
+.plate circle { fill: #b9b6f2; }
+.plate g { opacity: 0.75; }
+.plate g[data-on] { opacity: 1; }
+.plate g[data-on] path { stroke-width: 2; }
+.plate g[data-on="pointed"] :is(path, circle) { stroke: var(--paper); }
+.plate g[data-on="pointed"] circle { fill: var(--paper); }
+.plate g[data-on="marked"] :is(path, circle) { stroke: var(--gold); }
+.plate g[data-on="marked"] circle { fill: var(--gold); }
+/* While one is picked out, the other lines step back with the picture. */
+.plate[data-lit="true"] g:not([data-on]) { opacity: 0.22; }
+.plate .names a, .lined .names a { color: var(--pale); text-decoration: none; }
+.plate .names a[data-side] { position: absolute; max-width: 136px; padding-block: 4px; translate: 0 -50%; font-size: 14px; font-weight: 600; line-height: 18px; text-wrap: balance; }
+.plate .names a[data-side="left"] { text-align: right; }
+.plate .names a:is(:hover, [data-on="pointed"]), .lined .names a:is(:hover, [data-on="pointed"]) { color: var(--paper); }
+.plate .names a[data-on="marked"], .lined .names a[data-on="marked"] { color: var(--gold); font-weight: 800; }
+section.names { padding: 0; }
+section.beneath { display: flex; flex-wrap: wrap; gap: 0 20px; padding-top: 10px; }
+.beneath a { padding-block: 9px; font-size: 15px; font-weight: 600; line-height: 1.3; }
+.caption { min-height: 40px; padding-top: 10px; color: var(--pale); font-size: 15px; text-align: center; }
+.caption strong { color: var(--gold); }
+/* A terminal picture is made of lines, so they are numbered. */
+.shot { overflow: clip; }
+.shot canvas { width: 100%; }
+.shot i { position: absolute; box-shadow: 0 0 10px 200vmax #0a0820; border-radius: 4px; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.shot i[data-on] { opacity: 0.32; }
+.shot i[data-on="marked"] { opacity: 0.6; }
+.shot > span { position: absolute; translate: -50% -50%; color: var(--pale); font-size: 12px; font-weight: 800; line-height: 1; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+.shot > span[data-dim="true"] { opacity: 0.3; }
+/* The same slanted plate that is drawn over the browser game. */
+.shot > b { position: absolute; z-index: 1; translate: -50% calc(-100% - 8px); padding: 2px 14px 3px; color: var(--ink); font-size: 15px; font-weight: 900; font-style: italic; line-height: 20px; white-space: nowrap; pointer-events: none; }
+.shot > b::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--paper); transform: skewX(-16deg); }
+.shot > b[data-on="marked"]::before { background: var(--gold); }
+.shot > b[data-under="true"] { translate: -50% 8px; }
+.shot > b::after { content: ""; position: absolute; top: 100%; left: 50%; border: 5px solid transparent; border-top-color: var(--paper); translate: -50% 0; }
+.shot > b[data-on="marked"]::after { border-top-color: var(--gold); }
+.shot > b[data-under="true"]::after { top: auto; bottom: 100%; rotate: 180deg; }
+@media (max-width: 640px) {
+  .shot > span { font-size: 9px; }
+  .shot > b { padding: 1px 10px; font-size: 12px; line-height: 16px; }
 }
-.line-names[data-names="false"] { pointer-events: none; }
-.line-names[data-names="false"] button:not([aria-pressed="true"]) { visibility: hidden; }
+.lined .names { position: absolute; inset: 0 calc(100% - 12px) 0 auto; width: 20px; }
+.lined .names a { position: absolute; right: 0; display: grid; place-content: center end; width: 28px; font-size: 11px; font-weight: 600; line-height: 1; }
+/* Too small to number every line. */
+@container lined (width < 560px) {
+  .lined .names a:not([data-on]) { color: transparent; }
+}
 .nowhere { display: grid; place-content: center; max-width: calc((100dvh - 280px) * 5 / 3); aspect-ratio: 5 / 3; padding: 20px; border: 1px solid var(--line); border-radius: 8px; color: var(--pale); text-align: center; }
 
 /* Feel */

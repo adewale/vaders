@@ -4,8 +4,9 @@ import { CHAPTER_WAVES } from '../../../shared/types'
 import { Frame } from './Frame'
 import { BOX_INKS } from './game/boxes'
 import type { From, Match } from './game/room'
-import { type Knobs, type Plan, type Report, STRIKES, type Strike, type ToFrame } from './game/talk'
+import { type Knobs, type Names, type Plan, type Report, STRIKES, type Strike, type ToFrame } from './game/talk'
 import { Pick, Tick } from './Pick'
+import { Caption, useLost } from './Plate'
 import { TICK } from './rules'
 
 export interface Setup {
@@ -124,12 +125,15 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
   const device = setup.device ?? (touch ? 'sideways' : 'desktop')
   const [full, setFull] = useState(false)
   const [latest, setLatest] = useState<{ of: string; report: Report }>()
+  const [seen, setSeen] = useState<{ of: string; names: Names }>()
   const send = useRef<(message: ToFrame) => void>(undefined)
   const room = useRef<HTMLElement>(null)
 
   const set = (over: Partial<Setup>) => onSetup({ ...setup, ...over })
   const { wave, crew, from } = match
   const opening = `${setup.turn} ${device}`
+  const found = seen?.of === opening ? seen.names : undefined
+  const lost = useLost(mark, found)
   /** A new game. */
   const setMatch = (over: Partial<Match>) =>
     set({ turn: setup.turn + 1, match: { ...match, ...over }, mark: undefined, moment: undefined })
@@ -218,6 +222,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
               else if (what === 'escape') setFull(false)
             }}
             onMarked={(to) => set({ mark: to })}
+            onNames={(fresh) => setSeen({ of: opening, names: fresh })}
             onMoment={(now) => !speed && set({ moment: now })}
             onReady={ready}
           />
@@ -227,6 +232,12 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
             </button>
           )}
         </div>
+        {(names || mark) &&
+          (speed ? (
+            <p className="caption">An alien is named by its row and column. Pause the game to link to one.</p>
+          ) : (
+            <Caption marked={found?.marked} lost={lost} />
+          ))}
         <div className="deck">
           <Pick
             legend="Speed"
@@ -256,16 +267,6 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
           <Tick name="Show where hits count" on={boxes} onChange={(value) => set({ boxes: value })} />
           <Tick name="Show names" on={names} onChange={(value) => set({ names: value, mark: undefined })} />
         </div>
-        {names && (
-          <p className="legend">
-            <span>
-              {speed
-                ? 'Pause to mark a thing and see more names.'
-                : 'Click a thing or its name to mark it. The address then links to it, at this moment. A number on a shot is its column, and × is where an alien was hit.'}{' '}
-              Alien B7 started in row B, column 7.
-            </span>
-          </p>
-        )}
         {boxes && (
           <p className="legend">
             {(

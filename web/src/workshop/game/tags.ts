@@ -1,120 +1,97 @@
-// Draws the names of things over the game.
+// Picks one thing out of the game by dimming the rest, and writes the few letters that stay on.
 import type { Box, Part } from './parts'
 
 const GOLD = '#ffeb62'
 const INK = '#100e25'
+const PAPER = '#fffef1'
 const PALE = '#cdd3fb'
+const FACE = '"Exo 2", "Liberation Sans", Arial, sans-serif'
 
-/** How much of one lies over the other. */
-const shared = ([ax, ay, aw, ah]: Box, [bx, by, bw, bh]: Box) =>
-  Math.max(0, Math.min(ax + aw, bx + bw) - Math.max(ax, bx)) *
-  Math.max(0, Math.min(ay + ah, by + bh) - Math.max(ay, by))
-
-/** An alien's seat, a player's number, a shot's column or a × where an alien was. */
-const short = (tag = '') => /^×?[A-Z]?\d+$/.test(tag)
-
-export interface Tag {
-  part: Part
-  box: Box
+export interface Mark {
+  text: string
+  /** Its middle. */
+  x: number
+  y: number
 }
 
-/** Says where each name went, so that it can be clicked too. `scale` is how large the page shows the game. The letters have to be readable there. */
-export function drawTags(
-  ctx: CanvasRenderingContext2D,
-  parts: Part[],
-  scale: number,
-  marked?: Part,
-  pointed?: Part,
-): Tag[] {
-  const written: Tag[] = []
-  let size = 0
-  const letters = (px: number) => {
-    size = px
-    ctx.font = `800 ${px}px "Exo 2", "Liberation Sans", Arial, sans-serif`
-  }
-  const normal = (scale < 0.5 ? 9 : 12) / scale
-  letters(normal)
+/** `scale` is how large the page shows the game. The letters have to be readable there. */
+export function drawMarks(ctx: CanvasRenderingContext2D, marks: Mark[], scale: number, faint: boolean) {
+  const size = (scale < 0.5 ? 9 : 12) / scale
+  ctx.save()
+  ctx.globalAlpha = faint ? 0.3 : 0.92
+  ctx.font = `800 ${size}px ${FACE}`
+  ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  const [wide, high] = [window.innerWidth, window.innerHeight]
-  const place = (text: string, x: number, y: number): Box => {
-    const w = ctx.measureText(text).width + size * 0.6
-    const h = size * 1.3
-    return [Math.max(0, Math.min(wide - w, x)), Math.max(0, Math.min(high - h, y)), w, h]
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = size * 0.32
+  ctx.strokeStyle = INK
+  ctx.fillStyle = PALE
+  for (const { text, x, y } of marks) {
+    ctx.strokeText(text, x, y)
+    ctx.fillText(text, x, y)
   }
-  const write = (text: string, [left, top, w, h]: Box, ink: string, paper: string) => {
-    ctx.fillStyle = paper
-    ctx.fillRect(left, top, w, h)
-    ctx.fillStyle = ink
-    ctx.fillText(text, left + size * 0.3, top + h * 0.54)
+  ctx.restore()
+}
+
+/** Everything else steps back, as far as `depth`. The edge is soft, so it never reads as a box. */
+export function drawSpotlight(ctx: CanvasRenderingContext2D, [x, y, w, h]: Box, scale: number, depth: number) {
+  const { innerWidth: wide, innerHeight: high } = window
+  // The whole picture has no surroundings.
+  if (w * h > wide * high * 0.85) return
+  const room = 7 / scale
+  ctx.save()
+  ctx.fillStyle = `rgb(10 8 32 / ${depth})`
+  ctx.fillRect(0, 0, wide, high)
+  ctx.globalCompositeOperation = 'destination-out'
+  ctx.fillStyle = '#000'
+  ctx.shadowColor = '#000'
+  ctx.shadowBlur = (20 / scale) * (window.devicePixelRatio || 1)
+  ctx.beginPath()
+  ctx.roundRect(x - room, y - room, w + 2 * room, h + 2 * room, Math.min(12 / scale, h / 2))
+  ctx.fill()
+  ctx.restore()
+}
+
+/** The name on a slanted plate, like the ones the game puts under its ships. */
+export function drawPlate(ctx: CanvasRenderingContext2D, { name, box }: Part, scale: number, marked: boolean) {
+  const { innerWidth: wide, innerHeight: high } = window
+  const size = (scale < 0.5 ? 12 : 15) / scale
+  const [x, y, w, h] = box
+  ctx.save()
+  ctx.font = `italic 900 ${size}px ${FACE}`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const long = ctx.measureText(name).width + size * 1.5
+  const tall = size * 1.65
+  const gap = size * 0.75
+  const edge = 4 / scale
+  const over = y - gap - tall >= edge
+  const under = y + h + gap + tall <= high - edge
+  const middle = Math.max(long / 2 + edge, Math.min(wide - long / 2 - edge, x + w / 2))
+  // Inside, if the thing fills the picture from top to bottom.
+  const top = over ? y - gap - tall : under ? y + h + gap : y + edge
+  const paint = marked ? GOLD : PAPER
+  ctx.shadowColor = '#0008'
+  ctx.shadowBlur = size * 0.6
+  ctx.fillStyle = paint
+  const slant = size * 0.28
+  ctx.beginPath()
+  ctx.moveTo(middle - long / 2 + slant, top)
+  ctx.lineTo(middle + long / 2 + slant, top)
+  ctx.lineTo(middle + long / 2 - slant, top + tall)
+  ctx.lineTo(middle - long / 2 - slant, top + tall)
+  if (over || under) {
+    // A point towards the thing.
+    const tip = Math.max(middle - long / 2 + size, Math.min(middle + long / 2 - size, x + w / 2))
+    const [from, to] = over ? [top + tall - 0.5, y - gap * 0.35] : [top + 0.5, y + h + gap * 0.35]
+    ctx.closePath()
+    ctx.moveTo(tip - size * 0.36, from)
+    ctx.lineTo(tip + size * 0.36, from)
+    ctx.lineTo(tip, to)
   }
-  // What a long tag should not cover: the other things with one, and the tags written so far.
-  // Aliens and shots move past. If those counted, the tags would jump about.
-  const taken = parts
-    .filter(({ tag, name, box }) => name === 'Score line' || (tag && !short(tag) && box[2] < wide * 0.9))
-    .map((part) => part.box)
-  /** Beside the thing where there is room, or else where the tag covers the least. */
-  const beside = (text: string, own: Box) => {
-    const [x, y, w, h] = own
-    const [, , long, tall] = place(text, 0, 0)
-    const middle = y + (h - tall) / 2
-    const spots: [number, number][] = [
-      [x, y - tall],
-      [x - long, middle],
-      [x + w, middle],
-      [x + w - long, y - tall],
-      [x + w - long, y + h],
-      [x, y + h],
-      [x, y],
-    ]
-    const costs = spots.map(([left, top]) => {
-      const spot = place(text, left, top)
-      return { spot, cost: taken.reduce((sum, other) => sum + shared(spot, other), 4 * shared(spot, own)) }
-    })
-    return costs.reduce((best, next) => (next.cost < best.cost - 1 ? next : best))
-  }
-  const ring = ({ box: [x, y, w, h] }: Part, ink: string, line: number) => {
-    ctx.strokeStyle = ink
-    ctx.lineWidth = line
-    ctx.strokeRect(x, y, w, h)
-  }
-  const others = parts.filter((part) => part.tag && part !== marked && part !== pointed)
-  // A short one sits on the thing itself.
-  const ships: Box[] = []
-  for (const part of others) {
-    const { box, tag = '' } = part
-    if (!short(tag)) continue
-    // On a phone it would cover the thing it names.
-    letters(Math.min(normal, Math.max(box[3] * 0.6, 6.5 / scale)))
-    const [, , w] = place(tag, 0, 0)
-    const spot = place(tag, box[0] + (box[2] - w) / 2, box[1] + box[3] - size * 0.4)
-    if (tag[0] === 'P') {
-      // Ships can fly in the same place. Their names still go side by side.
-      while (ships.some((other) => shared(spot, other) > 0)) spot[0] += w / 4
-      ships.push(spot)
-    }
-    written.push({ part, box: spot })
-    write(tag, spot, PALE, '#100e25cc')
-  }
-  letters(normal)
-  // A long one hangs beside it. What holds other things comes last, and goes round their names.
-  const area = ({ box }: Part) => box[2] * box[3]
-  for (const part of others.filter(({ tag }) => !short(tag)).sort((a, b) => area(a) - area(b))) {
-    const { box, tag = '' } = part
-    ring(part, '#cdd3fb99', size / 10)
-    const { spot, cost } = beside(tag, box)
-    // A phone has no room for them all. The rest show when they are touched.
-    if (scale < 0.5 && cost > 0.35 * spot[2] * spot[3]) continue
-    taken.push(spot)
-    written.push({ part, box: spot })
-    write(tag, spot, PALE, '#100e25e6')
-  }
-  letters((scale < 0.5 ? 10 : 12) / scale)
-  for (const part of new Set([marked, pointed])) {
-    if (!part) continue
-    ring(part, part === marked ? GOLD : '#fffef1', size / 5)
-    const { spot } = beside(part.name, part.box)
-    written.push({ part, box: spot })
-    write(part.name, spot, INK, part === marked ? GOLD : '#fffef1')
-  }
-  return written
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.fillStyle = INK
+  ctx.fillText(name, middle, top + tall * 0.54)
+  ctx.restore()
 }

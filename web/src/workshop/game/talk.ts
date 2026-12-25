@@ -28,8 +28,12 @@ export interface Knobs {
   /** How much that varies, as a fraction. */
   wobble: number
   boxes: boolean
-  /** Write the name of each thing beside it. */
+  /** Things can be picked out, and the fleet has letters and numbers along its edges. */
   names: boolean
+  /** The page writes names beside the picture, so they need not be in it. */
+  margins?: boolean
+  /** What the page points at in its margins. */
+  point?: string
   /** The one thing a link points to. */
   mark?: string
   /** How large the page shows the game, so names stay readable. */
@@ -91,6 +95,13 @@ export interface Report {
   /** Bytes a second the real server would send each player. */
   data: number
 }
+type Box = [x: number, y: number, width: number, height: number]
+export interface Names {
+  pointed?: string
+  marked?: string
+  /** What the margins of a screen can name, with places as fractions of the picture. */
+  aside: { name: string; box: Box }[]
+}
 export type FromFrame =
   /** `shown` is false when a screen never said what it should. */
   | { ready: true; shown: boolean }
@@ -98,6 +109,7 @@ export type FromFrame =
   | { beat: Beat }
   | { focus: [x: number, y: number, floor: number] }
   | { tookOver: true }
+  | { names: Names }
   /** What was clicked, by name. Nothing takes the mark away. */
   | { marked: string | undefined }
   /** This moment as text, whenever the match stands still. */

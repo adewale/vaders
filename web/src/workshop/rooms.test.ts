@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { ServerMessage } from '../../../shared/protocol'
 import { DEFAULT_DIFFICULTY, type GameState } from '../../../shared/types'
 import { FEEL } from '../../../shared/feel'
-import { HITBOX } from '../../../shared/types'
+import { HITBOX, LAYOUT } from '../../../shared/types'
 import { FIRST_FEEL } from './FeelRoom'
 import { drop, stage, trickById, TRICKS } from './game/tricks'
 import {
@@ -23,7 +23,7 @@ import { gliding } from './game/boxes'
 import { apart, closest, contrast, PALETTES } from './colours'
 import { type Match, LocalRoom, newMatch, playedFor } from './game/room'
 import { readMoment, writeMoment } from './game/moment'
-import { matchParts, partAt } from './game/parts'
+import { matchParts, partAt, ranks } from './game/parts'
 import { ALL_SCREENS, SCREENS } from './game/screens'
 import { type Plan, planFromHash, planToHash } from './game/talk'
 import measured from './measured.json'
@@ -227,9 +227,7 @@ describe('Names in a match', () => {
       for (let tick = 0; tick <= 460; tick++) {
         room.tick()
         if (tick % 46) continue
-        const ids = matchParts(room.state, { before: room.past.at(-12)?.state, still: true }).map(({ name }) =>
-          slug(name),
-        )
+        const ids = matchParts(room.state, { before: room.past.at(-12)?.state }).map(({ name }) => slug(name))
         expect(ids.length).toBeGreaterThan(8)
         expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([])
       }
@@ -243,6 +241,26 @@ describe('Names in a match', () => {
       new Map(state.entities.filter((e) => e.kind === 'alien').map((e) => [e.id, `${e.row} ${e.col}`]))
     const before = tags(start)
     for (const [id, tag] of tags(later)) expect(before.get(id)).toBe(tag)
+  })
+
+  it('can always be read off the edges of the fleet, or are carried along', () => {
+    const { ALIEN_WIDTH: wide, ALIEN_HEIGHT: high } = LAYOUT
+    for (let wave = 1; wave <= 7; wave++) {
+      const played = { ...match, wave, crew: 2 } as const
+      const room = new LocalRoom(newMatch(played), played, () => {})
+      for (let tick = 0; tick <= 460; tick++) {
+        room.tick()
+        if (tick % 23) continue
+        const { edges, strays } = ranks(room.state)
+        const inRanks = matchParts(room.state).filter(({ name, ranked }) => ranked && !strays.has(name))
+        for (const { tag, box } of inRanks) {
+          const row = edges.find(({ text }) => text === tag![0])
+          const column = edges.find(({ text }) => text === tag!.slice(1))
+          if (row) expect(Math.abs(row.y - box[1] - high / 2)).toBeLessThan(1.3)
+          expect(Math.abs(column!.x - box[0] - wide / 2)).toBeLessThan(1.3)
+        }
+      }
+    }
   })
 
   it('point to the smallest thing', () => {
