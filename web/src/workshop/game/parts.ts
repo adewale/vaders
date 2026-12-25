@@ -18,7 +18,7 @@ export interface Part {
 
 // ─── In a Match ──────────────────────────────────────────────────────────────
 
-const capital = (word: string) => word[0].toUpperCase() + word.slice(1)
+export const capital = (word: string) => word[0].toUpperCase() + word.slice(1)
 const SECTIONS = ['left wing tip', 'left wing', 'core', 'right wing', 'right wing tip']
 /** Rows are letters from the top and columns are numbers from the left. */
 const seat = (a: AlienEntity) => `${String.fromCharCode(65 + a.row)}${a.col + 1}`
@@ -218,8 +218,8 @@ function words(el: Element): string {
   }
   return ''
 }
-const plain = (text: string) => (text === text.toUpperCase() ? capital(text.toLowerCase()) : text)
-const few = (text: string) => {
+export const plain = (text: string) => (text === text.toUpperCase() ? capital(text.toLowerCase()) : text)
+export const few = (text: string) => {
   const list = text.split(/\s+/)
   return list.length > 5 ? `${list.slice(0, 5).join(' ')}…` : list.join(' ')
 }
@@ -229,14 +229,14 @@ type Named = [select: string, name: string | ((el: Element) => string)]
 const NAMES: Named[] = [
   ['.menu-heroes', 'Background art'],
   ['.vaders-logo, .cel-title, [aria-label="Vaders"]', 'Logo'],
-  ['.parade, [data-testid="alien-parade"]', 'Alien parade'],
-  ['#player-name', 'Name box'],
+  ['[data-testid="alien-parade"], .parade:not(:has([data-testid="alien-parade"]))', 'Alien parade'],
+  ['.player-name', 'Name box'],
   ['#room-code-input', 'Room code box'],
   ['.join-code', 'Join room row'],
   ['.art-switch', 'Art button'],
   // The same button is "SOLO GAME" in one style and "Solo Game" in the other.
   ['button', (el) => `${capital(words(el).toLowerCase())} button`],
-  ['.launch-hints, .key-hints', 'Key hints'],
+  ['.launch-hints, .menu-hints, .key-hints', 'Key hints'],
   ['.launch-meta', 'Version and players'],
   ['.launch-credit', 'Credits'],
   ['.room-share > p', 'Room code'],
@@ -284,16 +284,23 @@ const INNER = NAMES.findIndex(([, name]) => name === 'explanation')
 /** Where the thing can be seen. A paragraph is as wide as its column, but its words are not. */
 const DRAWN = 'img, svg, canvas, input'
 function shows(el: Element) {
-  const { backgroundColor, backgroundImage, borderTopWidth, clipPath } = getComputedStyle(el)
-  const clear = /^(transparent|rgba\(.*, 0\))$/.test(backgroundColor) && backgroundImage === 'none'
-  return !clear || borderTopWidth !== '0px' || clipPath !== 'none' || el.matches(DRAWN)
+  const { borderTopWidth, clipPath } = getComputedStyle(el)
+  // A Cel button has its colours on a leaning card behind the words.
+  const filled = [null, '::before'].some((part) => {
+    const { backgroundColor, backgroundImage, content } = getComputedStyle(el, part)
+    const clear = /^(transparent|rgba\(.*, 0\))$/.test(backgroundColor) && backgroundImage === 'none'
+    return !clear && (!part || content !== 'none')
+  })
+  return filled || borderTopWidth !== '0px' || clipPath !== 'none' || el.matches(DRAWN)
 }
-/** A card in Cel leans, which its own box knows nothing about. */
+/** A card in Cel leans, and can stop short of its own box. */
 function wholeRect(el: Element) {
   const { left, top, width, height } = el.getBoundingClientRect()
-  const lean =
-    el.matches('.score-row, .seat') && getComputedStyle(el, '::before').transform !== 'none' ? height * 0.06 : 0
-  return new DOMRect(left - lean, top, width + 2 * lean, height)
+  const card = getComputedStyle(el, '::before')
+  if (card.content === 'none' || !card.transform.startsWith('matrix(')) return new DOMRect(left, top, width, height)
+  const [before, after] = [card.left, card.right].map((inset) => Number.parseFloat(inset) || 0)
+  const lean = (Math.abs(new DOMMatrix(card.transform).c) * height) / 2
+  return new DOMRect(left + before - lean, top, width - before - after + 2 * lean, height)
 }
 function seenBox(el: Element): Box {
   const { left, top, width, height } = wholeRect(el)

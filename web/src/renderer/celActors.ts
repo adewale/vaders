@@ -112,38 +112,40 @@ const RIM_WIDTH = 1.7
 function rimmed(image: HTMLImageElement): OffscreenCanvas | undefined {
   if (typeof OffscreenCanvas !== 'function') return
   const { naturalWidth: width, naturalHeight: height } = image
-  // One tile at a time, or a shifted copy drags in the edge of the next drawing.
-  const shadow = new OffscreenCanvas(tileWidth, tileHeight).getContext('2d')
   const out = new OffscreenCanvas(width + 2 * GUTTER * columns, height + 2 * GUTTER * rows).getContext('2d')
+  // All outlines go on one sheet that is drawn only once. WebKit can still be
+  // looking at a canvas after it was drawn over for the next tile.
+  const shadow = new OffscreenCanvas(width + 2 * GUTTER * columns, height + 2 * GUTTER * rows).getContext('2d')
   if (!shadow || !out || !('drawImage' in out)) return
+  const place = (index: number): [x: number, y: number, left: number, top: number] => {
+    const { sx, sy } = tiles[index]
+    return [sx, sy, spaced(sx, tileWidth), spaced(sy, tileHeight)]
+  }
+  out.save()
+  out.beginPath()
+  for (let index = 0; index < tiles.length; index++) {
+    // The flagship's sections meet edge to edge, so a rim would draw seams.
+    if (joined.has(index)) continue
+    const [x, y, left, top] = place(index)
+    shadow.drawImage(image, x, y, tileWidth, tileHeight, left, top, tileWidth, tileHeight)
+    out.rect(left, top, tileWidth, tileHeight)
+  }
+  shadow.globalCompositeOperation = 'source-in'
   shadow.fillStyle = RIM
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < columns; col++) {
-      // The flagship's sections meet edge to edge, so a rim would draw seams.
-      const [x, y] = [col * tileWidth, row * tileHeight]
-      const [left, top] = [spaced(x, tileWidth), spaced(y, tileHeight)]
-      out.save()
-      out.beginPath()
-      out.rect(left, top, tileWidth, tileHeight)
-      out.clip()
-      if (!joined.has(row * columns + col)) {
-        shadow.globalCompositeOperation = 'copy'
-        shadow.drawImage(image, x, y, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
-        shadow.globalCompositeOperation = 'source-in'
-        shadow.fillRect(0, 0, tileWidth, tileHeight)
-        for (let i = 0; i < 12; i++) {
-          const turn = (i * Math.PI) / 6
-          const [dx, dy] = [Math.cos(turn) * RIM_WIDTH, Math.sin(turn) * RIM_WIDTH]
-          out.drawImage(shadow.canvas, left + dx, top + dy)
-        }
-      }
-      out.drawImage(image, x, y, tileWidth, tileHeight, left, top, tileWidth, tileHeight)
-      out.restore()
-      if (!joined.has(row * columns + col)) continue
-      // Carry the hull on into the gutters, so sections still meet without a gap.
-      out.drawImage(image, x, y, 1, tileHeight, left - GUTTER, top, GUTTER, tileHeight)
-      out.drawImage(image, x + tileWidth - 1, y, 1, tileHeight, left + tileWidth, top, GUTTER, tileHeight)
-    }
+  shadow.fillRect(0, 0, shadow.canvas.width, shadow.canvas.height)
+  out.clip()
+  for (let i = 0; i < 12; i++) {
+    const turn = (i * Math.PI) / 6
+    out.drawImage(shadow.canvas, Math.cos(turn) * RIM_WIDTH, Math.sin(turn) * RIM_WIDTH)
+  }
+  out.restore()
+  for (let index = 0; index < tiles.length; index++) {
+    const [x, y, left, top] = place(index)
+    out.drawImage(image, x, y, tileWidth, tileHeight, left, top, tileWidth, tileHeight)
+    if (!joined.has(index)) continue
+    // Carry the hull on into the gutters, so sections still meet without a gap.
+    out.drawImage(image, x, y, 1, tileHeight, left - GUTTER, top, GUTTER, tileHeight)
+    out.drawImage(image, x + tileWidth - 1, y, 1, tileHeight, left + tileWidth, top, GUTTER, tileHeight)
   }
   return out.canvas
 }

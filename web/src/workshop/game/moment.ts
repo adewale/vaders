@@ -4,6 +4,7 @@ import type { PackedSync } from '../../../../shared/protocol'
 import type { GameState } from '../../../../shared/types'
 import type { GameAction } from '../../../../worker/src/game/reducer'
 import { ME, newMatch } from './room'
+import { lengthen, type Short, shorten } from './shorten'
 
 export interface Moment {
   /** A little before the moment itself, so that explosions are under way when it comes. */
@@ -16,7 +17,14 @@ export interface Moment {
   lost: number
   ticks: number
 }
-type Written = [PackedSync['state'], string[], seed: number, lost: number, ticks: number]
+type Written = [
+  /** All of it where the short way can't say it, and in links from before there was one. */
+  Short | PackedSync['state'],
+  string[],
+  seed: number,
+  lost: number,
+  ticks: number,
+]
 
 const HELD = ['N', 'L', 'R', 'B']
 const write = (action: GameAction) =>
@@ -36,7 +44,8 @@ const through = async (bytes: Uint8Array<ArrayBuffer>, by: CompressionStream | D
   new Uint8Array(await new Response(new Response(bytes).body!.pipeThrough(by)).arrayBuffer())
 
 export async function writeMoment({ state, did, seed, lost, ticks }: Moment): Promise<string> {
-  const packed = packSync(compactSync({ ...state, paused: undefined })).state
+  const going = { ...state, paused: undefined }
+  const packed = shorten(going) ?? packSync(compactSync(going)).state
   const text = JSON.stringify([packed, did.map((tick) => tick.map(write).join('')), seed, lost, ticks] as Written)
   const small = await through(new TextEncoder().encode(text), new CompressionStream('deflate-raw'))
   return btoa(String.fromCharCode(...small))
@@ -53,7 +62,9 @@ export async function readMoment(text: string): Promise<Moment | undefined> {
     const [state, did, seed, lost, ticks] = JSON.parse(whole) as Written
     const rules = newMatch({ wave: 1, crew: 1, from: 'title' })
     return {
-      state: decodeCompactSync({ type: 'sync', compact: true, packed: 1, state }, rules),
+      state: Array.isArray(state)
+        ? lengthen(state)
+        : decodeCompactSync({ type: 'sync', compact: true, packed: 1, state }, rules),
       did: did.map((tick) => [...tick].map(read)),
       seed,
       lost,

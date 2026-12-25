@@ -505,7 +505,9 @@ export function Workshop() {
       <header className="top">
         <div>
           <h1>Vaders workshop</h1>
-          <p>Every part of the game, on its own. Click a name to get a link to it.</p>
+          <p>
+            Every part of the game, on its own. <span>Click a name to get a link to it.</span>
+          </p>
         </div>
         <Picture view={PARADE} label="Four player ships facing two rows of aliens" />
       </header>

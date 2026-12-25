@@ -23,6 +23,10 @@ import { gliding } from './game/boxes'
 import { apart, closest, contrast, PALETTES } from './colours'
 import { type Match, LocalRoom, newMatch, playedFor } from './game/room'
 import { readMoment, writeMoment } from './game/moment'
+import { lengthen, shorten } from './game/shorten'
+import { terminalParts } from './game/terminalParts'
+import { compactSync, packSync } from '../../../shared/sync'
+import { deflateRawSync } from 'node:zlib'
 import { matchParts, partAt, ranks } from './game/parts'
 import { ALL_SCREENS, SCREENS } from './game/screens'
 import { type Plan, planFromHash, planToHash } from './game/talk'
@@ -282,7 +286,7 @@ describe('A moment', () => {
       room.tick()
     }
     const text = await writeMoment(room.moment()!)
-    expect(text).toMatch(/^[\w-]{100,3000}$/)
+    expect(text).toMatch(/^[\w-]{100,800}$/)
 
     const again = new LocalRoom(newMatch({ wave: 1, crew: 1, from: 'title' }), match, () => {})
     again.open((await readMoment(text))!)
@@ -294,6 +298,33 @@ describe('A moment', () => {
     expect(settled(again.state)).toEqual(settled(room.state))
     expect(again.ticks).toBe(90)
     expect(await writeMoment(again.moment()!)).toBe(text)
+  })
+
+  it('comes back exactly in every wave', () => {
+    for (let wave = 1; wave <= 9; wave++) {
+      const crew = [1, 2, 4][wave % 3]
+      const match = { wave, crew, from: 'start', endless: false, repeat: false, skill: 'competent' } as const
+      const room = new LocalRoom(newMatch(match, wave), match, () => {})
+      for (let i = 1; i <= 300; i++) {
+        if (room.autopilot()?.shoot) room.hear({ type: 'shoot' })
+        room.tick()
+        if (i % 60) continue
+        const short = shorten(room.state)
+        expect(short, `wave ${wave}, ${crew} players, tick ${i}`).toBeDefined()
+        expect(settled(lengthen(JSON.parse(JSON.stringify(short))))).toEqual(settled(room.state))
+      }
+    }
+  })
+
+  it('opens from the long links there were before', async () => {
+    const room = new LocalRoom(newMatch({ wave: 4, crew: 1, from: 'half' }, 3), undefined, () => {})
+    for (let i = 0; i < 30; i++) room.tick()
+    const { state } = packSync(compactSync(room.state))
+    const text = JSON.stringify([state, ['S', ''], 3, 1, 30])
+    const small = deflateRawSync(text).toString('base64url')
+    const again = (await readMoment(small))!
+    expect(settled(again.state)).toEqual(settled(room.state))
+    expect(again.did).toEqual([[{ type: 'PLAYER_SHOOT', playerId: 'bot-1' }], []])
   })
 
   it('is nothing when the link was cut short', async () => {
@@ -384,6 +415,41 @@ describe('Terminal screens', () => {
       expect(shot.runs.filter((_, i) => i % 4 === 0).reduce((a, b) => a + b)).toBe([...cells].length)
     }
     expect(Object.keys(screens)).toHaveLength(ALL_SCREENS.filter((s) => !s.browserOnly).length)
+  })
+})
+
+describe('Names in the terminal', () => {
+  const things = (id: string) => {
+    const screen = ALL_SCREENS.find((s) => s.id === id)!
+    const start = screen.state?.()
+    const { rows } = terminal.screens[id as keyof typeof terminal.screens]
+    return terminalParts(rows, start && (screen.after?.(start) ?? start)).things
+  }
+  it('are there on every screen, each with a link of its own', () => {
+    for (const id of Object.keys(terminal.screens)) {
+      const ids = things(id).map((t) => slug(t.name))
+      expect(ids.length, id).toBeGreaterThan(0)
+      expect(
+        ids.filter((one, i) => !one || ids.indexOf(one) !== i),
+        id,
+      ).toEqual([])
+    }
+  })
+  it('are the names the browser game uses', () => {
+    const ids = (id: string) => things(id).map((t) => slug(t.name))
+    expect(ids('main-menu')).toEqual(
+      expect.arrayContaining(['logo', 'solo-game-button', 'join-room-button', 'key-hints']),
+    )
+    expect(ids('lobby-team')).toEqual(expect.arrayContaining(['room-code', 'seat-4', 'ready-button', 'ready-count']))
+    expect(ids('results-team')).toEqual(
+      expect.arrayContaining(['score', 'scoreboard', 'scoreboard-place-4', 'voting-rule', 'leave-button']),
+    )
+    expect(ids('pause')).toEqual(expect.arrayContaining(['paused-heading', 'resume-button', 'barrier-2', 'squid-a1']))
+  })
+  it('only name what can be seen past an open window', () => {
+    expect(things('controls-help').some((t) => t.name === 'Solo game button')).toBe(false)
+    const [x, y] = things('pause').find((t) => t.name === '“Paused” heading')!.box
+    expect(partAt(things('pause'), x + 1, y + 0.5)?.name).toBe('“Paused” heading')
   })
 })
 

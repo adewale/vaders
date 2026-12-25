@@ -28,6 +28,47 @@ const SIDE = 172
 const MIN = 480 + 2 * SIDE
 const REACH = 30
 
+/** A part of a part has no name of its own in a list, so what it belongs to stands in for it. */
+export const standIn = (ids: string[], id = '') =>
+  ids.filter((own) => id === own || id.startsWith(`${own}-`)).sort((a, b) => b.length - a.length)[0]
+
+type LinkProps = Pick<PlateProps, 'href' | 'marked' | 'onPoint' | 'onMark'> & {
+  id: string
+  name: string
+  state?: 'marked' | 'pointed'
+}
+/** A name that lights up what it belongs to, and puts a link to it in the address. */
+export function NameLink({
+  id,
+  name,
+  state,
+  href,
+  marked,
+  onPoint,
+  onMark,
+  ...look
+}: LinkProps & Pick<React.ComponentProps<'a'>, 'style'> & { 'data-side'?: string }) {
+  return (
+    <a
+      {...look}
+      href={href(id)}
+      data-on={state}
+      aria-current={id === marked ? 'true' : undefined}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        onMark(id === marked ? undefined : id)
+      }}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && onPoint(id)}
+      onPointerLeave={() => onPoint()}
+      onFocus={(e) => e.target.matches(':focus-visible') && onPoint(id)}
+      onBlur={() => onPoint()}
+    >
+      {name}
+    </a>
+  )
+}
+
 export function Plate({ aside, href, pointed, marked, onPoint, onMark, onRoom, children }: PlateProps) {
   const box = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState<Room>()
@@ -54,29 +95,10 @@ export function Plate({ aside, href, pointed, marked, onPoint, onMark, onRoom, c
     () => (width && height && beside ? leaders(JSON.parse(told), width, height) : []),
     [told, width, height, beside],
   )
-  /** A part of a part has no name in the margin, so what it belongs to stands in for it. */
-  const standIn = (id?: string) =>
-    aside
-      .map(({ name }) => slug(name))
-      .filter((own) => id === own || id?.startsWith(`${own}-`))
-      .sort((a, b) => b.length - a.length)[0]
-  const [over, on] = [standIn(pointed), standIn(marked)]
+  const listed = aside.map(({ name }) => slug(name))
+  const [over, on] = [standIn(listed, pointed), standIn(listed, marked)]
   const state = (id: string) => (id === on ? 'marked' : id === over ? 'pointed' : undefined)
-  const link = (id: string, name: string) => ({
-    href: href(id),
-    'data-on': state(id),
-    'aria-current': id === marked ? ('true' as const) : undefined,
-    children: name,
-    onClick: (e: React.MouseEvent) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-      e.preventDefault()
-      onMark(id === marked ? undefined : id)
-    },
-    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && onPoint(id),
-    onPointerLeave: () => onPoint(),
-    onFocus: (e: React.FocusEvent) => e.target.matches(':focus-visible') && onPoint(id),
-    onBlur: () => onPoint(),
-  })
+  const link = { href, marked, onPoint, onMark }
   return (
     <div ref={box} className="plate" data-beside={beside} data-lit={!!(over || on)}>
       {children}
@@ -103,9 +125,12 @@ export function Plate({ aside, href, pointed, marked, onPoint, onMark, onRoom, c
             })}
           </svg>
           {placed.map(({ id, name, side, y }) => (
-            <a
+            <NameLink
               key={id}
-              {...link(id, name)}
+              {...link}
+              id={id}
+              name={name}
+              state={state(id)}
               data-side={side}
               style={{
                 top: room.top + y,
@@ -120,7 +145,7 @@ export function Plate({ aside, href, pointed, marked, onPoint, onMark, onRoom, c
       {!beside && aside.length > 0 && (
         <section className="names beneath" aria-label="Names in this picture">
           {aside.map(({ name }) => (
-            <a key={name} {...link(slug(name), name)} />
+            <NameLink key={name} {...link} id={slug(name)} name={name} state={state(slug(name))} />
           ))}
         </section>
       )}
@@ -134,13 +159,11 @@ export function Caption({
   marked,
   pointed,
   lost,
-  what = 'anything',
 }: {
   marked?: string
   pointed?: string
   /** The id a link asked for, when nothing here goes by it. */
   lost?: string
-  what?: string
 }) {
   const wanted = lost?.replace(/-/g, ' ')
   if (pointed && pointed !== marked) return <p className="caption">{pointed}</p>
@@ -154,7 +177,7 @@ export function Caption({
   }
   return (
     <p className="caption">
-      {TOUCH ? `Tap ${what} for its name and a link.` : `Point at ${what} for its name. Click for a link.`}
+      {TOUCH ? 'Tap anything for its name and a link.' : 'Point at anything for its name. Click for a link.'}
     </p>
   )
 }

@@ -131,7 +131,8 @@ export function leaders(aside: Aside[], width: number, height: number): Leader[]
     .map((part): Thing => {
       const [x, y, w, h] = part.box
       const [left, right] = [Math.max(0, x * width), Math.min(width, (x + w) * width)]
-      return { ...part, left, right, top: y * height, bottom: (y + h) * height, all: w * h > 0.85, group: false }
+      const [top, bottom] = [Math.max(0, y * height), Math.min(height, (y + h) * height)]
+      return { ...part, left, right, top, bottom, all: w * h > 0.85, group: false }
     })
     .sort((a, b) => a.top + a.bottom - b.top - b.bottom)
   for (const t of things) t.group = !t.all && things.filter((other) => holds(t, other)).length > 1

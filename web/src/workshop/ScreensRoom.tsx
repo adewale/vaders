@@ -4,8 +4,9 @@ import { ALL_SCREENS as ALL, type Device, DEVICES, type GameScreen, SCREENS } fr
 import type { Names, Plan } from './game/talk'
 import { lookName, LOOKS } from './looks'
 import { Pick, Tick } from './Pick'
-import { type Box, type Edge, matchParts, type Part, partAt, ranks } from './game/parts'
-import { Caption, Plate, useLost } from './Plate'
+import { type Box, type Part, partAt } from './game/parts'
+import { type Board, terminalParts } from './game/terminalParts'
+import { Caption, NameLink, Plate, standIn, useLost } from './Plate'
 import { screenAddress } from './address'
 import { slug } from './slug'
 import { drawCells, type Look } from './stage'
@@ -57,14 +58,28 @@ export function Screens({ choice, onChoice }: ScreensProps) {
     setOther(undefined)
     set({ id: to.id, mark: undefined })
   }
-  const marking: Marking = {
+  /** What is pointed at, in a picture or by its name, and the style whose picture the mouse is over. */
+  const [point, setPoint] = useState<string>()
+  const [over, setOver] = useState<Look>()
+  const [told, setTold] = useState<{ id: string; names: Partial<Record<Look, string[]>> }>()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another screen has other things to point at
+  useEffect(() => setPoint(undefined), [screen, choice.style, device])
+  const looks = choice.style === 'all' ? LOOKS.map((l) => l.look) : [choice.style]
+  const shared = `${screen.id} ${device}`
+  /** One list for all three pictures. Each name lights up wherever there is such a thing. */
+  const together =
+    told?.id === shared ? [...new Map(looks.flatMap((l) => told.names[l] ?? []).map((n) => [slug(n), n]))] : []
+  const ids = together.map(([id]) => id)
+  const [pointed, marked] = [standIn(ids, point), standIn(ids, choice.mark)]
+  const marking: Omit<Marking, 'over' | 'onAside'> = {
     names: choice.names,
     mark: choice.mark,
     alone: choice.style !== 'all',
     href: (mark) => screenAddress({ ...choice, mark }),
     onMark: (mark) => set({ mark }),
+    point,
+    onPoint: setPoint,
   }
-  const looks = choice.style === 'all' ? LOOKS.map((l) => l.look) : [choice.style]
 
   return (
     <section className="screens-room">
@@ -83,38 +98,33 @@ export function Screens({ choice, onChoice }: ScreensProps) {
       <div className="stage">
         <header>
           <div>
-            <h2>{screen.name}</h2>
+            {/* On a page too narrow for the list, the title opens it. */}
+            <div className="title">
+              <h2>{screen.name}</h2>
+              <select
+                aria-label="Screen"
+                value={screen.id}
+                onChange={(e) => go(ALL.find((s) => s.id === e.target.value)!)}
+              >
+                {SCREENS.map((group) => (
+                  <optgroup key={group.title} label={group.title}>
+                    {group.list.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
             <p>{screen.note}</p>
           </div>
-          <label className="menu">
-            <span>Screen</span>
-            <select value={screen.id} onChange={(e) => go(ALL.find((s) => s.id === e.target.value)!)}>
-              {SCREENS.map((group) => (
-                <optgroup key={group.title} label={group.title}>
-                  {group.list.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
           <span className="turn">
-            <Tick name="Show names" on={choice.names} onChange={(names) => set({ names, mark: undefined })} />
-            {choice.style !== 'terminal' && (
-              <>
-                <Tick name="Less motion" on={choice.calm} onChange={(calm) => set({ calm })} />
-                <button type="button" onClick={() => setAgain(again + 1)}>
-                  Show again
-                </button>
-              </>
-            )}
             <button type="button" disabled={!at} onClick={() => go(ALL[at - 1])}>
-              Previous
+              <span>Previous</span>
             </button>
             <button type="button" disabled={at === ALL.length - 1} onClick={() => go(ALL[at + 1])}>
-              Next
+              <span>Next</span>
             </button>
           </span>
         </header>
@@ -126,8 +136,8 @@ export function Screens({ choice, onChoice }: ScreensProps) {
             options={[...LOOKS.map(({ look, name }) => [look, name] as const), ['all', 'All']]}
             onPick={(style) => set({ style })}
           />
-          {choice.style !== 'terminal' && (
-            <>
+          <div className="settings">
+            {choice.style !== 'terminal' && (
               <Pick
                 legend="Device"
                 shown={false}
@@ -137,37 +147,80 @@ export function Screens({ choice, onChoice }: ScreensProps) {
                   screen.device ? setOther({ id: screen.id, device: value }) : set({ device: value })
                 }
               />
-            </>
-          )}
+            )}
+            <Tick name="Show names" on={choice.names} onChange={(names) => set({ names, mark: undefined })} />
+            {choice.style !== 'terminal' && (
+              <>
+                <Tick name="Less motion" on={choice.calm} onChange={(calm) => set({ calm })} />
+                <button type="button" onClick={() => setAgain(again + 1)}>
+                  Show again
+                </button>
+              </>
+            )}
+          </div>
         </div>
         <div className="frames" data-count={looks.length} data-device={device}>
-          {looks.map((look) => (
-            <figure key={look} data-look={look}>
-              {looks.length > 1 && (
-                <figcaption>
-                  <strong>{lookName(look)}</strong>
-                  <button type="button" onClick={() => set({ style: look })}>
-                    Show larger
-                  </button>
-                </figcaption>
-              )}
-              {look === 'terminal' ? (
-                <Terminal screen={screen} {...marking} />
-              ) : (
-                <Opened
-                  run={`${screen.id} ${device} ${choice.calm} ${again} ${look}`}
-                  look={look}
-                  screen={screen.id}
-                  name={screen.name}
-                  device={device}
-                  calm={choice.calm}
+          {looks.map((look) => {
+            const own = {
+              ...marking,
+              over: over === look,
+              point: over === look ? point : (pointed ?? point),
+              onAside: (names: string[]) =>
+                setTold((was) => ({
+                  id: shared,
+                  names: { ...(was?.id === shared ? was.names : undefined), [look]: names },
+                })),
+            }
+            return (
+              <figure
+                key={look}
+                data-look={look}
+                onPointerEnter={(e) => e.pointerType === 'mouse' && setOver(look)}
+                onPointerLeave={() => {
+                  setOver(undefined)
+                  setPoint(undefined)
+                }}
+              >
+                {looks.length > 1 && (
+                  <figcaption>
+                    <strong>{lookName(look)}</strong>
+                    <button type="button" onClick={() => set({ style: look })}>
+                      Show larger
+                    </button>
+                  </figcaption>
+                )}
+                {look === 'terminal' ? (
+                  <Terminal screen={screen} {...own} />
+                ) : (
+                  <Opened
+                    run={`${screen.id} ${device} ${choice.calm} ${again} ${look}`}
+                    look={look}
+                    screen={screen.id}
+                    name={screen.name}
+                    device={device}
+                    calm={choice.calm}
+                    {...own}
+                  />
+                )}
+              </figure>
+            )
+          })}
+          {choice.names && looks.length > 1 && (
+            <section className="names beneath" aria-label="Names in these pictures">
+              {together.map(([id, name]) => (
+                <NameLink
+                  key={id}
                   {...marking}
+                  marked={choice.mark}
+                  id={id}
+                  name={name}
+                  state={id === marked ? 'marked' : id === pointed ? 'pointed' : undefined}
                 />
-              )}
-            </figure>
-          ))}
+              ))}
+              <Caption marked={together.find(([id]) => id === choice.mark)?.[1] ?? choice.mark?.replace(/-/g, ' ')} />
+            </section>
+          )}
         </div>
-        {choice.names && looks.length > 1 && <Caption />}
       </div>
     </section>
   )
@@ -180,24 +233,39 @@ interface Marking {
   alone: boolean
   href: (mark: string) => string
   onMark: (mark?: string) => void
+  point?: string
+  onPoint: (id?: string) => void
+  /** The mouse is over this picture. */
+  over: boolean
+  /** What would be in its margins, for a list it shares with others. */
+  onAside: (names: string[]) => void
 }
 type OpenedProps = Omit<Plan, 'match'> & Marking & { run: string; name: string }
 
-function Opened({ run, name, look, screen, device, calm, names, mark, alone, href, onMark }: OpenedProps) {
+function Opened({ run, name, look, screen, device, calm, ...marking }: OpenedProps) {
+  const { names, mark, alone, href, onMark, point, onPoint, over, onAside } = marking
   const plan = useMemo((): Plan => ({ look, device, calm, screen }), [look, device, calm, screen])
-  const [point, setPoint] = useState<string>()
   const [seen, setSeen] = useState<{ run: string; names: Names }>()
   const found = seen?.run === run ? seen.names : undefined
   const [beside, setBeside] = useState(true)
   const margins = names && alone && beside
   const knobs = useMemo(() => ({ names, mark, point, margins }), [names, mark, point, margins])
+  const pointed = found?.pointed && slug(found.pointed)
+  // Pointing in one of three pictures points in all of them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only what is pointed at counts
+  useEffect(() => {
+    if (!alone && over) onPoint(pointed)
+  }, [alone, over, pointed])
   const picture = (
     <Frame
       run={run}
       plan={plan}
       knobs={knobs}
       onMarked={onMark}
-      onNames={(fresh) => setSeen({ run, names: fresh })}
+      onNames={(fresh) => {
+        setSeen({ run, names: fresh })
+        onAside(fresh.aside.map((part) => part.name))
+      }}
       label={`${name}, ${lookName(look)}`}
     />
   )
@@ -208,9 +276,9 @@ function Opened({ run, name, look, screen, device, calm, names, mark, alone, hre
       <Plate
         aside={found?.aside ?? []}
         href={href}
-        pointed={point ?? (found?.pointed && slug(found.pointed))}
+        pointed={point ?? pointed}
         marked={mark}
-        onPoint={setPoint}
+        onPoint={onPoint}
         onMark={onMark}
         onRoom={setBeside}
       >
@@ -226,61 +294,21 @@ interface Shot {
   rows: string[]
   runs: Parameters<typeof drawCells>[2]
 }
-/** What a line of a terminal picture says, without its frame. */
-const said = (row: string) =>
-  row
-    .replace(/[^\p{L}\p{N}\p{P}\p{Z}+|>]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-type Thing = Omit<Part, 'box'> & { box: Box }
-interface Board {
-  things: Thing[]
-  marks: Edge[]
-}
-/** The names in a match, in cells of its terminal picture. Other screens are only lines of text. */
-function boardOf(screen: GameScreen, rows: string[]): Board | undefined {
-  const start = screen.state?.()
-  const state = start && (screen.after?.(start) ?? start)
-  if (state?.status !== 'playing') return undefined
-  const { edges, strays } = ranks(state)
-  // The board starts below the score line.
-  const things: Thing[] = matchParts(state, { look: 'terminal' }).map(({ box: [x, y, w, h], ...part }) => ({
-    ...part,
-    box: [x, y + 1, w, h],
-  }))
-  const drawn = ({ box: [x, y, w] }: Thing) => (rows[y]?.slice(x, x + w).trim().length ?? 0) > 3
-  const fleet = things.filter((t) => t.ranked)
-  // Something else can be up in front of the match.
-  if (fleet.filter(drawn).length < fleet.length / 2) return undefined
-  const marks = edges.map((edge) => ({ ...edge, y: edge.y + 1 }))
-  for (const { tag, ranked, name, box } of things) {
-    // The terminal writes the names of the ships itself.
-    if (ranked ? strays.has(name) : tag === name)
-      marks.push({ text: tag!, x: box[0] + box[2] / 2, y: box[1] + box[3] + 0.5 })
-  }
-  const last = rows.length - 1
-  const own: [name: string, line: number, like: RegExp, aside?: boolean][] = [
-    ['Score line', 0, /\S.*\S/, true],
-    ['Score', 0, /SCORE:\d+/],
-    ['Wave number', 0, /WAVE:\d+/],
-    ['Your lives', 0, /LIVES \S+/],
-    // The question before leaving takes this line's place.
-    [/^\s*Arrows/.test(rows[last]) ? 'Key hints' : 'Question', last, /\S.*?(?=\s{4}|\s*$)/, true],
-  ]
-  for (const [name, line, like, aside] of own) {
-    const found = like.exec(rows[line])
-    if (found) things.push({ name, aside, box: [found.index, line, found[0].length, 1] })
-  }
-  return { things, marks }
-}
-
 /** A picture of the terminal game, taken by `bun run capture:terminal`. */
-function Terminal({ screen, names, alone, mark, href, onMark }: Marking & { screen: GameScreen }) {
+function Terminal({
+  screen,
+  names,
+  alone,
+  mark,
+  href,
+  onMark,
+  point,
+  onPoint,
+  onAside,
+}: Marking & { screen: GameScreen }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [failed, setFailed] = useState(false)
   const [shot, setShot] = useState<Shot & { of: string; palette: string[] }>()
-  const [point, setPoint] = useState<string>()
   const [beside, setBeside] = useState(true)
   // Where the light was, while it goes out.
   const kept = useRef<Box>([0, 0, 0, 0])
@@ -288,7 +316,6 @@ function Terminal({ screen, names, alone, mark, href, onMark }: Marking & { scre
   useEffect(() => {
     if (browserOnly) return
     let gone = false
-    setPoint(undefined)
     void import('./terminal.json').then(
       ({ default: { palette, screens } }) => {
         const fresh = screens[screen.id as keyof typeof screens] as Shot | undefined
@@ -301,8 +328,14 @@ function Terminal({ screen, names, alone, mark, href, onMark }: Marking & { scre
     }
   }, [screen, browserOnly])
   const rows = shot?.of === screen.id ? shot.rows : NO_ROWS
-  const board = useMemo(() => (names && rows.length ? boardOf(screen, rows) : undefined), [names, rows, screen])
-  const framed = !!board && alone
+  const { things, marks } = useMemo((): Board => {
+    if (!names || !rows.length) return { things: [], marks: [] }
+    const start = screen.state?.()
+    return terminalParts(rows, start && (screen.after?.(start) ?? start))
+  }, [names, rows, screen])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the names count
+  useEffect(() => onAside(things.filter((t) => t.aside).map((t) => t.name)), [things])
+  const framed = names && alone
   // biome-ignore lint/correctness/useExhaustiveDependencies: a frame of names comes with a new canvas
   useEffect(() => {
     const [element, ctx] = [canvas.current, canvas.current?.getContext('2d')]
@@ -317,15 +350,12 @@ function Terminal({ screen, names, alone, mark, href, onMark }: Marking & { scre
   if (browserOnly || failed) return <p className="nowhere">{browserOnly ?? 'The picture did not load.'}</p>
 
   const [across, down] = [rows[0]?.length || 1, rows.length || 1]
-  const line = (i: number): Thing => {
-    const text = said(rows[i])
-    return { name: `Line ${i + 1}${text && `: “${text}”`}`, box: [0, i, across, 1] }
-  }
-  const idOf = ({ name }: Thing) => /^line-\d+/.exec(slug(name))?.[0] ?? slug(name)
-  const find = (id?: string) => {
-    const nth = /^line-(\d+)$/.exec(id ?? '')
-    if (nth) return rows[Number(nth[1]) - 1] === undefined ? undefined : line(Number(nth[1]) - 1)
-    return id === undefined ? undefined : board?.things.find((t) => slug(t.name) === id)
+  const find = (id?: string): Part | undefined => {
+    if (!id) return undefined
+    // Links from before these screens had names count its lines.
+    const nth = Number(/^line-(\d+)$/.exec(id)?.[1])
+    if (nth) return nth > rows.length ? undefined : { name: `Line ${nth}`, box: [0, nth - 1, across, 1] }
+    return things.find((t) => slug(t.name) === id)
   }
   const [pointed, marked] = [find(point), find(mark)]
   const lit = pointed ?? marked
@@ -338,15 +368,9 @@ function Terminal({ screen, names, alone, mark, href, onMark }: Marking & { scre
   })
   const under = (e: React.MouseEvent) => {
     const { left, top, width, height } = e.currentTarget.getBoundingClientRect()
-    const [x, y] = [((e.clientX - left) / width) * across, ((e.clientY - top) / height) * down]
-    const row = Math.max(0, Math.min(down - 1, Math.floor(y)))
-    if (!board) return idOf(line(row))
-    const thing = partAt(board.things, x, y)
-    // A line that says something is worth a name too. An empty one is only sky.
-    return thing ? idOf(thing) : undefined
+    const thing = partAt(things, ((e.clientX - left) / width) * across, ((e.clientY - top) / height) * down)
+    return thing && slug(thing.name)
   }
-  const pick = (id?: string) => onMark(id === mark ? undefined : id)
-  const numbered = names && alone && !board
   const inMargin = !!lit?.aside && alone && beside
   const picture = (
     <div className="shot">
@@ -355,12 +379,16 @@ function Terminal({ screen, names, alone, mark, href, onMark }: Marking & { scre
         ref={canvas}
         role="img"
         aria-label={`${screen.name}, Terminal`}
-        onClick={(e) => names && pick(under(e))}
-        onPointerMove={(e) => names && e.pointerType === 'mouse' && setPoint(under(e))}
-        onPointerLeave={() => setPoint(undefined)}
+        data-named={names}
+        onClick={(e) => {
+          const id = under(e)
+          if (names) onMark(id === mark ? undefined : id)
+        }}
+        onPointerMove={(e) => names && e.pointerType === 'mouse' && onPoint(under(e))}
+        onPointerLeave={() => onPoint(undefined)}
       />
       <i style={place(kept.current)} data-on={!lit ? undefined : lit === marked ? 'marked' : 'pointed'} />
-      {board?.marks.map(({ text, x, y }) => (
+      {marks.map(({ text, x, y }) => (
         <span
           key={`${text} ${x} ${y}`}
           aria-hidden="true"
@@ -370,7 +398,7 @@ function Terminal({ screen, names, alone, mark, href, onMark }: Marking & { scre
           {text}
         </span>
       ))}
-      {board && lit && !inMargin && (
+      {lit && !inMargin && (
         <b
           data-on={lit === marked ? 'marked' : 'pointed'}
           data-under={lit.box[1] < 3}
@@ -384,66 +412,24 @@ function Terminal({ screen, names, alone, mark, href, onMark }: Marking & { scre
       )}
     </div>
   )
-  const lost = mark && rows.length && !marked ? mark : undefined
-  if (framed) {
-    const aside = board.things
-      .filter((t) => t.aside)
-      .map(({ name, box: [x, y, w, h] }) => ({
-        name,
-        box: [x / across, y / down, w / across, h / down] as Box,
-      }))
-    return (
-      <>
-        <Plate
-          aside={aside}
-          href={href}
-          pointed={point}
-          marked={mark}
-          onPoint={setPoint}
-          onMark={onMark}
-          onRoom={setBeside}
-        >
-          {picture}
-        </Plate>
-        <Caption marked={marked?.name} lost={lost} />
-      </>
-    )
-  }
+  if (!framed) return picture
+  const aside = things
+    .filter((t) => t.aside)
+    .map(({ name, box: [x, y, w, h] }) => ({ name, box: [x / across, y / down, w / across, h / down] as Box }))
   return (
     <>
-      <div className="lined" data-names={numbered}>
+      <Plate
+        aside={aside}
+        href={href}
+        pointed={point}
+        marked={mark}
+        onPoint={onPoint}
+        onMark={onMark}
+        onRoom={setBeside}
+      >
         {picture}
-        {numbered && (
-          <section className="names" aria-label="Lines in this picture">
-            {rows.map((row, i) => {
-              if (!/\p{L}/u.test(row)) return undefined
-              const id = `line-${i + 1}`
-              return (
-                <a
-                  key={id}
-                  href={href(id)}
-                  aria-label={`Line ${i + 1}: ${said(row)}`}
-                  aria-current={id === mark ? 'true' : undefined}
-                  data-on={id === mark ? 'marked' : id === point ? 'pointed' : undefined}
-                  style={{ top: `${(100 * i) / down}%`, height: `${100 / down}%` }}
-                  onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-                    e.preventDefault()
-                    pick(id)
-                  }}
-                  onPointerEnter={() => setPoint(id)}
-                  onPointerLeave={() => setPoint(undefined)}
-                >
-                  {i + 1}
-                </a>
-              )
-            })}
-          </section>
-        )}
-      </div>
-      {names && (alone || lit) && (
-        <Caption what="a line" pointed={pointed?.name} marked={marked?.name} lost={alone ? lost : undefined} />
-      )}
+      </Plate>
+      <Caption marked={marked?.name} lost={mark && rows.length && !marked ? mark : undefined} />
     </>
   )
 }

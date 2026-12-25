@@ -546,14 +546,14 @@ export function LaunchScreen({
                 </span>
               </div>
             ) : (
-              <>
+              <div className="menu-hints">
                 <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: best ? 4 : 24, fontSize: 16 }}>
                   MENU &nbsp; ↑/↓ Navigate &nbsp; ENTER Select &nbsp; 1-4 Quick select
                 </p>
                 <p style={{ color: COLORS.ui.label, textAlign: 'center', marginTop: 4, fontSize: 16 }}>
                   AUDIO &nbsp; M Mute SFX &nbsp; N Mute Music &nbsp; ? Help
                 </p>
-              </>
+              </div>
             )}
 
             <div

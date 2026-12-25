@@ -123,6 +123,8 @@ test('the workshop opens the screens of the real game', async ({ page }) => {
   const errors: Error[] = []
   page.on('pageerror', (e) => errors.push(e))
   test.setTimeout(150_000)
+  // Wide enough for the list beside the picture.
+  await page.setViewportSize({ width: 1700, height: 900 })
   await page.goto('/workshop.html#screens')
   const count = await page.locator('.list button').count()
   expect(count).toBeGreaterThan(30)
@@ -156,11 +158,19 @@ test('the workshop opens the screens of the real game', async ({ page }) => {
   const shot = (await page.locator('.shot').boundingBox())!
   await page.mouse.click(shot.x + (shot.width * 62) / 120, shot.y + (shot.height * 13) / 36)
   await expect(page).toHaveURL(/mark=crab-c7/)
-  // A line of a terminal picture is where its number says, at any size.
-  await page.goto('/workshop.html#screens?show=main-menu&style=terminal')
-  const line = await page.getByRole('link', { name: 'Line 12:' }).boundingBox()
+  // A terminal menu has the same names, and links from before it did still count its lines.
+  await page.goto('/workshop.html#screens?show=main-menu&style=terminal&mark=line-12')
+  await expect(page.locator('.caption')).toHaveText('The address links to Line 12')
+  await page.getByRole('link', { name: 'Join room button' }).click()
+  await expect(page).toHaveURL(/mark=join-room-button/)
+  // Three pictures share one list of names, and what is pointed at in one lights up in all.
+  await page.goto('/workshop.html#screens?show=main-menu&style=all')
+  const join = page.locator('.names').getByRole('link', { name: 'Join room button' })
+  await expect(join).toBeVisible({ timeout: 15_000 })
   const picture = (await page.locator('.shot canvas').boundingBox())!
-  expect(line!.y + line!.height / 2).toBeCloseTo(picture.y + (picture.height * 11.5) / 36, 0)
+  await page.mouse.move(picture.x + picture.width * 0.2, picture.y + (picture.height * 13.5) / 36)
+  await expect(join).toHaveAttribute('data-on', 'pointed')
+  await page.goto('/workshop.html#screens')
   await page.getByText('Show names').click()
   await page.locator('.list').getByRole('button', { name: 'Match on a phone' }).click()
   await page.locator('.list').getByRole('button', { name: 'Window too narrow' }).click()
@@ -246,6 +256,18 @@ test('a link opens a paused match at the same moment, with the same thing marked
 
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 660 } })
+  test('the picture of a screen comes before its settings', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox', 'Playwright does not emulate a phone in Firefox')
+    await page.goto('/workshop.html#screens')
+    await expect(page.locator('.frame')).toHaveAttribute('data-shown', 'true', { timeout: 20_000 })
+    const box = (await page.locator('.frame').boundingBox())!
+    expect(box.y + box.height).toBeLessThan(660)
+    // The title opens the list of screens.
+    await page.getByRole('combobox', { name: 'Screen' }).selectOption('lobby-team')
+    await expect(page.getByRole('heading', { level: 2, name: 'Lobby, four players' })).toBeVisible()
+    await page.getByRole('button', { name: 'Next' }).tap()
+    await expect(page).toHaveURL(/show=countdown/)
+  })
   test('taking over brings both games, their results and the buttons into view', async ({ page, browserName }) => {
     test.skip(browserName === 'firefox', 'Playwright does not emulate a phone in Firefox')
     await page.goto('/workshop#feel')
