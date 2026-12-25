@@ -10,8 +10,8 @@
 // commit hash but the already-built JS bundle still carries the dirty
 // one. The launch-screen footer then disagrees with `/health`, silently.
 //
-// This script hits the live endpoint, fetches the HTML-referenced JS
-// bundle, extracts the commitHash baked into it, and compares against
+// This script hits the live endpoint, fetches every script the HTML
+// references, extracts the commitHash baked into them, and compares against
 // `/health`'s commitHash. Exit non-zero on mismatch.
 //
 // Usage:
@@ -39,18 +39,24 @@ try {
   if (!workerHash) throw new Error('/health returned no commitHash')
 
   const html = await fetchText('/')
-  const bundleMatch = html.match(/assets\/(index-[A-Za-z0-9_-]+\.js)/)
-  if (!bundleMatch) throw new Error('no bundle reference in index.html')
-  const bundlePath = bundleMatch[0]
-  const bundle = await fetchText(`/${bundlePath}`)
-  const hashMatch = bundle.match(/commitHash\s*:\s*["']([^"']+)["']/)
-  if (!hashMatch) throw new Error('no commitHash literal baked into bundle')
-  const webHash = hashMatch[1]
+  const scripts = [...new Set(html.match(/assets\/[A-Za-z0-9_-]+\.js/g) ?? [])]
+  if (!scripts.length) throw new Error('no script reference in index.html')
+  // Vite splits code shared between pages into chunks, so the hash can be in
+  // any script the page loads, not just the entry one.
+  const found = (
+    await Promise.all(
+      scripts.map(async (script) => {
+        const source = await fetchText(`/${script}`)
+        return [...source.matchAll(/commitHash\s*:\s*["']([^"']+)["']/g)].map((m) => ({ script, hash: m[1] }))
+      }),
+    )
+  ).flat()
+  if (!found.length) throw new Error(`no commitHash literal baked into any of: ${scripts.join(', ')}`)
 
   console.log(`worker /health   commitHash=${workerHash}  buildTime=${health.buildTime}`)
-  console.log(`web bundle (${bundleMatch[1]})  commitHash=${webHash}`)
+  for (const { script, hash } of found) console.log(`web bundle (${script})  commitHash=${hash}`)
 
-  if (workerHash !== webHash) {
+  if (found.some(({ hash }) => hash !== workerHash)) {
     console.error('\nFAIL: deployed surfaces disagree on commitHash.')
     console.error('This happens when `vite build` was run on a dirty tree,')
     console.error('then committed, then `wrangler deploy` was invoked without')
