@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { STANDARD_HEIGHT } from '../../../shared/types'
 import { Frame } from './Frame'
 import { ALL_SCREENS as ALL, type Device, DEVICES, type GameScreen, SCREENS } from './game/screens'
 import type { Plan } from './game/talk'
@@ -12,8 +13,17 @@ export interface ScreenChoice {
   /** Kept from screen to screen. Some screens only exist on one device, and overrule it. */
   device: Device
   calm: boolean
+  names: boolean
+  /** The part of the screen a link points to. */
+  mark?: string
 }
-export const FIRST_SCREEN: ScreenChoice = { id: 'main-menu', style: 'cel', device: 'desktop', calm: false }
+export const FIRST_SCREEN: ScreenChoice = {
+  id: 'main-menu',
+  style: 'cel',
+  device: 'desktop',
+  calm: false,
+  names: false,
+}
 
 interface ScreensProps {
   choice: ScreenChoice
@@ -33,8 +43,11 @@ export function Screens({ choice, onChoice }: ScreensProps) {
   const set = (over: Partial<ScreenChoice>) => onChoice({ ...choice, ...over })
   const go = (to: GameScreen) => {
     setOther(undefined)
-    set({ id: to.id })
+    set({ id: to.id, mark: undefined })
   }
+  const { names, mark } = choice
+  const knobs = useMemo(() => ({ names, mark }), [names, mark])
+  const onMarked = (to?: string) => set({ mark: to })
   const looks = choice.style === 'all' ? LOOKS.map((l) => l.look) : [choice.style]
 
   return (
@@ -105,7 +118,17 @@ export function Screens({ choice, onChoice }: ScreensProps) {
               </button>
             </>
           )}
+          <Tick name="Show names" on={choice.names} onChange={(names) => set({ names, mark: undefined })} />
         </div>
+        {choice.names && (
+          <p className="legend">
+            <span>
+              {choice.style === 'terminal'
+                ? 'Click a line to mark it. The address then links to it.'
+                : 'Click a thing or its name to mark it. The address then links to it.'}
+            </span>
+          </p>
+        )}
         <div className="frames" data-count={looks.length} data-device={device}>
           {looks.map((look) => (
             <figure key={look} data-look={look}>
@@ -118,7 +141,7 @@ export function Screens({ choice, onChoice }: ScreensProps) {
                 </figcaption>
               )}
               {look === 'terminal' ? (
-                <Terminal screen={screen} />
+                <Terminal screen={screen} knobs={knobs} onMarked={onMarked} />
               ) : (
                 <Opened
                   run={`${screen.id} ${device} ${choice.calm} ${again} ${look}`}
@@ -127,6 +150,8 @@ export function Screens({ choice, onChoice }: ScreensProps) {
                   name={screen.name}
                   device={device}
                   calm={choice.calm}
+                  knobs={knobs}
+                  onMarked={onMarked}
                 />
               )}
             </figure>
@@ -137,13 +162,19 @@ export function Screens({ choice, onChoice }: ScreensProps) {
   )
 }
 
-function Opened({ run, name, look, screen, device, calm }: Omit<Plan, 'match'> & { run: string; name: string }) {
+interface Marking {
+  knobs: { names: boolean; mark?: string }
+  onMarked: (mark?: string) => void
+}
+type OpenedProps = Omit<Plan, 'match'> & Marking & { run: string; name: string }
+
+function Opened({ run, name, look, screen, device, calm, knobs, onMarked }: OpenedProps) {
   const plan = useMemo((): Plan => ({ look, device, calm, screen }), [look, device, calm, screen])
-  return <Frame run={run} plan={plan} label={`${name}, ${lookName(look)}`} />
+  return <Frame run={run} plan={plan} knobs={knobs} onMarked={onMarked} label={`${name}, ${lookName(look)}`} />
 }
 
 /** A picture of the terminal game, taken by `bun run capture:terminal`. */
-function Terminal({ screen }: { screen: GameScreen }) {
+function Terminal({ screen, knobs, onMarked }: Marking & { screen: GameScreen }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [failed, setFailed] = useState(false)
   const { browserOnly } = screen
@@ -169,5 +200,25 @@ function Terminal({ screen }: { screen: GameScreen }) {
     }
   }, [screen, browserOnly])
   if (browserOnly || failed) return <p className="nowhere">{browserOnly ?? 'The picture did not load.'}</p>
-  return <canvas ref={canvas} className="shot" role="img" aria-label={`${screen.name}, Terminal`} />
+  return (
+    <div className="shot" data-lines={knobs.names || !!knobs.mark}>
+      <canvas ref={canvas} role="img" aria-label={`${screen.name}, Terminal`} />
+      {(knobs.names || knobs.mark) && (
+        <ol className="line-names" data-names={knobs.names}>
+          {Array.from({ length: STANDARD_HEIGHT }, (_, i) => `line-${i + 1}`).map((line, i) => (
+            <li key={line}>
+              <button
+                type="button"
+                aria-label={`Line ${i + 1}`}
+                aria-pressed={line === knobs.mark}
+                onClick={() => onMarked(line === knobs.mark ? undefined : line)}
+              >
+                <span>{i + 1}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  )
 }

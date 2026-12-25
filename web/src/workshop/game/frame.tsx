@@ -9,21 +9,27 @@ import { getScaledConfig } from '../../../../worker/src/game/scaling'
 import page from '../../../index.html?raw'
 import { drawnState } from '../../renderer/canvasRenderer'
 import { frameAt } from '../../router'
-import { drawBoxes, gliding } from './boxes'
+import { board, clean, drawBoxes, gliding } from './boxes'
+import { type Moment, readMoment, writeMoment } from './moment'
+import { inside, matchParts, onTop, type Part, partAt, screenParts } from './parts'
+import { drawTags, type Tag } from './tags'
 import { ME, running } from './room'
 import { createScene } from './scene'
 import { DEVICES, screenById } from './screens'
 import { knobs, live, localSocket } from './socket'
+import { slug } from '../slug'
 import { type Finger, trickById } from './tricks'
 import { type FromFrame, planFromHash, type ToFrame } from './talk'
 
 const plan = planFromHash(location.hash)
 const screen = plan.screen ? screenById(plan.screen) : undefined
+const root = document.getElementById('root')!
 const tell = (message: FromFrame) => window.parent.postMessage(message, '*')
 
 // ─── A Room Instead of the Network ───────────────────────────────────────────
 
-window.WebSocket = localSocket(plan, screen) as never
+let again: Moment | undefined
+window.WebSocket = localSocket(plan, screen, () => again) as never
 const download = window.fetch.bind(window)
 window.fetch = async (input, init) => {
   const path = new URL(input instanceof Request ? input.url : input, location.href).pathname
@@ -126,7 +132,7 @@ function letGo() {
 }
 // The autopilot presses real keys, so its shots sound and its ship glides as yours would.
 function fly() {
-  const wish = knobs.autopilot ? live.room?.autopilot() : undefined
+  const wish = knobs.autopilot && !live.room?.script.length ? live.room?.autopilot() : undefined
   if (!wish) return letGo()
   hold('ArrowLeft', wish.input.left)
   hold('ArrowRight', wish.input.right)
@@ -191,7 +197,6 @@ function aim() {
 
 // ─── The Clock ───────────────────────────────────────────────────────────────
 
-let ticks = 0
 // How smoothly the game draws, over the last second.
 const drawn: number[] = []
 requestAnimationFrame(function watch(now) {
@@ -204,12 +209,13 @@ const slowest = () => Math.round(Math.max(0, ...drawn.slice(1).map((t, i) => t -
 // The room here sends more than the real one, so weigh what that would send.
 let weight = 0
 const weigh = (state: GameState) => {
-  if (ticks % 15 === 0 || !weight) weight = JSON.stringify(packSync(compactSync(state))).length
+  if (state.tick % 15 === 0 || !weight) weight = JSON.stringify(packSync(compactSync(state))).length
   return Math.round((weight * 1000) / DEFAULT_CONFIG.tickIntervalMs)
 }
 
 function report() {
-  const pace = { frames: drawn.length, wait: slowest(), ticks, lost: live.room?.lost ?? 0 }
+  const { ticks = 0, lost = 0 } = live.room ?? {}
+  const pace = { frames: drawn.length, wait: slowest(), ticks, lost }
   const state = live.room?.state
   if (!state) {
     return tell({ report: { status: 'menu', wave: 0, aliens: 0, shots: 0, lives: 0, score: 0, data: 0, ...pace } })
@@ -236,13 +242,24 @@ function tick() {
   if (!room || !running(room.state)) return
   fly()
   room.tick(knobs.speed || 1)
-  ticks++
   report()
+  if (!knobs.speed) void share()
+}
+
+let opened = false
+let shared = 0
+/** Tell the page how a link can come back to this moment. */
+async function share() {
+  const moment = live.room?.moment()
+  const turn = ++shared
+  const text = moment && (await writeMoment(moment))
+  if (text && turn === shared && !knobs.speed) tell({ moment: text })
 }
 if (!screen && !plan.feel) {
   let due = performance.now()
   const beat = () => {
-    if (knobs.speed) tick()
+    // A moment opened from a link runs up to itself, then stands still.
+    if (opened && (knobs.speed || live.room?.script.length)) tick()
     const wait = DEFAULT_CONFIG.tickIntervalMs / (knobs.speed || 1)
     const now = performance.now()
     due = Math.max(due + wait, now)
@@ -254,20 +271,99 @@ if (!screen && !plan.feel) {
 
 const overlay = document.createElement('canvas')
 overlay.id = 'boxes'
-overlay.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9'
-function paintBoxes() {
-  if (!knobs.boxes) return overlay.remove()
-  if (!overlay.isConnected) document.body.append(overlay)
-  const drawn = drawnState()
-  drawBoxes(overlay, drawn && gliding(drawn.prevState, drawn.state, drawn.lerpT), !!knobs.feel)
+overlay.style.cssText =
+  'position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:none;pointer-events:none;z-index:9'
+const MOMENT_AGO = 12
+let parts: Part[] = []
+let pageParts: Part[] = []
+let tags: Tag[] = []
+let dialog: Element | null = null
+let pointer: [x: number, y: number] | undefined
+function nameInMatch(state: GameState): Part[] {
+  const at = board(state)
+  if (!at || onTop(root)) return []
+  const seen = {
+    before: live.room?.past.at(-MOMENT_AGO)?.state,
+    look: knobs.look ?? plan.look,
+    small: at.cell < 6, // As in `canvasRenderer.ts`, where a cell is 8 wide at full size.
+    still: picking(),
+  }
+  return matchParts(state, seen).map(({ box: [x, y, w, h], ...part }) => ({
+    ...part,
+    box: [at.left + x * at.cell, at.top + y * at.row, w * at.cell, h * at.row],
+  }))
 }
+/** A name counts as the thing it names. */
+const under = (x: number, y: number) => tags.filter(({ box }) => inside(box, x, y)).at(-1)?.part ?? partAt(parts, x, y)
+const slugged = (part?: Part) => part && slug(part.name)
+/** Nothing can be picked in a match that is running. There the clicks belong to the game. */
+const picking = () => knobs.names && (!!screen || !knobs.speed)
+
+function paintOver() {
+  if (!knobs.boxes && !knobs.names && !knobs.mark) return overlay.remove()
+  if (!overlay.isConnected) {
+    document.body.append(overlay)
+    overlay.showPopover()
+  }
+  const ctx = clean(overlay)
+  if (!ctx) return
+  const drawn = drawnState()
+  const inMatch = !!document.querySelector('[data-testid="game-canvas"]')
+  const state = inMatch && drawn ? gliding(drawn.prevState, drawn.state, drawn.lerpT) : undefined
+  if (state && knobs.boxes) drawBoxes(ctx, state, !!knobs.feel)
+  if (!knobs.names && !knobs.mark) return
+  // What the page draws lies over the match.
+  parts = [...(state ? nameInMatch(state) : []), ...pageParts]
+  const over = picking() && pointer ? slugged(under(...pointer)) : undefined
+  const pointed = over ? parts.find((part) => slugged(part) === over) : undefined
+  const marked = knobs.mark ? parts.find((part) => slugged(part) === knobs.mark) : undefined
+  tags = drawTags(ctx, knobs.names ? parts : [], knobs.scale || 1, marked, pointed)
+}
+/** A page changes without telling anyone, and more slowly than a match. */
+function lookAgain() {
+  if (!knobs.names && !knobs.mark) return
+  pageParts = screenParts(root)
+  // The game's own dialogs open above everything else. This has to go above them.
+  if (dialog !== onTop(root)) {
+    dialog = onTop(root)
+    overlay.remove()
+  }
+  document.documentElement.style.cursor = picking() ? 'pointer' : ''
+  paintOver()
+}
+setInterval(lookAgain, 150)
+overlay.popover = 'manual'
+
+// While something can be picked, the game must not hear the mouse. A dialog would keep
+// clicks from an element above it, so listen before anything else does.
+for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click'] as const) {
+  window.addEventListener(
+    type,
+    (e) => {
+      if (!picking() || !e.isTrusted) return
+      e.stopImmediatePropagation()
+      if (type !== 'click') return
+      e.preventDefault()
+      const { clientX, clientY } = e as MouseEvent
+      const at = slugged(under(clientX, clientY))
+      tell({ marked: at === knobs.mark ? undefined : at })
+    },
+    true,
+  )
+}
+const pointAt = (to?: [number, number]) => {
+  pointer = to
+  if (picking()) paintOver()
+}
+window.addEventListener('pointermove', (e) => pointAt([e.clientX, e.clientY]), true)
+document.documentElement.addEventListener('pointerleave', () => pointAt())
 // Right after the game draws, so the boxes are never a picture behind.
 const nextFrame = window.requestAnimationFrame.bind(window)
 window.requestAnimationFrame = (draw) =>
   nextFrame((now) => {
     const was = drawnState()
     draw(now)
-    if (knobs.boxes && drawnState() !== was) paintBoxes()
+    if ((knobs.boxes || knobs.names || knobs.mark) && drawnState() !== was) paintOver()
   })
 
 window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => {
@@ -280,9 +376,16 @@ window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => 
       aim()
     }
     const { look, calm, endless, repeat, wave, skill } = knobs
-    if (live.room) live.room.match = { ...live.room.match, endless, repeat, wave, skill }
+    if (live.room) {
+      live.room.match = { ...live.room.match, endless, repeat, wave, skill }
+      // Other rules would play the run-up another way.
+      if (endless !== was.endless || skill !== was.skill) live.room.past = []
+    }
     if (was.autopilot && !knobs.autopilot) letGo()
-    if (knobs.boxes !== was.boxes || look !== was.look) paintBoxes()
+    paintOver()
+    lookAgain()
+    opened = true
+    if (!screen && !plan.feel && !knobs.speed) void share()
     if (knobs.sound !== was.sound) listen()
     if (look !== was.look) {
       kept.set(STYLE, look)
@@ -295,7 +398,10 @@ window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => 
   }
   if ('step' in data) tick()
   if ('beat' in data) beat()
-  if ('strike' in data) live.room?.strike(data.strike)
+  if ('strike' in data) {
+    live.room?.strike(data.strike)
+    if (!knobs.speed) void share()
+  }
   if ('key' in data) {
     if (plan.feel && FLYING.test(data.key)) return scene.take(data.key as Finger, data.down)
     if (data.down && FLYING.test(data.key)) takeOver()
@@ -317,13 +423,13 @@ async function until(shown: () => boolean, ms = 8000) {
   for (let waited = 0; waited < ms && !shown(); waited += 30) await pause(30)
   return shown()
 }
-const root = document.getElementById('root')!
 function says(text: string) {
   const labels = [...document.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label'))
   return `${document.body.innerText} ${labels.join(' ')}`.toLowerCase().includes(text.toLowerCase())
 }
 
 void import('../../App').then(async ({ App }) => {
+  if (plan.moment) again = await readMoment(plan.moment)
   createRoot(root).render(<App />)
   await until(() => root.childElementCount > 0)
   if (plan.calm) calmStyles()

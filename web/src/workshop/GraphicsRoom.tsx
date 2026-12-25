@@ -1,18 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { Graphic, Section } from './graphics'
 import { caption, type Filter, lookName } from './looks'
+import { Name, pictureId } from './Name'
 import { Picture, reduced } from './Picture'
 import type { View } from './stage'
 
-interface Open {
+export interface Open {
   graphic: Graphic
   view: View
+  /** Held at this frame. */
+  tick?: number
 }
 
-function Viewer({ open, onPick, onClose }: { open: Open; onPick: (view: View) => void; onClose: () => void }) {
+function Viewer({ open, onOpen, onClose }: { open: Open; onOpen: (open: Open) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const { graphic, view } = open
-  const [held, setHeld] = useState(() => (reduced() ? (view.pose ?? 0) : undefined))
+  const { graphic, view, tick: held } = open
+  const setHeld = (tick?: number) => onOpen({ ...open, tick })
   useEffect(() => dialog.current?.showModal(), [])
   const step = (by: number) => {
     const from = held ?? view.pose ?? 0
@@ -49,10 +52,7 @@ function Viewer({ open, onPick, onClose }: { open: Open; onPick: (view: View) =>
                 key={caption(v)}
                 type="button"
                 aria-pressed={v === view}
-                onClick={() => {
-                  if (!reduced()) setHeld(undefined)
-                  onPick(v)
-                }}
+                onClick={() => onOpen(opening(graphic, v))}
               >
                 {caption(v)}
               </button>
@@ -83,21 +83,31 @@ function Viewer({ open, onPick, onClose }: { open: Open; onPick: (view: View) =>
   )
 }
 
+/** Someone who asked for less motion gets a still picture, and can press Play. */
+export const opening = (graphic: Graphic, view: View): Open => ({
+  graphic,
+  view,
+  tick: reduced() && !view.still ? (view.pose ?? 0) : undefined,
+})
+
 function GraphicRow({ graphic, filter, onOpen }: { graphic: Graphic; filter: Filter; onOpen: (open: Open) => void }) {
   const views = graphic.views.filter((v) => filter === 'all' || v.look === filter)
   return (
-    <article className={`row ${graphic.shape ?? 'tiles'}`} data-graphic={graphic.id} data-place={graphic.id}>
+    <article id={graphic.id} className={`row ${graphic.shape ?? 'tiles'}`} data-place={graphic.id}>
       <div className="name">
-        <h3>{graphic.name}</h3>
+        <h3>
+          <Name id={graphic.id}>{graphic.name}</Name>
+        </h3>
         {graphic.note && <p>{graphic.note}</p>}
       </div>
       <div className="views" data-count={views.length} data-labels={views.some((v) => v.label)}>
         {views.map((view) => (
           <button
             key={caption(view)}
+            id={pictureId(graphic, view)}
             type="button"
             className={`tile ${view.look}`}
-            onClick={() => onOpen({ graphic, view })}
+            onClick={() => onOpen(opening(graphic, view))}
           >
             <Picture view={view} label={`${graphic.name}, ${caption(view)}`} />
             <span className="tag">
@@ -111,28 +121,29 @@ function GraphicRow({ graphic, filter, onOpen }: { graphic: Graphic; filter: Fil
   )
 }
 
-export function Graphics({ sections, filter }: { sections: Section[]; filter: Filter }) {
-  const [open, setOpen] = useState<Open>()
+interface GraphicsProps {
+  sections: Section[]
+  filter: Filter
+  open?: Open
+  onOpen: (open?: Open) => void
+}
+
+export function Graphics({ sections, filter, open, onOpen }: GraphicsProps) {
   return (
     <>
       {sections.map((section) => (
         <section key={section.id} id={section.id}>
-          <h2>{section.title}</h2>
+          <h2>
+            <Name id={section.id}>{section.title}</Name>
+          </h2>
           <div className="rows">
             {section.list.map((graphic) => (
-              <GraphicRow key={graphic.id} graphic={graphic} filter={filter} onOpen={setOpen} />
+              <GraphicRow key={graphic.id} graphic={graphic} filter={filter} onOpen={onOpen} />
             ))}
           </div>
         </section>
       ))}
-      {open && (
-        <Viewer
-          key={open.graphic.id}
-          open={open}
-          onPick={(view) => setOpen({ ...open, view })}
-          onClose={() => setOpen(undefined)}
-        />
-      )}
+      {open && <Viewer key={open.graphic.id} open={open} onOpen={onOpen} onClose={() => onOpen(undefined)} />}
     </>
   )
 }

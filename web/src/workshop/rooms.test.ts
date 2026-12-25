@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { ServerMessage } from '../../../shared/protocol'
-import { DEFAULT_DIFFICULTY } from '../../../shared/types'
+import { DEFAULT_DIFFICULTY, type GameState } from '../../../shared/types'
 import { FEEL } from '../../../shared/feel'
 import { HITBOX } from '../../../shared/types'
 import { FIRST_FEEL } from './FeelRoom'
@@ -22,12 +22,15 @@ import {
 import { gliding } from './game/boxes'
 import { apart, closest, contrast, PALETTES } from './colours'
 import { type Match, LocalRoom, newMatch, playedFor } from './game/room'
+import { readMoment, writeMoment } from './game/moment'
+import { matchParts, partAt } from './game/parts'
 import { ALL_SCREENS, SCREENS } from './game/screens'
 import { type Plan, planFromHash, planToHash } from './game/talk'
 import measured from './measured.json'
 import { SETUP, type Setup } from './PlayRoom'
 import { FIRST_SCREEN, type ScreenChoice } from './ScreensRoom'
 import { matches } from './search'
+import { slug } from './slug'
 import terminal from './terminal.json'
 import { CREW_FACTS, pressure, prizes, TIMINGS } from './rules'
 import { WORDS } from './words'
@@ -118,7 +121,7 @@ describe('Play', () => {
     expect(room.state.config.tickIntervalMs).toBeCloseTo(66)
   })
 
-  it('repeats a wave, with whole shelters again', () => {
+  it('repeats a wave, with whole barriers again', () => {
     for (const repeat of [true, false]) {
       const state = newMatch({ ...match, wave: 3, from: 'last' }, 1)
       const room = new LocalRoom(state, { ...match, wave: 3, repeat }, () => {})
@@ -190,12 +193,21 @@ describe('Addresses', () => {
       link: 'far',
     }
     expect(playSetup(playAddress(setup), SETUP)).toEqual({ ...setup, turn: SETUP.turn + 1 })
-    const choice: ScreenChoice = { id: 'crash', style: 'all', device: 'narrow', calm: true }
+    const choice: ScreenChoice = { id: 'crash', style: 'all', device: 'narrow', calm: true, names: false }
     expect(screenChoice(screenAddress(choice))).toEqual(choice)
     const feel = { trick: 'shield', style: 'classic', amount: 45, speed: 0.25 } as const
     expect(feelChoice(feelAddress(feel))).toEqual(feel)
     expect(spotAt(spotAddress({ crew: 3, wave: 23, skill: 'novice' }))).toEqual({ crew: 3, wave: 23, skill: 'novice' })
   })
+  it('carry what was marked, and the moment only while time stands still', () => {
+    const set = { ...SETUP, speed: 0, names: true, mark: 'crab-b7', moment: 'abc_-9' }
+    expect(playSetup(playAddress(set), SETUP)).toEqual({ ...set, turn: 1 })
+    expect(playSetup('#play?moment=abc', SETUP).moment).toBeUndefined()
+    expect(playSetup('#play?mark=<b>', SETUP).mark).toBeUndefined()
+    const screen = { ...FIRST_SCREEN, id: 'pause', mark: 'resume-button' }
+    expect(screenChoice(screenAddress(screen))).toEqual(screen)
+  })
+
   it('stay short when nothing was changed, and ignore nonsense', () => {
     expect(playAddress(SETUP)).toBe('#play')
     expect(screenAddress(FIRST_SCREEN)).toBe('#screens')
@@ -204,6 +216,71 @@ describe('Addresses', () => {
     expect(feelAddress(FIRST_FEEL)).toBe('#feel')
     // Only a trick's own numbers count.
     expect(feelChoice('#feel?trick=hit-area&amount=45')).toEqual({ ...FIRST_FEEL, trick: 'hit-area' })
+  })
+})
+
+describe('Names in a match', () => {
+  it('are never shared', () => {
+    for (let wave = 1; wave <= 8; wave++) {
+      const played = { ...match, wave, crew: 4 } as const
+      const room = new LocalRoom(newMatch(played), played, () => {})
+      for (let tick = 0; tick <= 460; tick++) {
+        room.tick()
+        if (tick % 46) continue
+        const ids = matchParts(room.state, { before: room.past.at(-12)?.state, still: true }).map(({ name }) =>
+          slug(name),
+        )
+        expect(ids.length).toBeGreaterThan(8)
+        expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([])
+      }
+    }
+  })
+
+  it('stay with an alien as it moves, dives and comes back', () => {
+    const start = playedFor(0, { wave: 4, crew: 2, from: 'start' })
+    const later = playedFor(300, { wave: 4, crew: 2, from: 'start' })
+    const tags = (state: typeof start) =>
+      new Map(state.entities.filter((e) => e.kind === 'alien').map((e) => [e.id, `${e.row} ${e.col}`]))
+    const before = tags(start)
+    for (const [id, tag] of tags(later)) expect(before.get(id)).toBe(tag)
+  })
+
+  it('point to the smallest thing', () => {
+    const parts = matchParts(playedFor(0, { wave: 1, crew: 1, from: 'start' }))
+    const block = parts.find(({ name }) => name === 'Barrier 2, top block 1')!
+    expect(partAt(parts, block.box[0] + 1, block.box[1] + 1)).toBe(block)
+  })
+})
+
+describe('A moment', () => {
+  const settled = (state: GameState) => JSON.parse(JSON.stringify({ ...state, config: 0 }))
+
+  it('comes back from its link as it was, whoever was flying', async () => {
+    const match = { wave: 5, crew: 2, from: 'start', endless: true, repeat: true, skill: 'competent' } as const
+    const room = new LocalRoom(newMatch(match, 5), match, () => {})
+    for (let i = 0; i < 90; i++) {
+      if (i % 7 === 0) room.hear({ type: 'shoot' })
+      if (i % 11 === 0) room.hear({ type: 'input', held: { left: i % 2 === 0, right: i % 2 === 1 } })
+      room.tick()
+    }
+    const text = await writeMoment(room.moment()!)
+    expect(text).toMatch(/^[\w-]{100,3000}$/)
+
+    const again = new LocalRoom(newMatch({ wave: 1, crew: 1, from: 'title' }), match, () => {})
+    again.open((await readMoment(text))!)
+    expect(again.moment()).toBeUndefined() // Not before it gets there.
+    while (again.script.length) {
+      again.hear({ type: 'shoot' }) // Keys pressed on the way change nothing.
+      again.tick()
+    }
+    expect(settled(again.state)).toEqual(settled(room.state))
+    expect(again.ticks).toBe(90)
+    expect(await writeMoment(again.moment()!)).toBe(text)
+  })
+
+  it('is nothing when the link was cut short', async () => {
+    expect(await readMoment('rVjbbts4EP2X')).toBeUndefined()
+    expect(await readMoment('not a moment')).toBeUndefined()
   })
 })
 

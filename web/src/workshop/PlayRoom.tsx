@@ -19,6 +19,10 @@ export interface Setup {
   speed: number
   link: keyof typeof LINKS
   boxes: boolean
+  names: boolean
+  /** The thing a link points to, and the paused moment it is in. */
+  mark?: string
+  moment?: string
   autopilot: boolean
   sound: boolean
 }
@@ -31,6 +35,7 @@ export const SETUP: Setup = {
   speed: 1,
   link: 'none',
   boxes: false,
+  names: false,
   autopilot: true,
   sound: false,
 }
@@ -114,7 +119,7 @@ function allowed(strike: Strike, report?: Report) {
 const typing = (at: EventTarget | null) => at instanceof Element && at.matches('input:not([type="checkbox"]), select')
 
 export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup) => void }) {
-  const { match, look, calm, speed, link, boxes, autopilot, sound } = setup
+  const { match, look, calm, speed, link, boxes, names, mark, moment, autopilot, sound } = setup
   const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches)
   const device = setup.device ?? (touch ? 'sideways' : 'desktop')
   const [full, setFull] = useState(false)
@@ -126,14 +131,32 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
   const { wave, crew, from } = match
   const opening = `${setup.turn} ${device}`
   /** A new game. */
-  const setMatch = (over: Partial<Match>) => set({ turn: setup.turn + 1, match: { ...match, ...over } })
+  const setMatch = (over: Partial<Match>) =>
+    set({ turn: setup.turn + 1, match: { ...match, ...over }, mark: undefined, moment: undefined })
+  // Once time moves on, the link is to the wave again.
+  const setSpeed = (value: number) => set({ speed: value, moment: value ? undefined : moment })
   // biome-ignore lint/correctness/useExhaustiveDependencies: a plan only says how a game starts
-  const plan = useMemo((): Plan => ({ look, calm, device, match }), [opening])
+  const plan = useMemo((): Plan => ({ look, calm, device, match, moment }), [opening])
   const { lag, wobble } = LINKS[link]
   const { endless, repeat, skill } = match
   const knobs = useMemo(
-    (): Knobs => ({ look, calm, speed, lag, wobble, boxes, autopilot, sound, endless, repeat, skill, wave }),
-    [look, calm, speed, lag, wobble, boxes, autopilot, sound, endless, repeat, skill, wave],
+    (): Knobs => ({
+      look,
+      calm,
+      speed,
+      lag,
+      wobble,
+      boxes,
+      names,
+      mark,
+      autopilot,
+      sound,
+      endless,
+      repeat,
+      skill,
+      wave,
+    }),
+    [look, calm, speed, lag, wobble, boxes, names, mark, autopilot, sound, endless, repeat, skill, wave],
   )
   const report = latest?.of === opening ? latest.report : undefined
 
@@ -157,7 +180,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
     if (/^Arrow(Left|Right)$/.test(e.key) || /^[xmn?]$/.test(e.key) || (e.key === ' ' && e.target === document.body)) {
       if (!e.repeat) send.current?.({ key: e.key, down })
       e.preventDefault()
-    } else if (down && !e.repeat && e.key === 'p') set({ speed: speed ? 0 : 1 })
+    } else if (down && !e.repeat && e.key === 'p') setSpeed(speed ? 0 : 1)
     else if (down && e.key === '.' && !speed) step()
     else if (down && e.key === 'Escape') setFull(false)
   })
@@ -190,10 +213,12 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
             onReport={(fresh) => setLatest({ of: opening, report: fresh })}
             onTookOver={() => set({ autopilot: false })}
             onPressed={(what) => {
-              if (what === 'pause') set({ speed: speed ? 0 : 1 })
+              if (what === 'pause') setSpeed(speed ? 0 : 1)
               else if (what === 'step' && !speed) step()
               else if (what === 'escape') setFull(false)
             }}
+            onMarked={(to) => set({ mark: to })}
+            onMoment={(now) => !speed && set({ moment: now })}
             onReady={ready}
           />
           {full && (
@@ -213,7 +238,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
               [0.5, '½×'],
               [1, '1×'],
             ]}
-            onPick={(value) => set({ speed: value })}
+            onPick={setSpeed}
           />
           <button type="button" disabled={speed > 0} onClick={step}>
             One step
@@ -229,7 +254,18 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
           <Tick name="Autopilot" on={autopilot} onChange={(value) => set({ autopilot: value })} />
           <Tick name="Sound" on={sound} onChange={(value) => set({ sound: value })} />
           <Tick name="Show where hits count" on={boxes} onChange={(value) => set({ boxes: value })} />
+          <Tick name="Show names" on={names} onChange={(value) => set({ names: value, mark: undefined })} />
         </div>
+        {names && (
+          <p className="legend">
+            <span>
+              {speed
+                ? 'Pause to mark a thing and see more names.'
+                : 'Click a thing or its name to mark it. The address then links to it, at this moment. A number on a shot is its column, and × is where an alien was hit.'}{' '}
+              Alien B7 started in row B, column 7.
+            </span>
+          </p>
+        )}
         {boxes && (
           <p className="legend">
             {(
@@ -237,7 +273,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
                 ['alien', 'Alien'],
                 ['ship', 'Ship'],
                 ['shot', 'Shot'],
-                ['shelter', 'Shelter'],
+                ['barrier', 'Barrier'],
               ] as const
             ).map(([key, name]) => (
               <span key={key}>

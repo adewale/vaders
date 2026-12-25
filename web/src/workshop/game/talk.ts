@@ -11,6 +11,8 @@ export interface Plan {
   calm: boolean
   screen?: string
   match?: Match
+  /** Open the match at this moment, from the text in a link. */
+  moment?: string
   /** The page keeps time, so two games stay together. */
   feel?: boolean
 }
@@ -26,6 +28,12 @@ export interface Knobs {
   /** How much that varies, as a fraction. */
   wobble: number
   boxes: boolean
+  /** Write the name of each thing beside it. */
+  names: boolean
+  /** The one thing a link points to. */
+  mark?: string
+  /** How large the page shows the game, so names stay readable. */
+  scale?: number
   autopilot: boolean
   sound: boolean
   /** Lost ships always come back. */
@@ -54,7 +62,7 @@ export const STRIKES = { dive: 'Dive', hunter: 'Hunter', beam: 'Beam', volley: '
 export type Strike = keyof typeof STRIKES
 
 export type ToFrame =
-  | { knobs: Knobs }
+  | { knobs: Partial<Knobs> }
   | { step: true }
   /** One tick of a scene, for both of its games at once. */
   | { beat: true }
@@ -90,6 +98,10 @@ export type FromFrame =
   | { beat: Beat }
   | { focus: [x: number, y: number, floor: number] }
   | { tookOver: true }
+  /** What was clicked, by name. Nothing takes the mark away. */
+  | { marked: string | undefined }
+  /** This moment as text, whenever the match stands still. */
+  | { moment: string }
   | { pressed: 'pause' | 'step' | 'escape' }
 
 export const planToHash = (plan: Plan) => `#${encodeURIComponent(JSON.stringify(plan))}`

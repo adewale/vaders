@@ -127,7 +127,7 @@ export function GameOverScreen({ state, playerId, best, onReplay, onRematch, onQ
     <MenuBackground wave={state.wave}>
       {cel && !touch && !isVictory && <MenuHeroes scene="defeat" menu={leaderboard.length > 2 ? 1000 : 740} />}
       <div
-        className={cel && !touch ? 'vaders-screen results-screen desk' : 'vaders-screen results-screen'}
+        className={`vaders-screen results-screen${touch ? '' : cel ? ' desk' : ' desk-results'}`}
         style={
           touch || cel
             ? undefined

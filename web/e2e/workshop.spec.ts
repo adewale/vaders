@@ -133,9 +133,102 @@ test('the workshop opens the screens of the real game', async ({ page }) => {
     // The frame says so itself, once the words that belong to the screen are there.
     await expect(page.locator('.frame'), name!).toHaveAttribute('data-shown', 'true', { timeout: 15_000 })
   }
+  // Names lie over a dialog too, and a click goes to them instead of to the game.
+  await page.goto('/workshop.html#screens?show=forfeit&names=true')
+  await expect(page.locator('.frame')).toHaveAttribute('data-shown', 'true', { timeout: 15_000 })
+  const { x, y, width, height } = (await page.locator('.frame').boundingBox())!
+  await page.mouse.click(x + width / 2, y + height * 0.584)
+  await expect(page).toHaveURL(/mark=end-game-for-everyone-button/)
+  await expect(page.frameLocator('iframe').getByRole('dialog')).toBeVisible()
+  // The name beside a thing counts as the thing.
+  await page.mouse.click(x + width * 0.25, y + height * 0.584)
+  await expect(page).not.toHaveURL(/mark=/)
+  // A line of a terminal picture is where its number says, at any size.
+  await page.goto('/workshop.html#screens?show=main-menu&style=all&names=true')
+  const line = await page.getByRole('button', { name: 'Line 12' }).boundingBox()
+  const picture = (await page.locator('.shot canvas').boundingBox())!
+  expect(line!.y + line!.height / 2).toBeCloseTo(picture.y + (picture.height * 11.5) / 36, 0)
+  await page.getByText('Show names').click()
+  await page.locator('.list').getByRole('button', { name: 'Match on a phone' }).click()
+  await page.locator('.list').getByRole('button', { name: 'Window too narrow' }).click()
+
   await page.goBack()
   await expect(page.locator('.list [aria-pressed="true"]')).not.toHaveText('Window too narrow')
   expect(errors).toEqual([])
+})
+
+test('everything in the workshop has a name and a link of its own', async ({ page }) => {
+  const errors: Error[] = []
+  page.on('pageerror', (e) => errors.push(e))
+  const all: string[] = []
+  await page.goto('/workshop.html')
+  for (const room of ['Graphics', 'Sounds', 'Words', 'Difficulty', 'Rules', 'Colours']) {
+    await page.locator('.rooms').getByRole('link', { name: room }).click()
+    await expect(page.locator('main')).toHaveAttribute('data-room', room.toLowerCase())
+    const { ids, lost } = await page.locator('main').evaluate((main) => ({
+      ids: [...main.querySelectorAll('[id]')].map((e) => e.id),
+      lost: [...document.querySelectorAll('a.to, .links a')]
+        .map((a) => a.getAttribute('href')!)
+        .filter((href) => !main.querySelector(`[id="${href.slice(1)}"]`)),
+    }))
+    expect(lost, `links in ${room} that lead nowhere`).toEqual([])
+    all.push(...ids)
+    // A fresh visit finds the room again from the last thing in it.
+    const last = ids.at(-1)!
+    await page.evaluate((id) => {
+      location.hash = id
+    }, last)
+    await expect(page.locator('main')).toHaveAttribute('data-room', room.toLowerCase())
+    await expect(page.locator(`[id="${last}"]`)).toBeInViewport()
+    // The last picture opens at full size. It has to close before the next room can be chosen.
+    await page.keyboard.press('Escape')
+  }
+  expect(all.length).toBeGreaterThan(700)
+  expect(all.filter((id, i) => all.indexOf(id) !== i)).toEqual([])
+
+  // A name writes its own address, and doesn't move the page.
+  await page.goto('/workshop.html#alien-weaver')
+  await expect(page.locator('#alien-weaver')).toHaveAttribute('data-found', 'true')
+  const before = await page.evaluate(() => scrollY)
+  await page.getByRole('link', { name: 'Captor' }).click()
+  await expect(page).toHaveURL(/#alien-captor$/)
+  await expect(page.locator('#alien-captor')).toHaveAttribute('data-found', 'true')
+  expect(await page.evaluate(() => scrollY)).toBe(before)
+
+  // A picture opens from its address, at the frame it names.
+  await page.goto('/workshop.html#blast-alien-cel?frame=9')
+  await expect(page.getByRole('dialog').getByText('Frame 9')).toBeVisible()
+  await page.getByRole('button', { name: 'Forward one frame' }).click()
+  await expect(page).toHaveURL(/#blast-alien-cel\?frame=10$/)
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/#blast-alien$/)
+  expect(errors).toEqual([])
+})
+
+test('a link opens a paused match at the same moment, with the same thing marked', async ({ page }) => {
+  const reads = (name: string) => page.locator('.now div', { hasText: name }).locator('dd')
+  const ready = page.locator('.frame[data-ready="true"]')
+  await page.goto('/workshop.html#play?wave=8&names=true')
+  await expect(ready).toBeVisible()
+  await expect.poll(async () => Number(await reads('Score').textContent())).toBeGreaterThan(60)
+  await page.getByRole('button', { name: 'Pause' }).click()
+  await expect(page).toHaveURL(/moment=/)
+  // The second barrier is always in the same place.
+  const { x, y, width, height } = (await page.locator('.frame').boundingBox())!
+  await page.mouse.click(x + width * 0.42, y + height * 0.69)
+  await expect(page).toHaveURL(/mark=barrier-2/)
+  const [address, score, aliens] = [page.url(), await reads('Score').textContent(), await reads('Aliens').textContent()]
+
+  await page.goto('/workshop.html#rules')
+  await page.goto(address)
+  await expect(ready).toBeVisible()
+  await expect(reads('Score')).toHaveText(score!)
+  await expect(reads('Aliens')).toHaveText(aliens!)
+  await page.waitForTimeout(500)
+  expect(page.url()).toBe(address)
+  // Time moves on, and the link is to the wave again.
+  await page.getByRole('button', { name: '1×' }).click()
+  await expect(page).not.toHaveURL(/moment=/)
 })
 
 test.describe('on a phone', () => {

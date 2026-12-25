@@ -64,6 +64,7 @@ export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choi
       lag: 0,
       wobble: 0,
       boxes: !!trick.boxes,
+      names: false,
       autopilot: false,
       sound: heard === side,
       endless: true,

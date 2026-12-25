@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import { waveTitle } from '../../../shared/chapter'
 import measured from './measured.json'
+import { Name } from './Name'
+import { slug } from './slug'
 import { Pick } from './Pick'
 import { waveName } from './PlayRoom'
 import { CREWS, hull, pressure, shipsOwned } from './rules'
@@ -48,9 +50,11 @@ function Bars({ panel, spot, onSpot }: { panel: Panel; spot: Spot; onSpot: (spot
   const { title, note, value, reach, say } = panel
   const top = Math.max(...WAVES.map((w) => Math.max(value(w), reach?.(w) ?? 0)), 1e-9)
   return (
-    <figure className="bars">
+    <figure id={`pressure-${slug(title)}`} className="bars">
       <figcaption>
-        <h3>{title}</h3>
+        <h3>
+          <Name id={`pressure-${slug(title)}`}>{title}</Name>
+        </h3>
         <p>{note}</p>
       </figcaption>
       <div>
@@ -127,11 +131,13 @@ export function Difficulty({
   return (
     <>
       <section id="danger">
-        <h2>Ships lost in each wave</h2>
+        <h2>
+          <Name id="danger">Ships lost in each wave</Name>
+        </h2>
         <div className="lead with-tools">
           <p>
             Per player, measured by bots playing each wave {measured.games} times. Every game starts with whole
-            shelters, and lost ships always return, so a player can lose more than they own. Press a square to look at
+            barriers, and lost ships always return, so a player can lose more than they own. Press a square to look at
             that wave.
           </p>
           <Pick
@@ -232,7 +238,9 @@ export function Difficulty({
       </section>
 
       <section id="pressure">
-        <h2>What makes it hard, {crewName(crew)}</h2>
+        <h2>
+          <Name id="pressure">What makes it hard, {crewName(crew)}</Name>
+        </h2>
         <div className="scroll">
           <div className="panels">
             {panels.map((panel) => (

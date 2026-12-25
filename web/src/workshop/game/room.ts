@@ -15,6 +15,7 @@ import { CHARGE_TICKS, launch } from '../../../../worker/src/game/chapter'
 import { type GameAction, gameReducer } from '../../../../worker/src/game/reducer'
 import { BOT_POLICIES, type BotPolicyName } from '../../../../worker/src/sim/bot'
 import { buildInitialSimState } from '../../../../worker/src/sim/runner'
+import type { Moment } from './moment'
 import type { Strike } from './talk'
 
 export const ME = 'bot-1'
@@ -28,7 +29,7 @@ export interface Match {
   from: From
   /** Lost ships always come back. */
   endless: boolean
-  /** The same wave comes round again, with new shelters. */
+  /** The same wave comes round again, with new barriers. */
   repeat: boolean
   skill: Exclude<BotPolicyName, 'random'>
 }
@@ -109,13 +110,21 @@ export function lobby(crew: number, ready: number[] = []): GameState {
   return state
 }
 
+/** Ticks kept, so that a moment can be opened again with a run-up. */
+const RUN_UP = 20
+
 export class LocalRoom {
   private queue: GameAction[] = []
   /** Aliens given a trick for one attack, and what they are worth otherwise. */
   private readonly lent = new Map<string, number>()
   /** The local player's ships lost. */
   lost = 0
-  private readonly seed = Date.now()
+  ticks = 0
+  private seed = Date.now()
+  /** The last ticks: how things stood before each, and what the local player did in it. */
+  past: { state: GameState; did: GameAction[]; lost: number }[] = []
+  /** What the local player does next when a moment is opened again. Nobody else flies until it is over. */
+  script: GameAction[][] = []
   private countdown: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -125,11 +134,24 @@ export class LocalRoom {
     private readonly send: (message: ServerMessage) => void,
   ) {}
 
+  /** How to come back to this moment. Not while one is being opened, or once the match is over. */
+  moment(): Moment | undefined {
+    if (!running(this.state) || this.script.length) return
+    const { state, lost } = this.past[0] ?? this
+    const did = this.past.map((tick) => tick.did)
+    return { state, did, seed: this.seed, lost, ticks: this.ticks - did.length }
+  }
+
+  open({ state, did, seed, lost, ticks }: Moment) {
+    Object.assign(this, { state, seed, lost, ticks, script: [...did], past: [] })
+  }
+
   private sync() {
     this.send({ type: 'sync', state: this.state })
   }
 
   private begin(match: Match) {
+    this.past = []
     this.state = newMatch(match)
     this.send({ type: 'event', name: 'game_start' })
     this.sync()
@@ -234,6 +256,10 @@ export class LocalRoom {
   tick(pace = 1) {
     if (!running(this.state) || this.state.paused) return
     let { state } = this
+    const did = this.script.shift() ?? this.queue
+    this.past.push({ state, did, lost: this.lost })
+    if (this.past.length > RUN_UP) this.past.shift()
+    this.ticks++
     // Only once the ship is back, or on its last life. The screen may skip an
     // update, and it shakes when it sees fewer ships than before.
     if (this.match.endless) {
@@ -242,7 +268,7 @@ export class LocalRoom {
     }
     const actions = [
       ...(state.status === 'playing' ? orders(state, this.match.skill, this.seed, ME) : []),
-      ...this.queue,
+      ...did,
       { type: 'TICK' as const },
     ]
     this.queue = []
@@ -264,6 +290,7 @@ export class LocalRoom {
   /** Swap the match for another moment, for a scene that plays again and again. */
   restage(state: GameState) {
     this.queue = []
+    this.past = []
     // A press the last scene kept back can still arrive. It isn't for this one.
     this.deafUntil = state.tick + 6
     this.state = state
@@ -301,6 +328,8 @@ export class LocalRoom {
       launch(leader, target, state.tick, leader.x < target.x ? 9 : -9)
     }
     this.state = state
+    // A run-up from before the attack would leave it out.
+    this.past = []
     return true
   }
 

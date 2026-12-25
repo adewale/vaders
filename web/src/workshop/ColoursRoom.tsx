@@ -1,5 +1,7 @@
 import { useMemo } from 'react'
-import { closest, contrast, PALETTES, type Palette, SIGHTS } from './colours'
+import { CEL_SKY, closest, contrast, PALETTES, type Palette, SIGHTS } from './colours'
+import { Name } from './Name'
+import { slug } from './slug'
 
 /** Under 6 two colours pass for one at a glance. From 12 they never do. */
 const verdict = (n: number) => (n < 6 ? 'Look the same' : n < 12 ? 'Easy to confuse' : 'Clearly different')
@@ -54,7 +56,9 @@ export function Colours() {
       </p>
       {PALETTES.map((palette) => (
         <section key={palette.id} id={palette.id}>
-          <h2>{palette.title}</h2>
+          <h2>
+            <Name id={palette.id}>{palette.title}</Name>
+          </h2>
           <p className="lead">
             {palette.note} On {palette.ground.name}.
           </p>
@@ -63,9 +67,14 @@ export function Colours() {
               const ratio = contrast(hex, palette.ground.hex)
               const small = palette.id === 'colours-words' && name !== 'Frames'
               return (
-                <li key={name}>
+                <li key={name} id={`${palette.id}-${slug(name)}`}>
                   <i style={{ background: hex }} />
-                  <strong>{name}</strong>
+                  <strong>
+                    <Name id={`${palette.id}-${slug(name)}`}>
+                      {name}
+                      {palette.compare && `, ${palette.ground === CEL_SKY ? 'Cel' : 'Classic'}`}
+                    </Name>
+                  </strong>
                   <code>{hex}</code>
                   <span data-poor={ratio < (small ? 4.5 : 3)}>
                     {ratio.toFixed(1)}
@@ -79,11 +88,15 @@ export function Colours() {
         </section>
       ))}
       <section id="lettering">
-        <h2>Lettering</h2>
+        <h2>
+          <Name id="lettering">Lettering</Name>
+        </h2>
         {TYPE.map(({ name, where, css }) => (
-          <article key={name} className="type">
+          <article key={name} id={`lettering-${slug(name)}`} className="type">
             <div className="name">
-              <h3>{name}</h3>
+              <h3>
+                <Name id={`lettering-${slug(name)}`}>{name}</Name>
+              </h3>
               <p>{where}</p>
             </div>
             <p style={{ font: css }}>Wave 08 Flagship 0123456789</p>

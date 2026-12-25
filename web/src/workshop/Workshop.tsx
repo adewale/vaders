@@ -18,9 +18,10 @@ import { Difficulty, FIRST_SPOT, type Spot } from './DifficultyRoom'
 import { FIRST_FEEL, Feel, type FeelChoice } from './FeelRoom'
 import { ALL_SCREENS } from './game/screens'
 import { TRICKS } from './game/tricks'
-import { Graphics } from './GraphicsRoom'
+import { Graphics, type Open, opening } from './GraphicsRoom'
 import { PARADE, SECTIONS } from './graphics'
 import { type Filter, LOOKS } from './looks'
+import { pictureAt, pictureId } from './Name'
 import { Pick } from './Pick'
 import { ArtReady, Picture } from './Picture'
 import { Play, SETUP, type Setup, waveName } from './PlayRoom'
@@ -49,7 +50,7 @@ const ROOMS = {
     name: 'Sounds',
     words: 'audio volume music effect',
     links: [
-      ['effects', 'Sound effects'],
+      ['sound-effects', 'Sound effects'],
       ['music', 'Music'],
       ['loudness', 'Loudness'],
     ],
@@ -92,12 +93,50 @@ const idIn = (hash: string) => hash.slice(1).split('?')[0]
 /** The room an address points to: its own name, or anything inside it. */
 function roomAt(hash: string): Room {
   const id = idIn(hash)
-  return ROOM_IDS.find((room) => room === id || ROOMS[room].links.some(([link]) => link === id)) ?? 'play'
+  if (pictureAt(id)) return 'graphics'
+  if (id.startsWith('sound-')) return 'sounds'
+  // Everything else begins with the name of its section.
+  const within = (link: string) => link === id || id.startsWith(`${link}-`)
+  return ROOM_IDS.find((room) => room === id || ROOMS[room].links.some(([link]) => within(link))) ?? 'play'
+}
+/** The picture an address opens, held at one frame if it says so. */
+function openAt(hash: string): Open | undefined {
+  const { graphic, view } = pictureAt(idIn(hash)) ?? {}
+  if (!graphic || !view) return
+  const frame = Number(new URLSearchParams(hash.split('?')[1]).get('frame'))
+  return frame > 0 && !view.still
+    ? { graphic, view, tick: Math.min(frame, view.loop || 999) - 1 }
+    : opening(graphic, view)
+}
+/** Keep the address up to date without adding a step for the Back button. */
+function readdress(hash: string) {
+  try {
+    if (hash !== location.hash) history.replaceState(null, '', hash)
+  } catch {
+    // Some hosts keep the address to themselves.
+  }
 }
 
-const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'instant' })
+const forget = () => {
+  for (const was of document.querySelectorAll('[data-found]')) was.removeAttribute('data-found')
+}
+const jump = (id: string, clicked: boolean) => {
+  forget()
+  const found = document.getElementById(id)
+  if (!found) return
+  const section = found.tagName === 'SECTION'
+  if (!section) found.setAttribute('data-found', 'true')
+  // Whoever clicked a name is looking at it already, so the page stays where it is.
+  const seen = (clicked && found.querySelector('a.to')) || found
+  const { top, bottom } = seen.getBoundingClientRect()
+  const bar = document.querySelector('nav')?.getBoundingClientRect().bottom ?? 0
+  if (top >= bar && bottom <= window.innerHeight && (clicked || !section)) return
+  const tall = found.offsetHeight > window.innerHeight - bar
+  found.scrollIntoView({ behavior: 'instant', block: section || tall ? 'start' : 'center' })
+}
 /** Back to the start of a room, with the page's own header left out of view. */
 function toTop() {
+  forget()
   const header = document.querySelector<HTMLElement>('header.top')?.offsetHeight ?? 0
   if (window.scrollY > header) window.scrollTo({ top: header, behavior: 'instant' })
 }
@@ -125,17 +164,26 @@ function Links({ links }: { links: Link[] }) {
     const look = () => {
       frame = 0
       const line = (strip.current?.getBoundingClientRect().bottom ?? 0) + 40
+      // What was linked to counts first, while it can be seen.
+      const found = document.querySelector('[data-found]')
+      const { top = 0, bottom = 0 } = found?.getBoundingClientRect() ?? {}
+      const its = bottom > line - 40 && top < window.innerHeight && found?.closest('section')?.id
       const passed = links.filter(([id]) => (document.getElementById(id)?.getBoundingClientRect().top ?? 1e9) < line)
-      setHere(passed.at(-1)?.[0] ?? '')
+      setHere((links.some(([id]) => id === its) ? its : passed.at(-1)?.[0]) || '')
     }
     const soon = () => {
       frame ||= requestAnimationFrame(look)
     }
     soon()
+    // The link is followed in the next frame.
+    const later = () => requestAnimationFrame(soon)
+    later()
     window.addEventListener('scroll', soon, { passive: true })
+    window.addEventListener('hashchange', later)
     return () => {
       cancelAnimationFrame(frame)
       window.removeEventListener('scroll', soon)
+      window.removeEventListener('hashchange', later)
     }
   }, [links])
   useEffect(() => {
@@ -232,6 +280,7 @@ export function Workshop() {
   const [screen, setScreen] = useState<ScreenChoice>(FIRST_SCREEN)
   const [feel, setFeel] = useState<FeelChoice>(FIRST_FEEL)
   const [spot, setSpot] = useState<Spot>(FIRST_SPOT)
+  const [open, setOpen] = useState<Open>()
 
   // The address says what is on show, so it can be shared or found again.
   const address =
@@ -252,24 +301,34 @@ export function Workshop() {
       return
     }
     if (!address || address === location.hash) return
+    // Back returns to the screen before. Smaller changes would only be in the way.
+    const another =
+      room === 'screens' && idIn(location.hash) === 'screens' && screenChoice(location.hash).id !== screen.id
     try {
-      // Back returns to the screen before. Smaller changes would only be in the way.
-      const another =
-        room === 'screens' && idIn(location.hash) === 'screens' && screenChoice(location.hash).id !== screen.id
-      if (another) history.pushState(null, '', address)
-      else history.replaceState(null, '', address)
+      if (another) history.pushState(null, '', location.hash)
     } catch {
-      // Some hosts keep the address to themselves.
+      // Nothing to go back to, then.
     }
+    readdress(address)
   }, [address])
+
+  const openPicture = (to?: Open) => {
+    setOpen(to)
+    if (to) readdress(`#${pictureId(to.graphic, to.view)}${to.tick === undefined ? '' : `?frame=${to.tick + 1}`}`)
+    else if (open) readdress(`#${open.graphic.id}`)
+  }
 
   useEffect(() => {
     void loadArt().then(() => setReady(true))
-    const follow = () => {
+    const follow = (e?: Event) => {
       setQuery('')
       const { hash } = location
       const to = roomAt(hash)
       setRoom(to)
+      setOpen(openAt(hash))
+      // A style that doesn't have this picture would hide it.
+      const picture = pictureAt(idIn(hash))?.graphic
+      if (picture) setFilter((was) => (was === 'all' || picture.views.some((v) => v.look === was) ? was : 'all'))
       if (hash.includes('?')) {
         if (to === 'play') setSetup((was) => playSetup(hash, was))
         if (to === 'screens') setScreen(screenChoice(hash))
@@ -278,7 +337,9 @@ export function Workshop() {
       }
       // React draws the room first. The font can move it once more.
       const id = idIn(hash)
-      const go = () => requestAnimationFrame(() => (id in ROOMS || !id ? toTop() : jump(id)))
+      // Only a name sends this event itself.
+      const clicked = e?.isTrusted === false
+      const go = () => requestAnimationFrame(() => (id in ROOMS || !id ? toTop() : jump(id, clicked)))
       go()
       void document.fonts.ready.then(go)
     }
@@ -434,6 +495,7 @@ export function Workshop() {
       filter={shown}
       playing={playing}
       onToggle={toggleTune}
+      onPlay={(id) => readdress(`#${id}`)}
     />
   )
 
@@ -443,7 +505,7 @@ export function Workshop() {
       <header className="top">
         <div>
           <h1>Vaders workshop</h1>
-          <p>Every part of the game, on its own.</p>
+          <p>Every part of the game, on its own. Click a name to get a link to it.</p>
         </div>
         <Picture view={PARADE} label="Four player ships facing two rows of aliens" />
       </header>
@@ -580,7 +642,7 @@ export function Workshop() {
 
         {searching ? (
           <>
-            <Graphics sections={found.sections} filter={shown} />
+            <Graphics sections={found.sections} filter={shown} open={open} onOpen={openPicture} />
             {soundRows}
             {also && <Words groups={also.lines} tools={false} />}
           </>
@@ -591,7 +653,7 @@ export function Workshop() {
         ) : room === 'screens' ? (
           <Screens choice={screen} onChoice={setScreen} />
         ) : room === 'graphics' ? (
-          <Graphics sections={found.sections} filter={shown} />
+          <Graphics sections={found.sections} filter={shown} open={open} onOpen={openPicture} />
         ) : room === 'sounds' ? (
           <>
             {soundRows}

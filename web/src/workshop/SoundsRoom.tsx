@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { type Clip, SLICES, type WorkshopAudio } from './audio'
 import { type Filter, LOOKS, lookName } from './looks'
 import { loudness } from './loudness'
+import { Name } from './Name'
+import { slug } from './slug'
 import { type Sound, type SoundId, SOUNDS, type Tune } from './sounds'
 import type { Look } from './stage'
 
@@ -17,7 +19,17 @@ function Wave({ clip }: { clip?: Clip }) {
 const length = (seconds: number) =>
   seconds < 0.1 ? `${Math.round(seconds * 1000)}\u00a0ms` : `${seconds.toFixed(1)}\u00a0s`
 
-function SoundButton({ audio, look, sound }: { audio: WorkshopAudio; look: Look; sound: Sound }) {
+interface SoundButtonProps {
+  audio: WorkshopAudio
+  look: Look
+  sound: Sound
+  onPlay: (id: string) => void
+}
+export const soundId = (sound: Sound) => `sound-${slug(sound.id)}`
+export const tuneId = (tune: Tune) => `music-${tune.id}`
+
+function SoundButton({ audio, look, sound, onPlay }: SoundButtonProps) {
+  const id = `${soundId(sound)}-${look}`
   const [clip, setClip] = useState<Clip>()
   const [plays, setPlays] = useState(0)
   const [failed, setFailed] = useState(false)
@@ -25,6 +37,7 @@ function SoundButton({ audio, look, sound }: { audio: WorkshopAudio; look: Look;
     audio.clip(look, sound.id).then(setClip, () => setFailed(true))
   }, [audio, look, sound])
   const play = () => {
+    onPlay(id)
     audio.effect(look, sound.id).then(
       () => setPlays((n) => n + 1),
       () => setFailed(true),
@@ -33,7 +46,7 @@ function SoundButton({ audio, look, sound }: { audio: WorkshopAudio; look: Look;
   // A blank keeps the button's height while the sound loads, so the page can't shift.
   const seconds = clip ? length(clip.seconds) : '\u00a0'
   return (
-    <button type="button" className="sound" onClick={play} aria-label={`Play ${sound.name}, ${lookName(look)}`}>
+    <button id={id} type="button" className="sound" onClick={play} aria-label={`Play ${sound.name}, ${lookName(look)}`}>
       <span className="tag">
         <i className="play" />
         {lookName(look)}
@@ -52,22 +65,30 @@ interface SoundsProps {
   filter: Filter
   playing: string
   onToggle: (look: Look, tune: Tune) => void
+  /** With the address of what was played. */
+  onPlay: (id: string) => void
 }
 
-export function Sounds({ audio, groups, music, filter, playing, onToggle }: SoundsProps) {
+export function Sounds({ audio, groups, music, filter, playing, onToggle, onPlay }: SoundsProps) {
   const looks = LOOKS.filter(({ look }) => filter === 'all' || look === filter)
   return (
     <>
       {groups.length > 0 && (
-        <section id="effects">
-          <h2>Sound effects</h2>
+        <section id="sound-effects">
+          <h2>
+            <Name id="sound-effects">Sound effects</Name>
+          </h2>
           {groups.map((group) => (
-            <div key={group.title} className="group">
-              <h3 className="kind">{group.title}</h3>
+            <div key={group.title} id={`sound-group-${slug(group.title)}`} className="group">
+              <h3 className="kind">
+                <Name id={`sound-group-${slug(group.title)}`}>{group.title}</Name>
+              </h3>
               {group.list.map((sound) => (
-                <article key={sound.id} className="row sounds" data-sound={sound.id} data-place={`s-${sound.id}`}>
+                <article key={sound.id} id={soundId(sound)} className="row sounds" data-place={soundId(sound)}>
                   <div className="name">
-                    <h3>{sound.name}</h3>
+                    <h3>
+                      <Name id={soundId(sound)}>{sound.name}</Name>
+                    </h3>
                     <p>{sound.when}</p>
                   </div>
                   {looks.map(({ look }) =>
@@ -76,7 +97,7 @@ export function Sounds({ audio, groups, music, filter, playing, onToggle }: Soun
                         Not in the terminal
                       </p>
                     ) : (
-                      <SoundButton key={look} audio={audio} look={look} sound={sound} />
+                      <SoundButton key={look} audio={audio} look={look} sound={sound} onPlay={onPlay} />
                     ),
                   )}
                 </article>
@@ -88,11 +109,15 @@ export function Sounds({ audio, groups, music, filter, playing, onToggle }: Soun
 
       {music.length > 0 && (
         <section id="music">
-          <h2>Music</h2>
+          <h2>
+            <Name id="music">Music</Name>
+          </h2>
           {music.map((tune) => (
-            <article key={tune.id} className="row sounds" data-tune={tune.id} data-place={`t-${tune.id}`}>
+            <article key={tune.id} id={tuneId(tune)} className="row sounds" data-place={tuneId(tune)}>
               <div className="name">
-                <h3>{tune.name}</h3>
+                <h3>
+                  <Name id={tuneId(tune)}>{tune.name}</Name>
+                </h3>
                 <p>{tune.when}</p>
               </div>
               {looks.map(({ look }) => {
@@ -108,11 +133,15 @@ export function Sounds({ audio, groups, music, filter, playing, onToggle }: Soun
                 return (
                   <button
                     key={look}
+                    id={`${tuneId(tune)}-${look}`}
                     type="button"
                     className="sound tune"
                     aria-pressed={on}
                     aria-label={`${on ? 'Stop' : 'Play'} ${tune.name}, ${lookName(look)}`}
-                    onClick={() => onToggle(look, tune)}
+                    onClick={() => {
+                      onPlay(`${tuneId(tune)}-${look}`)
+                      onToggle(look, tune)
+                    }}
                   >
                     <span className="tag">
                       <i className={on ? 'halt' : 'play'} />
@@ -166,7 +195,9 @@ export function Loudness({ audio, filter }: { audio: WorkshopAudio; filter: Filt
 
   return (
     <section id="loudness" ref={section}>
-      <h2>Loudness</h2>
+      <h2>
+        <Name id="loudness">Loudness</Name>
+      </h2>
       <p className="lead">
         How loud each effect is beside the music of its own style. On the line, the two are equally loud. Far to the
         left, the music covers the effect.
@@ -189,8 +220,10 @@ export function Loudness({ audio, filter }: { audio: WorkshopAudio; filter: Filt
           ))}
         </div>
         {list.map((sound) => (
-          <div key={sound.id} className="level">
-            <h3>{sound.name}</h3>
+          <div key={sound.id} id={`loudness-${slug(sound.id)}`} className="level">
+            <h3>
+              <Name id={`loudness-${slug(sound.id)}`}>{sound.name}</Name>
+            </h3>
             <div className="track">
               <u style={{ left: across(0) }} />
               {looks.map(({ look, name }) => {

@@ -205,7 +205,7 @@ const scaled = (crew: number, wave: number, rush = 0) =>
 
 export const CREW_FACTS: Fact[] = [
   perCrew('Ships each', (crew) => scaled(crew, 1).lives),
-  perCrew('Shelters', (crew) => scaled(crew, 1).barriers),
+  perCrew('Barriers', (crew) => scaled(crew, 1).barriers),
   perCrew('Aliens in wave 1', (crew) => scaled(crew, 1).alienCols * scaled(crew, 1).alienRows),
   perCrew('Aliens from wave 3', (crew) => scaled(crew, 3).alienCols * scaled(crew, 3).alienRows),
   perCrew('Seconds between steps', (crew) => (scaled(crew, 1).alienMoveIntervalTicks * TICK).toFixed(2)),
