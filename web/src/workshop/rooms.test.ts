@@ -22,12 +22,17 @@ import {
 import { gliding } from './game/boxes'
 import { apart, closest, contrast, PALETTES } from './colours'
 import { type Match, LocalRoom, newMatch, playedFor } from './game/room'
+import { terminalParts } from './game/terminalParts'
+import { matchParts, type Part, partAt, partId } from './game/parts'
+import { SECTIONS } from './graphics'
+import { pictureAt, spriteId } from './Name'
 import { ALL_SCREENS, SCREENS } from './game/screens'
 import { type Plan, planFromHash, planToHash } from './game/talk'
 import measured from './measured.json'
 import { SETUP, type Setup } from './PlayRoom'
 import { FIRST_SCREEN, type ScreenChoice } from './ScreensRoom'
 import { matches } from './search'
+import { slug } from './slug'
 import terminal from './terminal.json'
 import { CREW_FACTS, pressure, prizes, TIMINGS } from './rules'
 import { WORDS } from './words'
@@ -118,7 +123,7 @@ describe('Play', () => {
     expect(room.state.config.tickIntervalMs).toBeCloseTo(66)
   })
 
-  it('repeats a wave, with whole shelters again', () => {
+  it('repeats a wave, with whole barriers again', () => {
     for (const repeat of [true, false]) {
       const state = newMatch({ ...match, wave: 3, from: 'last' }, 1)
       const room = new LocalRoom(state, { ...match, wave: 3, repeat }, () => {})
@@ -190,12 +195,18 @@ describe('Addresses', () => {
       link: 'far',
     }
     expect(playSetup(playAddress(setup), SETUP)).toEqual({ ...setup, turn: SETUP.turn + 1 })
-    const choice: ScreenChoice = { id: 'crash', style: 'all', device: 'narrow', calm: true }
+    const choice: ScreenChoice = { id: 'crash', style: 'all', device: 'narrow', calm: true, names: false }
     expect(screenChoice(screenAddress(choice))).toEqual(choice)
     const feel = { trick: 'shield', style: 'classic', amount: 45, speed: 0.25 } as const
     expect(feelChoice(feelAddress(feel))).toEqual(feel)
     expect(spotAt(spotAddress({ crew: 3, wave: 23, skill: 'novice' }))).toEqual({ crew: 3, wave: 23, skill: 'novice' })
   })
+  it('carry what was marked on a screen', () => {
+    const screen = { ...FIRST_SCREEN, id: 'pause', mark: 'resume-button' }
+    expect(screenChoice(screenAddress(screen))).toEqual(screen)
+    expect(screenChoice('#screens?show=pause&mark=<b>').mark).toBeUndefined()
+  })
+
   it('stay short when nothing was changed, and ignore nonsense', () => {
     expect(playAddress(SETUP)).toBe('#play')
     expect(screenAddress(FIRST_SCREEN)).toBe('#screens')
@@ -204,6 +215,61 @@ describe('Addresses', () => {
     expect(feelAddress(FIRST_FEEL)).toBe('#feel')
     // Only a trick's own numbers count.
     expect(feelChoice('#feel?trick=hit-area&amount=45')).toEqual({ ...FIRST_FEEL, trick: 'hit-area' })
+  })
+})
+
+const SHEET = new Map(SECTIONS.flatMap((group) => group.list).map((graphic) => [graphic.id, graphic.name]))
+/** Everything in a picture is called what its sprite is called, and leads to it. */
+const expectInSheet = (parts: Part[], where: string) => {
+  for (const { name, of } of parts) if (of) expect(SHEET.get(of), `${where}: ${name}, ${of}`).toBe(name)
+}
+
+describe('Links to sprites', () => {
+  it('keep the style, wherever a sprite has it', () => {
+    const addresses = new Set<string>()
+    for (const { list } of SECTIONS)
+      for (const graphic of list)
+        for (const look of ['cel', 'classic', 'terminal'] as const) {
+          const id = spriteId(graphic.id, look)
+          const found = pictureAt(id)
+          expect(found?.graphic, id).toBe(graphic)
+          const has = graphic.views.some((view) => view.look === look)
+          if (look === 'cel' || !has) expect(id).toBe(graphic.id)
+          else expect(found?.view?.look, id).toBe(look)
+          addresses.add(id)
+        }
+    expect(addresses.size).toBeGreaterThan(200)
+  })
+})
+
+describe('Names in a match', () => {
+  // It plays eight whole waves, which takes a busy machine a while.
+  it('are the names in the sheet, for everything there is', { timeout: 30_000 }, () => {
+    const met = new Set<string>()
+    for (let wave = 1; wave <= 8; wave++) {
+      const played = { ...match, wave, crew: 4 } as const
+      const room = new LocalRoom(newMatch(played), played, () => {})
+      for (let tick = 0; tick <= 460; tick++) {
+        room.tick()
+        if (tick % 23) continue
+        const parts = matchParts(room.state, { before: room.past[0] })
+        expectInSheet(parts, `wave ${wave}`)
+        expect(parts.filter(({ of }) => !of).map(({ name }) => name)).toEqual([])
+        for (const { of } of parts) met.add(of!)
+        const ids = parts.map(partId)
+        expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([])
+      }
+    }
+    for (const id of ['alien-crab', 'alien-captor', 'flagship-2', 'ship-4', 'shot-players', 'shot-alien', 'score-wave'])
+      expect(met).toContain(id)
+  })
+
+  it('point to the smallest thing', () => {
+    const parts = matchParts(playedFor(0, { wave: 1, crew: 1, from: 'start' }))
+    const line = parts.find(({ of }) => of === 'score-1')!
+    const wave = parts.find(({ of }) => of === 'score-wave')!
+    expect(partAt(parts, wave.box[0] + 0.5, wave.box[1] + 0.5)).toBe(wave)
+    expect(partAt(parts, line.box[0] + line.box[2] / 4, line.box[1] + 0.5)).toBe(line)
   })
 })
 
@@ -289,6 +355,49 @@ describe('Terminal screens', () => {
       expect(shot.runs.filter((_, i) => i % 4 === 0).reduce((a, b) => a + b)).toBe([...cells].length)
     }
     expect(Object.keys(screens)).toHaveLength(ALL_SCREENS.filter((s) => !s.browserOnly).length)
+  })
+})
+
+describe('Names in the terminal', () => {
+  const seen = new Map<string, Part[]>()
+  const things = (id: string) => {
+    if (!seen.has(id)) {
+      const screen = ALL_SCREENS.find((s) => s.id === id)!
+      const start = screen.state?.()
+      const { rows } = terminal.screens[id as keyof typeof terminal.screens]
+      seen.set(id, terminalParts(rows, start && (screen.after?.(start) ?? start)))
+    }
+    return seen.get(id)!
+  }
+  // Plays each match on up to the moment its screen shows.
+  it('are there on every screen, each found by itself', { timeout: 30_000 }, () => {
+    for (const id of Object.keys(terminal.screens)) {
+      const ids = things(id).map(partId)
+      expect(ids.length, id).toBeGreaterThan(0)
+      expect(
+        ids.filter((one, i) => !one || ids.indexOf(one) !== i),
+        id,
+      ).toEqual([])
+      expectInSheet(things(id), id)
+    }
+  })
+  it('are the names the browser game uses', () => {
+    const ids = (id: string) => things(id).map((t) => slug(t.name))
+    expect(ids('main-menu')).toEqual(
+      expect.arrayContaining(['vaders-logo', 'solo-game-button', 'join-room-button', 'key-hints']),
+    )
+    expect(ids('lobby-team')).toEqual(expect.arrayContaining(['room-code', 'seat-4', 'ready-button', 'ready-count']))
+    expect(ids('results-team')).toEqual(
+      expect.arrayContaining(['score', 'scoreboard', 'scoreboard-place-4', 'voting-rule', 'leave-button']),
+    )
+    expect(ids('pause')).toEqual(
+      expect.arrayContaining(['paused-heading', 'resume-button', 'barrier-undamaged', 'squid']),
+    )
+  })
+  it('only name what can be seen past an open window', () => {
+    expect(things('controls-help').some((t) => t.name === 'Solo game button')).toBe(false)
+    const [x, y] = things('pause').find((t) => t.name === '“Paused” heading')!.box
+    expect(partAt(things('pause'), x + 1, y + 0.5)?.name).toBe('“Paused” heading')
   })
 })
 

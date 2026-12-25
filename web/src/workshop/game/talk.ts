@@ -26,6 +26,18 @@ export interface Knobs {
   /** How much that varies, as a fraction. */
   wobble: number
   boxes: boolean
+  /** Things say what they are called, and can be picked. */
+  names: boolean
+  /** The page writes names beside the picture, so they need not be in it. */
+  margins?: boolean
+  /** Leave names off the picture unless the mouse is over it. Three pictures share one list. */
+  quiet?: boolean
+  /** What the page points at in its margins. */
+  point?: string
+  /** The part of a screen a link points to. */
+  mark?: string
+  /** How large the page shows the game, so names stay readable. */
+  scale?: number
   autopilot: boolean
   sound: boolean
   /** Lost ships always come back. */
@@ -54,7 +66,7 @@ export const STRIKES = { dive: 'Dive', hunter: 'Hunter', beam: 'Beam', volley: '
 export type Strike = keyof typeof STRIKES
 
 export type ToFrame =
-  | { knobs: Knobs }
+  | { knobs: Partial<Knobs> }
   | { step: true }
   /** One tick of a scene, for both of its games at once. */
   | { beat: true }
@@ -83,6 +95,22 @@ export interface Report {
   /** Bytes a second the real server would send each player. */
   data: number
 }
+type Box = [x: number, y: number, width: number, height: number]
+export interface Names {
+  pointed?: string
+  marked?: string
+  /** The entry in the sprite sheet of what is marked. */
+  of?: string
+  /** What the margins of a screen can name, with places as fractions of the picture. */
+  aside: { name: string; of?: string; box: Box }[]
+}
+export interface Picked {
+  name: string
+  /** Which one of that name. */
+  id: string
+  /** Its entry in the sprite sheet, if it has one. */
+  of?: string
+}
 export type FromFrame =
   /** `shown` is false when a screen never said what it should. */
   | { ready: true; shown: boolean }
@@ -90,6 +118,9 @@ export type FromFrame =
   | { beat: Beat }
   | { focus: [x: number, y: number, floor: number] }
   | { tookOver: true }
+  | { names: Names }
+  /** What was clicked. Nothing takes the mark away. */
+  | { picked: Picked | undefined }
   | { pressed: 'pause' | 'step' | 'escape' }
 
 export const planToHash = (plan: Plan) => `#${encodeURIComponent(JSON.stringify(plan))}`

@@ -65,3 +65,13 @@ it('never skips a 30 Hz display tick, and repaints immediately after a pause or 
   expect(run(8, 1, 1, false)).toBe(1)
   expect(run(8, 1, 1)).toBe(1)
 })
+
+it('settles instead of going back and forth when more detail fails as soon as it is tried', () => {
+  const run = monitor()
+  expect(run(25, 40)).toBe(1.5)
+  expect(run(16, 63 * 6)).toBe(1.75)
+  expect(run(25, 40)).toBe(1.25)
+  expect(run(16, 63 * 60)).toBe(1.25)
+  // A new size starts afresh.
+  expect(run(16, 1, 1.5)).toBe(1.5)
+})

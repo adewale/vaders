@@ -36,17 +36,15 @@ test('the workshop paints its pictures and plays its sounds', async ({ page }) =
   await expect.poll(audible).toBe(false)
 
   await page.getByRole('searchbox').fill('diver')
-  await page.getByRole('button', { name: 'Diver, Cel' }).click()
-  await page.getByRole('button', { name: 'Pause' }).click()
-  const colours = await page.locator('dialog canvas').evaluate((canvas: HTMLCanvasElement) => {
+  await page.getByRole('link', { name: 'Diver', exact: true }).click()
+  await page.locator('aside.details').getByRole('button', { name: 'Pause' }).click()
+  const colours = await page.locator('aside.details .big canvas').evaluate((canvas: HTMLCanvasElement) => {
     const data = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data ?? []
     const seen = new Set<string>()
     for (let i = 0; i < data.length; i += 4) seen.add(`${data[i]},${data[i + 1]},${data[i + 2]}`)
     return seen.size
   })
   expect(colours).toBeGreaterThan(50) // A blank picture has one.
-  await page.keyboard.press('Escape')
-  await expect(page.locator('dialog')).toHaveCount(0)
   expect(errors).toEqual([])
 })
 
@@ -54,7 +52,7 @@ test('the workshop plays any wave in the real game', async ({ page }) => {
   const errors: Error[] = []
   page.on('pageerror', (e) => errors.push(e))
   const reads = (name: string) => page.locator('.now div', { hasText: name }).locator('dd')
-  await page.goto('/workshop.html')
+  await page.goto('/workshop.html#play')
   await page.getByRole('button', { name: '7 Abduction' }).click()
   await expect(reads('Right now')).toHaveText('Playing')
   await expect(page.getByRole('heading', { name: 'Wave 7: Abduction' })).toBeVisible()
@@ -123,6 +121,8 @@ test('the workshop opens the screens of the real game', async ({ page }) => {
   const errors: Error[] = []
   page.on('pageerror', (e) => errors.push(e))
   test.setTimeout(150_000)
+  // Wide enough for the list beside the picture.
+  await page.setViewportSize({ width: 1700, height: 900 })
   await page.goto('/workshop.html#screens')
   const count = await page.locator('.list button').count()
   expect(count).toBeGreaterThan(30)
@@ -133,13 +133,176 @@ test('the workshop opens the screens of the real game', async ({ page }) => {
     // The frame says so itself, once the words that belong to the screen are there.
     await expect(page.locator('.frame'), name!).toHaveAttribute('data-shown', 'true', { timeout: 15_000 })
   }
+  // Names lie over a dialog too, and a click goes to them instead of to the game.
+  await page.goto('/workshop.html#screens?show=forfeit&names=true')
+  await expect(page.locator('.frame')).toHaveAttribute('data-shown', 'true', { timeout: 15_000 })
+  const { x, y, width, height } = (await page.locator('.frame').boundingBox())!
+  await page.mouse.click(x + width / 2, y + height * 0.584)
+  await expect(page).toHaveURL(/mark=end-game-for-everyone-button/)
+  await expect(page.frameLocator('iframe').getByRole('dialog')).toBeVisible()
+  // The same thing again takes the mark away, and its name in the margin puts it back.
+  await page.mouse.click(x + width / 2, y + height * 0.584)
+  await expect(page).not.toHaveURL(/mark=/)
+  const name = page.getByRole('link', { name: 'End game for everyone button' })
+  await name.click()
+  await expect(page).toHaveURL(/mark=end-game-for-everyone-button/)
+  await expect(name).toHaveAttribute('aria-current', 'true')
+  await expect(page.locator('.stage header p')).toContainText('End game for everyone button')
+  await expect(page.locator('.stage header p')).toBeInViewport()
+  // A name means the same thing in every style, the terminal's picture included.
+  for (const style of ['classic', 'terminal']) {
+    await page.goto(`/workshop.html#screens?show=match-team&style=${style}&mark=crab`)
+    await expect(page.locator('.stage header p')).toContainText('Crab', { timeout: 15_000 })
+  }
+  const shot = (await page.locator('.shot').boundingBox())!
+  await page.mouse.click(shot.x + (shot.width * 62) / 120, shot.y + (shot.height * 16) / 36)
+  await expect(page).toHaveURL(/mark=octopus$/)
+  await page.getByRole('link', { name: 'Open it in Sprites' }).click()
+  await expect(page).toHaveURL(/#alien-octopus-terminal$/)
+  // A terminal menu has the same names, and links from before it did still count its lines.
+  await page.goto('/workshop.html#screens?show=main-menu&style=terminal&mark=line-12')
+  await expect(page.locator('.stage header p')).toContainText('Line 12')
+  await page.getByRole('link', { name: 'Join room button' }).click()
+  await expect(page).toHaveURL(/mark=join-room-button/)
+  // Three pictures share one list of names, and what is pointed at in one lights up in all.
+  await page.goto('/workshop.html#screens?show=main-menu&style=all')
+  const join = page.locator('.names').getByRole('link', { name: 'Join room button' })
+  await expect(join).toBeVisible({ timeout: 15_000 })
+  const picture = (await page.locator('.shot canvas').boundingBox())!
+  await page.mouse.move(picture.x + picture.width * 0.2, picture.y + (picture.height * 13.5) / 36)
+  await expect(join).toHaveAttribute('data-on', 'pointed')
+  await page.goto('/workshop.html#screens')
+  await page.getByText('Show names').click()
+  await page.locator('.list').getByRole('button', { name: 'Match on a phone' }).click()
+  await page.locator('.list').getByRole('button', { name: 'Window too narrow' }).click()
+
   await page.goBack()
   await expect(page.locator('.list [aria-pressed="true"]')).not.toHaveText('Window too narrow')
   expect(errors).toEqual([])
 })
 
+test('everything in the workshop has a name and a link of its own', async ({ page }) => {
+  const errors: Error[] = []
+  page.on('pageerror', (e) => errors.push(e))
+  const all: string[] = []
+  const known = (room: string) => (room === 'Sprites' ? 'graphics' : room.toLowerCase())
+  await page.goto('/workshop.html')
+  for (const room of ['Sprites', 'Sounds', 'Words', 'Difficulty', 'Rules', 'Colours']) {
+    await page.locator('.rooms').getByRole('link', { name: room }).click()
+    await expect(page.locator('main')).toHaveAttribute('data-room', known(room))
+    const { ids, lost } = await page.locator('main').evaluate((main) => ({
+      ids: [...main.querySelectorAll('[id]')].map((e) => e.id),
+      lost: [...document.querySelectorAll('a.to, .links a')]
+        .map((a) => a.getAttribute('href')!)
+        .filter((href) => !main.querySelector(`[id="${href.slice(1)}"]`)),
+    }))
+    expect(lost, `links in ${room} that lead nowhere`).toEqual([])
+    all.push(...ids)
+    // A fresh visit finds the room again from the last thing in it.
+    const last = ids.at(-1)!
+    await page.evaluate((id) => {
+      location.hash = id
+    }, last)
+    await expect(page.locator('main')).toHaveAttribute('data-room', known(room))
+    await expect(page.locator(`[id="${last}"]`)).toBeInViewport()
+  }
+  expect(all.length).toBeGreaterThan(400)
+  expect(all.filter((id, i) => all.indexOf(id) !== i)).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('a sprite opens from its link, and its frames and styles have links too', async ({ page }) => {
+  const errors: Error[] = []
+  page.on('pageerror', (e) => errors.push(e))
+  const side = page.locator('aside.details')
+  const title = side.getByRole('heading')
+  await page.goto('/workshop.html#alien-weaver')
+  await expect(title).toHaveText('Weaver')
+  await expect(page.locator('#alien-weaver')).toHaveAttribute('aria-current', 'true')
+  const before = await page.evaluate(() => scrollY)
+  await page.getByRole('link', { name: 'Captor' }).click()
+  await expect(page).toHaveURL(/#alien-captor$/)
+  await expect(title).toHaveText('Captor')
+  expect(await page.evaluate(() => scrollY)).toBe(before)
+  await page.goBack()
+  await expect(title).toHaveText('Weaver')
+
+  await side.getByRole('button', { name: 'Frame 2' }).click()
+  await expect(page).toHaveURL(/#alien-weaver-cel\?frame=2$/)
+  await side.getByRole('link', { name: 'Classic' }).first().click()
+  await expect(page).toHaveURL(/#alien-weaver-classic/)
+
+  await page.goto('/workshop.html#blast-alien-cel?frame=9')
+  await expect(side.getByText('Frame 9 of 27')).toBeVisible()
+  await side.getByRole('button', { name: 'Forward one frame' }).click()
+  await expect(page).toHaveURL(/#blast-alien-cel\?frame=10$/)
+  await page.getByRole('button', { name: 'Larger' }).click()
+  await expect(page.getByRole('dialog').getByText('Frame 10 of 27')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/#blast-alien-cel\?frame=10$/)
+  expect(errors).toEqual([])
+})
+
+test('search works from a picked sprite, and links keep the style', async ({ page }) => {
+  await page.goto('/workshop.html#alien-crab')
+  const cells = page.locator('.cell')
+  for (const words of ['explosion', 'hearts']) {
+    await page.getByRole('searchbox').click()
+    await page.getByRole('searchbox').fill('')
+    await page.keyboard.type(words)
+    await expect(page.getByRole('searchbox')).toHaveValue(words)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect.poll(async () => (await cells.first().locator('canvas').boundingBox())!.width).toBeGreaterThan(60)
+  }
+  await page.getByRole('link', { name: 'Lives', exact: true }).click()
+  await expect(page.locator('aside.details').getByRole('heading')).toHaveText('Lives')
+
+  await page.getByRole('button', { name: 'Classic' }).click()
+  await expect(page).toHaveURL(/#score-lives-classic$/)
+  await page.reload()
+  await expect(page.locator('.sheet')).toHaveAttribute('data-look', 'classic')
+})
+
+test('something picked in a match opens in the sheet', async ({ page }) => {
+  await page.goto('/workshop.html#play?wave=8&names=true&speed=0')
+  await expect(page.locator('.frame[data-ready="true"]')).toBeVisible()
+  // The second barrier is always in the same place.
+  const { x, y, width, height } = (await page.locator('.frame').boundingBox())!
+  await page.mouse.click(x + width * 0.42, y + height * 0.69)
+  await expect(page.locator('.caption')).toContainText('Barrier, undamaged')
+  // The address stays the match's own. What it links to is in the sheet.
+  await expect(page).toHaveURL(/#play\?wave=8&speed=0&names=true$/)
+  await page.getByRole('link', { name: 'Open it in Sprites' }).click()
+  await expect(page).toHaveURL(/#barrier-4$/)
+  await expect(page.locator('aside.details').getByRole('heading')).toHaveText('Barrier, undamaged')
+  await page.goBack()
+  await expect(page.locator('.frame[data-ready="true"]')).toBeVisible()
+})
+
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 660 } })
+  test('the picture of a screen comes before its settings', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox', 'Playwright does not emulate a phone in Firefox')
+    await page.goto('/workshop.html#screens')
+    await expect(page.locator('.frame')).toHaveAttribute('data-shown', 'true', { timeout: 20_000 })
+    const box = (await page.locator('.frame').boundingBox())!
+    expect(box.y + box.height).toBeLessThan(660)
+    // The title opens the list of screens.
+    await page.getByRole('combobox', { name: 'Screen' }).selectOption('lobby-team')
+    await expect(page.getByRole('heading', { level: 2, name: 'Lobby, four players' })).toBeVisible()
+    await page.getByRole('button', { name: 'Next' }).tap()
+    await expect(page).toHaveURL(/show=countdown/)
+  })
+  test('a sprite opens over the sheet, and closes', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox', 'Playwright does not emulate a phone in Firefox')
+    await page.goto('/workshop.html')
+    await page.getByRole('link', { name: 'Diver', exact: true }).tap()
+    await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Diver')
+    await page.getByRole('button', { name: 'Close' }).tap()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // Nothing is wider than the phone.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+  })
   test('taking over brings both games, their results and the buttons into view', async ({ page, browserName }) => {
     test.skip(browserName === 'firefox', 'Playwright does not emulate a phone in Firefox')
     await page.goto('/workshop#feel')

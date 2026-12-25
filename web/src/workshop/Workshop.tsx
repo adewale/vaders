@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import largeActors from '../../../art/cel/actors-large.webp'
 import { waveBrief } from '../../../shared/chapter'
 import { CHAPTER_WAVES } from '../../../shared/types'
 import {
@@ -11,6 +12,7 @@ import {
   spotAddress,
   spotAt,
 } from './address'
+import { preloadLargeCelActors } from '../renderer/celActors'
 import { WorkshopAudio } from './audio'
 import { Colours } from './ColoursRoom'
 import { MATRICES, PALETTES, SIGHTS, type Sight } from './colours'
@@ -18,9 +20,9 @@ import { Difficulty, FIRST_SPOT, type Spot } from './DifficultyRoom'
 import { FIRST_FEEL, Feel, type FeelChoice } from './FeelRoom'
 import { ALL_SCREENS } from './game/screens'
 import { TRICKS } from './game/tricks'
-import { Graphics } from './GraphicsRoom'
 import { PARADE, SECTIONS } from './graphics'
 import { type Filter, LOOKS } from './looks'
+import { pictureAt, pictureId, viewIn } from './Name'
 import { Pick } from './Pick'
 import { ArtReady, Picture } from './Picture'
 import { Play, SETUP, type Setup, waveName } from './PlayRoom'
@@ -28,6 +30,7 @@ import { FACTS, Rules } from './RulesRoom'
 import { FIRST_SCREEN, type ScreenChoice, Screens } from './ScreensRoom'
 import { Loudness, Sounds } from './SoundsRoom'
 import { search } from './search'
+import { type Open, Sprites } from './SpritesRoom'
 import { MUSIC, SOUNDS, type Tune } from './sounds'
 import { type Look, loadArt } from './stage'
 import { Words } from './WordsRoom'
@@ -37,19 +40,19 @@ type Link = [id: string, title: string]
 
 /** One room for each question worth asking on its own. */
 const ROOMS = {
+  graphics: {
+    name: 'Sprites',
+    words: 'graphics art picture animation sprite sheet',
+    links: SECTIONS.map((s): Link => [s.id, s.short ?? s.title]),
+  },
   play: { name: 'Play', words: 'wave match fight lag slow motion hit box autopilot bot', links: [] },
   feel: { name: 'Feel', words: 'controls juice tricks compare responsive polish', links: [] },
   screens: { name: 'Screens', words: 'menu page phone mobile', links: [] },
-  graphics: {
-    name: 'Graphics',
-    words: 'art sprite picture animation',
-    links: SECTIONS.map((s): Link => [s.id, s.short ?? s.title]),
-  },
   sounds: {
     name: 'Sounds',
     words: 'audio volume music effect',
     links: [
-      ['effects', 'Sound effects'],
+      ['sound-effects', 'Sound effects'],
       ['music', 'Music'],
       ['loudness', 'Loudness'],
     ],
@@ -92,12 +95,49 @@ const idIn = (hash: string) => hash.slice(1).split('?')[0]
 /** The room an address points to: its own name, or anything inside it. */
 function roomAt(hash: string): Room {
   const id = idIn(hash)
-  return ROOM_IDS.find((room) => room === id || ROOMS[room].links.some(([link]) => link === id)) ?? 'play'
+  if (pictureAt(id)) return 'graphics'
+  if (id.startsWith('sound-')) return 'sounds'
+  // Everything else begins with the name of its section.
+  const within = (link: string) => link === id || id.startsWith(`${link}-`)
+  return ROOM_IDS.find((room) => room === id || ROOMS[room].links.some(([link]) => within(link))) ?? 'graphics'
+}
+/** The sprite an address names, held at one frame if it says so. */
+function openAt(hash: string): Open | undefined {
+  const { graphic, view } = pictureAt(idIn(hash)) ?? {}
+  if (!graphic) return
+  const frame = Number(new URLSearchParams(hash.split('?')[1]).get('frame'))
+  const held = view && frame > 0 && !view.still ? Math.min(Math.floor(frame), view.loop || 999) : undefined
+  return { graphic, view, frame: held }
+}
+/** Keep the address up to date without adding a step for the Back button. */
+function readdress(hash: string) {
+  try {
+    if (hash !== location.hash) history.replaceState(null, '', hash)
+  } catch {
+    // Some hosts keep the address to themselves.
+  }
 }
 
-const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'instant' })
+const forget = () => {
+  for (const was of document.querySelectorAll('[data-found]')) was.removeAttribute('data-found')
+}
+const jump = (id: string, clicked: boolean) => {
+  forget()
+  const found = document.getElementById(pictureAt(id)?.graphic.id ?? id)
+  if (!found) return
+  const section = found.tagName === 'SECTION'
+  if (!section) found.setAttribute('data-found', 'true')
+  // Whoever clicked a name is looking at it already, so the page stays where it is.
+  const seen = (clicked && found.querySelector('a.to')) || found
+  const { top, bottom } = seen.getBoundingClientRect()
+  const bar = document.querySelector('nav')?.getBoundingClientRect().bottom ?? 0
+  if (top >= bar && bottom <= window.innerHeight && (clicked || !section)) return
+  const tall = found.offsetHeight > window.innerHeight - bar
+  found.scrollIntoView({ behavior: 'instant', block: section || tall ? 'start' : 'center' })
+}
 /** Back to the start of a room, with the page's own header left out of view. */
 function toTop() {
+  forget()
   const header = document.querySelector<HTMLElement>('header.top')?.offsetHeight ?? 0
   if (window.scrollY > header) window.scrollTo({ top: header, behavior: 'instant' })
 }
@@ -125,17 +165,26 @@ function Links({ links }: { links: Link[] }) {
     const look = () => {
       frame = 0
       const line = (strip.current?.getBoundingClientRect().bottom ?? 0) + 40
+      // What was linked to counts first, while it can be seen.
+      const found = document.querySelector('[data-found]')
+      const { top = 0, bottom = 0 } = found?.getBoundingClientRect() ?? {}
+      const its = bottom > line - 40 && top < window.innerHeight && found?.closest('section')?.id
       const passed = links.filter(([id]) => (document.getElementById(id)?.getBoundingClientRect().top ?? 1e9) < line)
-      setHere(passed.at(-1)?.[0] ?? '')
+      setHere((links.some(([id]) => id === its) ? its : passed.at(-1)?.[0]) || '')
     }
     const soon = () => {
       frame ||= requestAnimationFrame(look)
     }
     soon()
+    // The link is followed in the next frame.
+    const later = () => requestAnimationFrame(soon)
+    later()
     window.addEventListener('scroll', soon, { passive: true })
+    window.addEventListener('hashchange', later)
     return () => {
       cancelAnimationFrame(frame)
       window.removeEventListener('scroll', soon)
+      window.removeEventListener('hashchange', later)
     }
   }, [links])
   useEffect(() => {
@@ -170,7 +219,7 @@ function Lenses() {
 }
 
 /** Everything on the page that a few typed words could mean. */
-function find(words: string, shown: Filter) {
+function find(words: string) {
   const heard = new Set(
     search(
       words,
@@ -197,7 +246,7 @@ function find(words: string, shown: Filter) {
     ),
     sections: SECTIONS.map((s) => ({
       ...s,
-      list: s.list.filter((g) => seen.has(g) && (shown === 'all' || g.views.some((v) => v.look === shown))),
+      list: s.list.filter((g) => seen.has(g)),
     })).filter((s) => s.list.length),
   }
 }
@@ -224,6 +273,7 @@ export function Workshop() {
   const [room, setRoom] = useState(() => roomAt(location.hash))
   const [sight, setSight] = useState<Sight>('full')
   const [filter, setFilter] = useState<Filter>('all')
+  const [sheet, setSheet] = useState<Look>('cel')
   const [query, setQuery] = useState('')
   const [playing, setPlaying] = useState('')
   const [ready, setReady] = useState(false)
@@ -232,6 +282,7 @@ export function Workshop() {
   const [screen, setScreen] = useState<ScreenChoice>(FIRST_SCREEN)
   const [feel, setFeel] = useState<FeelChoice>(FIRST_FEEL)
   const [spot, setSpot] = useState<Spot>(FIRST_SPOT)
+  const [open, setOpen] = useState<Open>()
 
   // The address says what is on show, so it can be shared or found again.
   const address =
@@ -252,24 +303,39 @@ export function Workshop() {
       return
     }
     if (!address || address === location.hash) return
+    // Back returns to the screen before. Smaller changes would only be in the way.
+    const another =
+      room === 'screens' && idIn(location.hash) === 'screens' && screenChoice(location.hash).id !== screen.id
     try {
-      // Back returns to the screen before. Smaller changes would only be in the way.
-      const another =
-        room === 'screens' && idIn(location.hash) === 'screens' && screenChoice(location.hash).id !== screen.id
-      if (another) history.pushState(null, '', address)
-      else history.replaceState(null, '', address)
+      if (another) history.pushState(null, '', location.hash)
     } catch {
-      // Some hosts keep the address to themselves.
+      // Nothing to go back to, then.
     }
+    readdress(address)
   }, [address])
 
+  const openPicture = (to?: Open) => {
+    setOpen(to)
+    if (!to) return
+    const { graphic, view, frame } = to
+    if (frame) readdress(`#${pictureId(graphic, view ?? viewIn(graphic, look))}?frame=${frame}`)
+    else readdress(`#${view ? pictureId(graphic, view) : graphic.id}`)
+  }
+
   useEffect(() => {
-    void loadArt().then(() => setReady(true))
-    const follow = () => {
+    void loadArt().then(() => {
+      setReady(true)
+      void preloadLargeCelActors(largeActors)
+    })
+    const follow = (e?: Event) => {
       setQuery('')
       const { hash } = location
       const to = roomAt(hash)
       setRoom(to)
+      const picked = openAt(hash)
+      setOpen(picked)
+      // A link to one style's picture shows the sheet in that style.
+      if (picked?.view) setSheet(picked.view.look)
       if (hash.includes('?')) {
         if (to === 'play') setSetup((was) => playSetup(hash, was))
         if (to === 'screens') setScreen(screenChoice(hash))
@@ -278,7 +344,9 @@ export function Workshop() {
       }
       // React draws the room first. The font can move it once more.
       const id = idIn(hash)
-      const go = () => requestAnimationFrame(() => (id in ROOMS || !id ? toTop() : jump(id)))
+      // Only a name sends this event itself.
+      const clicked = e?.isTrusted === false
+      const go = () => requestAnimationFrame(() => (id in ROOMS || !id ? toTop() : jump(id, clicked)))
       go()
       void document.fonts.ready.then(go)
     }
@@ -295,12 +363,19 @@ export function Workshop() {
   const shown: Filter = typed ?? filter
   const words = (typed ? query.toLowerCase().replace(typed, '') : query).trim()
   const searching = query.trim() !== ''
+  /** The sheet is always in one style. */
+  const look: Look = typed ?? sheet
 
   const kept = useRef<ReturnType<typeof place>>(undefined)
-  const pickStyle = (look: Filter) => {
+  const pickStyle = (to: Filter) => {
     kept.current = place()
     if (typed) setQuery(words)
-    setFilter(look)
+    if (room !== 'graphics' || searching) setFilter(to)
+    if (to !== 'all') setSheet(to)
+    // What is picked follows, unless it is the only picture of its kind.
+    if (!open || to === 'all') return
+    const view = viewIn(open.graphic, to)
+    openPicture({ graphic: open.graphic, view: to !== 'cel' && view.look === to ? view : undefined })
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the new style is laid out
   useLayoutEffect(() => {
@@ -313,9 +388,9 @@ export function Workshop() {
       window.scrollBy({ top: row.getBoundingClientRect().top - was.y, behavior: 'instant' })
       return
     }
-  }, [filter])
+  }, [filter, sheet])
 
-  const found = useMemo(() => find(words, shown), [words, shown])
+  const found = useMemo(() => find(words), [words])
   const also = useMemo(() => {
     if (!words) return
     const lines = search(
@@ -434,6 +509,7 @@ export function Workshop() {
       filter={shown}
       playing={playing}
       onToggle={toggleTune}
+      onPlay={(id) => readdress(`#${id}`)}
     />
   )
 
@@ -443,7 +519,9 @@ export function Workshop() {
       <header className="top">
         <div>
           <h1>Vaders workshop</h1>
-          <p>Every part of the game, on its own.</p>
+          <p>
+            Every part of the game, on its own. <span>Click a name to get a link to it.</span>
+          </p>
         </div>
         <Picture view={PARADE} label="Four player ships facing two rows of aliens" />
       </header>
@@ -495,8 +573,11 @@ export function Workshop() {
                 id="style"
                 legend="Style"
                 shown={false}
-                value={shown}
-                options={[['all', 'All styles'], ...LOOKS.map(({ look, name }) => [look, name] as const)]}
+                value={!searching && room === 'graphics' ? sheet : shown}
+                options={[
+                  ...(!searching && room === 'graphics' ? [] : [['all', 'All styles'] as const]),
+                  ...LOOKS.map(({ look, name }) => [look, name] as const),
+                ]}
                 onPick={pickStyle}
               />
             )}
@@ -518,7 +599,11 @@ export function Workshop() {
         )}
       </nav>
 
-      <main data-filter={byStyle ? shown : 'all'} data-room={searching ? 'found' : room} data-sight={sight}>
+      <main
+        data-filter={byStyle && room !== 'graphics' ? shown : 'all'}
+        data-room={searching ? 'found' : room}
+        data-sight={sight}
+      >
         {nothing && <p className="none">Nothing here is called “{query.trim()}”.</p>}
 
         {searching &&
@@ -580,7 +665,7 @@ export function Workshop() {
 
         {searching ? (
           <>
-            <Graphics sections={found.sections} filter={shown} />
+            <Sprites sections={found.sections} look={look} open={open} onOpen={openPicture} plain />
             {soundRows}
             {also && <Words groups={also.lines} tools={false} />}
           </>
@@ -591,7 +676,7 @@ export function Workshop() {
         ) : room === 'screens' ? (
           <Screens choice={screen} onChoice={setScreen} />
         ) : room === 'graphics' ? (
-          <Graphics sections={found.sections} filter={shown} />
+          <Sprites sections={found.sections} look={look} open={open} onOpen={openPicture} />
         ) : room === 'sounds' ? (
           <>
             {soundRows}

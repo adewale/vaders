@@ -6,6 +6,9 @@ collision rules are shared with Classic.
 
 ## Assets
 
+- `actors-double.webp` and `actors-large.webp` are the same drawings, painted
+  again at two and four times the size. The game loads the first only where a
+  dense screen can show it. The workshop uses the second for close-ups.
 - `actors.png` contains 56 drawings in 112 × 64 tiles. `actors.json` maps
   poses, player colours, the five independently destructible hull sections
   and the 16 reactor frames to their cells. The browser uses the shared
@@ -44,6 +47,10 @@ needs no art tools. From the repository root, with Node and
 ```sh
 node art/cel/actors.cjs
 node art/cel/actors.cjs --check
+node art/cel/actors.cjs --double         # for dense screens
+node art/cel/actors.cjs --double --check
+node art/cel/actors.cjs --large          # the workshop's copy
+node art/cel/actors.cjs --large --check
 node art/cel/heroes.cjs
 node art/cel/heroes.cjs --check
 ```

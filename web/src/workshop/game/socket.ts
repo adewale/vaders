@@ -13,6 +13,7 @@ export const knobs: Knobs = {
   lag: 0,
   wobble: 0,
   boxes: false,
+  names: false,
   autopilot: false,
   sound: false,
   endless: false,
@@ -53,7 +54,7 @@ function line(deliver: (data: string) => void) {
   }
 }
 
-export function localSocket(plan: Plan, screen?: GameScreen) {
+export function localSocket(plan: Plan, screen: GameScreen | undefined) {
   let opened = 0
 
   return class LocalSocket {

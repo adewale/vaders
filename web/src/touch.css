@@ -593,6 +593,19 @@
   color: #ffe66b;
   overflow-wrap: anywhere;
 }
+/* Classic's menus have one height. A full team fits when each pilot takes one line. */
+.desk-results .score-pilot {
+  display: flex;
+  gap: 14px;
+}
+.desk-results .match-highlight {
+  margin-left: auto;
+}
+.desk-results .match-actions,
+.desk-results .rematch-status,
+.desk-results .defeat-reason {
+  margin-top: 8px;
+}
 .rematch-status {
   grid-column: 1 / -1;
   text-align: center;

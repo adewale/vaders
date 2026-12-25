@@ -33,7 +33,7 @@ import { emitShipIndicators } from './shipIndicators'
 import { emitDiveLock, emitAlienSignals, emitRescue, emitTractorBeam, emitLastStand } from './chapterEffects'
 import { bulletGlow } from './bulletGlow'
 import { emitBarrierSurface } from './barrierSurface'
-import { applyCRTEffect } from './crtEffect'
+import { applyBloom, drawScanlines } from './crtEffect'
 import { NebulaSystem } from './nebula'
 import { ShootingStarSystem } from './shootingStars'
 import { getDistantPlanetImage, getDistantPlanetPosition, DISTANT_PLANET_ALPHA } from './distantPlanet'
@@ -525,16 +525,20 @@ function celHudCommand(state: GameState, playerId: string | null, small: boolean
   return { type: 'cel', kind: 'hud', state, local: playerId, compact: !small, small, bump }
 }
 
-/**
- * Convert game state into an ordered list of draw commands.
- * This is a pure function with no side effects (except starfield memoization).
- */
 /** A third of a second. */
 const LOOK_BACK_TICKS = 10
 let lastDrawn: { state: GameState; prevState?: GameState | null; lerpT?: number } | undefined
 /** Exactly what the latest picture shows, so the workshop can draw hit areas over it. */
 export const drawnState = () => lastDrawn
 
+/** A bolt from the flagship's centre or its outer guns, which Cel draws heavier. */
+export const isCannonShot = (bullet: BulletEntity, wave: number) =>
+  bullet.ownerId === null && chapterWave(wave) === 8 && /^ab_\d+_e_\d+_(?:0|-?3)$/.test(bullet.id)
+
+/**
+ * Convert game state into an ordered list of draw commands.
+ * This is a pure function with no side effects (except starfield memoization).
+ */
 export function buildDrawCommands(
   state: GameState,
   playerId: string | null,
@@ -862,7 +866,7 @@ export function buildDrawCommands(
         tint: slotColor,
         // Only a battery shot has a muzzle offset after the alien ID.
         // Ordinary escorts fire in this wave too. Unknown IDs keep a dart.
-        heavy: !isPlayerBullet && chapterWave(visibleWave) === 8 && /^ab_\d+_e_\d+_(?:0|-?3)$/.test(bullet.id),
+        heavy: isCannonShot(bullet, visibleWave),
         small: smallScreen,
         tick: effectTick + bullet.x,
       })
@@ -1592,11 +1596,12 @@ export function buildDrawCommands(
             SPRITE_SIZE.alien.height,
             celHull(prevAlien),
             tick,
-            radius,
+            { celRadius: radius },
           )
         } else {
           const art = alienArt(prevAlien, previousAlienPose, since.tick)
-          explosionSystem.spawnAlien(prevAlien.x, y, art.pixels, art.gradientColors, state.tick)
+          const power = prevAlien.role === 'core' ? 2 : prevAlien.role === 'wing' ? 1.4 : 1
+          explosionSystem.spawnAlien(prevAlien.x, y, art.pixels, art.gradientColors, state.tick, power)
         }
       }
     }
@@ -1611,6 +1616,7 @@ export function buildDrawCommands(
           SPRITE_SIZE.ufo.height,
           getUFOColor(state.tick),
           state.tick,
+          { power: 1.2 },
         )
       }
     }
@@ -1632,6 +1638,7 @@ export function buildDrawCommands(
           SPRITE_SIZE.player.height,
           COLORS.player[prevPlayer.slot],
           state.tick,
+          { power: 1.5 },
         )
       }
     }
@@ -1938,12 +1945,16 @@ export function buildDrawCommands(
 /**
  * Paint draw commands onto a canvas 2D context.
  * This is the only side-effectful function in this module.
+ *
+ * Classic's scan lines go onto `screen` when there is one: `show` copies the
+ * finished picture there first.
  */
 export function executeDrawCommands(
   ctx: CanvasRenderingContext2D,
   commands: DrawCommand[],
   tick?: number,
   displayScale = 1,
+  screen?: { ctx: CanvasRenderingContext2D; row: number; show: () => void },
 ): void {
   // Screen shake: translate by a DETERMINISTIC offset driven off the server
   // tick (not Math.random, which re-rolls every rAF frame and caused visible
@@ -2215,7 +2226,11 @@ export function executeDrawCommands(
 
   // CRT scanlines + bloom on top of everything. Pass the current tick so the
   // scanline alpha "breathes" over time.
-  if (crt) applyCRTEffect(ctx, canvasW || 960, canvasH || 576, reduceMotion ? undefined : tick, displayScale)
+  if (crt) applyBloom(ctx, displayScale)
+  screen?.show()
+  const { ctx: out, row } = screen ?? { ctx, row: 1 }
+  const [width, height] = screen ? [out.canvas.width, out.canvas.height] : [canvasW || 960, canvasH || 576]
+  if (crt) drawScanlines(out, width, height, reduceMotion ? undefined : tick, displayScale, row)
 }
 
 function alienArt(alien: AlienEntity, pose: 'a' | 'b', tick: number, fleetWave = 0) {

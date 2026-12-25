@@ -28,7 +28,7 @@ export interface Match {
   from: From
   /** Lost ships always come back. */
   endless: boolean
-  /** The same wave comes round again, with new shelters. */
+  /** The same wave comes round again, with new barriers. */
   repeat: boolean
   skill: Exclude<BotPolicyName, 'random'>
 }
@@ -109,13 +109,19 @@ export function lobby(crew: number, ready: number[] = []): GameState {
   return state
 }
 
+/** Ticks kept, to know what has just been destroyed. */
+const KEPT = 12
+
 export class LocalRoom {
   private queue: GameAction[] = []
   /** Aliens given a trick for one attack, and what they are worth otherwise. */
   private readonly lent = new Map<string, number>()
   /** The local player's ships lost. */
   lost = 0
-  private readonly seed = Date.now()
+  ticks = 0
+  private seed = Date.now()
+  /** How things stood before each of the last ticks. */
+  past: GameState[] = []
   private countdown: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -130,6 +136,7 @@ export class LocalRoom {
   }
 
   private begin(match: Match) {
+    this.past = []
     this.state = newMatch(match)
     this.send({ type: 'event', name: 'game_start' })
     this.sync()
@@ -234,6 +241,9 @@ export class LocalRoom {
   tick(pace = 1) {
     if (!running(this.state) || this.state.paused) return
     let { state } = this
+    this.past.push(state)
+    if (this.past.length > KEPT) this.past.shift()
+    this.ticks++
     // Only once the ship is back, or on its last life. The screen may skip an
     // update, and it shakes when it sees fewer ships than before.
     if (this.match.endless) {
@@ -264,6 +274,7 @@ export class LocalRoom {
   /** Swap the match for another moment, for a scene that plays again and again. */
   restage(state: GameState) {
     this.queue = []
+    this.past = []
     // A press the last scene kept back can still arrive. It isn't for this one.
     this.deafUntil = state.tick + 6
     this.state = state

@@ -4,8 +4,10 @@ import { chapterBanner } from '../../../shared/chapter'
 import { waveAward } from '../../../shared/team'
 import { buildDrawCommands, executeDrawCommands, resetEffects, setReduceMotion } from '../renderer/canvasRenderer'
 import { createFramePacer } from '../renderer/framePacer'
-import { preloadCelActors } from '../renderer/celActors'
+import doubleActors from '../../../art/cel/actors-double.webp'
+import { preloadCelActors, preloadLargeCelActors } from '../renderer/celActors'
 import { preloadCelBackdrop } from '../renderer/celBackdrop'
+import { MOST_DENSE, showGrid } from '../renderer/classicScreen'
 import { useArtStyle } from './ArtStyle'
 import { preloadFleet } from '../renderer/fleet'
 import { useCanvasScale } from '../hooks/useCanvasScale'
@@ -108,9 +110,23 @@ export function GameScreen({
   }, [state.wave, cel])
 
   // Preserve the shared 960×576 coordinate grid. Only allocate extra pixels
-  // when the monitor can show them, capped at twice the authored resolution.
+  // when the monitor can show them, capped at three times the grid.
   const [paceFrame] = useState(createFramePacer)
-  const requestedDensity = cel ? Math.min(2, Math.max(1, Math.ceil(scale * (window.devicePixelRatio || 1) * 4) / 4)) : 1
+  const ratio = window.devicePixelRatio || 1
+  const exact = scale * ratio
+  // Classic's hard pixels need a canvas that matches the screen's own exactly.
+  const [wide, high] = cel
+    ? [CANVAS_WIDTH * exact, CANVAS_HEIGHT * exact]
+    : [Math.floor(CANVAS_WIDTH * exact + 0.01), Math.floor(CANVAS_HEIGHT * exact + 0.01)]
+  const fits = !cel && exact <= MOST_DENSE
+  const requestedDensity = cel ? Math.min(3, Math.max(1, Math.ceil(exact * 4) / 4)) : fits ? exact : 1
+  const grid = useRef<CanvasRenderingContext2D | null>(null)
+
+  // The usual drawings are sharp up to twice the grid.
+  const dense = cel && requestedDensity > 2
+  useEffect(() => {
+    if (dense) void preloadCelActors().then(() => preloadLargeCelActors(doubleActors))
+  }, [dense])
 
   // Read the latest committed props and sample held input on every frame.
   // Prediction and bullet drawing share the same interpolation clock.
@@ -122,13 +138,29 @@ export function GameScreen({
     const lerpT = tickIntervalMs > 0 ? Math.min(1, Math.max(0, elapsed / tickIntervalMs)) : 1
     const frame = getRenderState?.(lerpT, cel) ?? state
     const commands = buildDrawCommands(frame, playerId, prevState, scale, lerpT, artStyle)
+    // A machine that can't keep up gets the plain grid, stretched by the browser.
+    const fitted = fits && density === requestedDensity && ctx.canvas && wide !== CANVAS_WIDTH
+    if (fitted) {
+      grid.current ??= Object.assign(document.createElement('canvas'), {
+        width: CANVAS_WIDTH,
+        height: CANVAS_HEIGHT,
+      }).getContext('2d')
+    }
+    const from = fitted ? grid.current : null
+    const own = cel ? density : 1
+    const [w, h] = from ? [wide, high] : [CANVAS_WIDTH * own, CANVAS_HEIGHT * own]
     // Change the backing store immediately before paint. This resets the
     // transform to identity. CSS size and input coordinates never change.
-    if (ctx.canvas && ctx.canvas.width !== CANVAS_WIDTH * density) {
-      ctx.canvas.width = CANVAS_WIDTH * density
-      ctx.canvas.height = CANVAS_HEIGHT * density
+    if (ctx.canvas && (ctx.canvas.width !== w || ctx.canvas.height !== h)) {
+      ctx.canvas.width = w
+      ctx.canvas.height = h
     }
-    if (density !== 1) ctx.setTransform(density, 0, 0, density, 0, 0)
+    if (from) {
+      const show = () => showGrid(ctx, from.canvas)
+      executeDrawCommands(from, commands, frame.tick, scale, { ctx, row: exact, show })
+      return
+    }
+    if (own !== 1) ctx.setTransform(own, 0, 0, own, 0, 0)
     executeDrawCommands(ctx, commands, frame.tick, scale)
   })
 
@@ -155,8 +187,8 @@ export function GameScreen({
   // the element's layout box matches its visible size. Using `transform: scale`
   // on top of flex-centering overflows the viewport because flex positions the
   // pre-transform box and the scaled content extends past it.
-  const displayWidth = CANVAS_WIDTH * scale
-  const displayHeight = CANVAS_HEIGHT * scale
+  const displayWidth = wide / ratio
+  const displayHeight = high / ratio
 
   const banner = chapterBanner(state)
   // A named save replaces the generic award. Older snapshots still carry

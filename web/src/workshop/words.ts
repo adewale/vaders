@@ -105,13 +105,13 @@ export const WORDS: Lines[] = [
     source: { browser: 'web/src/components/LaunchScreen.tsx', terminal: 'client/src/components/LaunchScreen.tsx' },
     list: [
       both('First choice', 'SOLO GAME'),
-      both('Its explanation', 'Start immediately, 3 lives'),
+      both('First choice, explained', 'Start immediately, 3 lives'),
       both('Second choice', 'CREATE ROOM'),
-      both('Its explanation', 'Get room code to share with friends'),
+      both('Second choice, explained', 'Get room code to share with friends'),
       both('Third choice', 'JOIN ROOM'),
-      both('Its explanation', 'Enter a room code'),
+      both('Third choice, explained', 'Enter a room code'),
       both('Fourth choice', 'MATCHMAKING'),
-      both('Its explanation', 'Auto-join an open game'),
+      both('Fourth choice, explained', 'Auto-join an open game'),
     ],
   },
   {
@@ -133,12 +133,12 @@ export const WORDS: Lines[] = [
   },
   {
     id: 'words-forfeit',
-    title: 'Leaving a team match',
+    title: 'Forfeit box',
     source: { browser: 'web/src/components/ForfeitDialog.tsx', terminal: 'client/src/components/TeamControls.tsx' },
     list: [
-      both('The question', 'End game for everyone?'),
-      { when: 'The explanation', browser: 'Your team will lose this match. Choose Leave to let them play on.' },
-      { when: 'Carry on', browser: 'Cancel', terminal: '[Enter/Esc] Cancel' },
+      both('Forfeit box heading', 'End game for everyone?'),
+      { when: 'Forfeit box explanation', browser: 'Your team will lose this match. Choose Leave to let them play on.' },
+      { when: 'Stay in the match', browser: 'Cancel', terminal: '[Enter/Esc] Cancel' },
       { when: 'Go alone', browser: 'Leave', terminal: '[L] Leave to main menu' },
       { when: 'End it', browser: 'End game for everyone', terminal: '[Y] Yes, end for everyone' },
     ],
@@ -148,18 +148,18 @@ export const WORDS: Lines[] = [
     title: 'Results',
     source: { browser: 'web/src/components/GameOverScreen.tsx', terminal: 'client/src/components/GameOverScreen.tsx' },
     list: [
-      both('Heading', 'GAME OVER'),
-      both('Heading for a win, never seen in play', 'VICTORY'),
-      { when: 'The total', browser: 'Score: {6420}', terminal: 'Final Score: {6420}' },
+      both('Results heading', 'GAME OVER'),
+      both('Results heading for a win, never seen in play', 'VICTORY'),
+      { when: 'Score', browser: 'Score: {6420}', terminal: 'Final Score: {6420}' },
       { when: 'How far you got, Cel', browser: 'Wave {5}' },
       { when: 'How far you got, elsewhere', browser: 'Wave reached: {5}', terminal: 'Wave Reached: {5}' },
       { when: 'Your aliens, Cel', browser: 'Your kills {61}' },
       { when: 'Your aliens, elsewhere', browser: 'Aliens destroyed this run: {61}' },
-      { when: 'The table', browser: 'MATCH SCOREBOARD', terminal: 'Player Stats:' },
+      { when: 'Scoreboard heading', browser: 'MATCH SCOREBOARD', terminal: 'Player Stats:' },
       both('Play again alone', 'Play Again'),
       { when: 'Ask for a rematch', browser: 'Rematch', terminal: 'Vote for Rematch' },
       { when: 'Take it back', browser: 'Withdraw vote', terminal: 'Withdraw Vote' },
-      { when: 'The count', browser: 'Rematch votes {2}/{4}', terminal: 'Rematch votes: {2}/{4}' },
+      { when: 'Rematch votes', browser: 'Rematch votes {2}/{4}', terminal: 'Rematch votes: {2}/{4}' },
       {
         when: 'How voting works',
         browser: 'Everyone who stays must vote, then ready up in this lobby.',
@@ -211,7 +211,7 @@ export const WORDS: Lines[] = [
       { when: 'The phone is turned upright', browser: 'Your game is paused.' },
       { when: 'Give up a team match', browser: 'Forfeit for all' },
       { when: 'Give up alone', browser: 'Forfeit' },
-      { when: 'Carry on', browser: 'Resume' },
+      { when: 'Close the menu', browser: 'Resume' },
     ],
   },
   {
@@ -237,7 +237,7 @@ export const WORDS: Lines[] = [
       { when: 'Joining', browser: 'Connecting...', terminal: 'Connecting to server...' },
       { when: 'The link dropped', browser: 'Connection lost. Reconnecting...', terminal: 'Reconnecting...' },
       { when: 'The link dropped, not trying', browser: 'Connection lost.' },
-      { when: 'The way out', browser: 'Back to Menu' },
+      { when: 'Go back to the menu', browser: 'Back to Menu' },
     ],
   },
   {
@@ -275,8 +275,8 @@ export const WORDS: Lines[] = [
     title: 'A fault in the game',
     source: { browser: 'web/src/components/ErrorBoundary.tsx' },
     list: [
-      { when: 'Heading', browser: 'Something went wrong' },
-      { when: 'Explanation', browser: 'The {Game} screen crashed. This is a bug — please reload the page.' },
+      { when: 'Crash heading', browser: 'Something went wrong' },
+      { when: 'Crash message', browser: 'The {Game} screen crashed. This is a bug — please reload the page.' },
     ],
   },
   {
@@ -286,8 +286,8 @@ export const WORDS: Lines[] = [
     source: { browser: 'web/src/components/PauseOverlay.tsx', terminal: 'client/src/components/PausePanel.tsx' },
     list: [
       both('P, help, or looking away', 'PAUSED'),
-      { when: 'Carry on', browser: 'Resume', terminal: 'Resume' },
-      { when: 'The way out', browser: 'Leave', terminal: 'End' },
+      { when: 'End the pause', browser: 'Resume', terminal: 'Resume' },
+      { when: 'Leave the paused match', browser: 'Leave', terminal: 'End' },
     ],
   },
 ]

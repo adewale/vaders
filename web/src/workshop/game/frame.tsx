@@ -9,16 +9,20 @@ import { getScaledConfig } from '../../../../worker/src/game/scaling'
 import page from '../../../index.html?raw'
 import { drawnState } from '../../renderer/canvasRenderer'
 import { frameAt } from '../../router'
-import { drawBoxes, gliding } from './boxes'
+import { board, clean, drawBoxes, gliding } from './boxes'
+import { findPart, matchParts, onTop, type Part, partAt, partId, screenParts } from './parts'
+import { drawPlate, drawSpotlight } from './tags'
 import { ME, running } from './room'
 import { createScene } from './scene'
 import { DEVICES, screenById } from './screens'
 import { knobs, live, localSocket } from './socket'
+import { slug } from '../slug'
 import { type Finger, trickById } from './tricks'
-import { type FromFrame, planFromHash, type ToFrame } from './talk'
+import { type FromFrame, type Names, planFromHash, type ToFrame } from './talk'
 
 const plan = planFromHash(location.hash)
 const screen = plan.screen ? screenById(plan.screen) : undefined
+const root = document.getElementById('root')!
 const tell = (message: FromFrame) => window.parent.postMessage(message, '*')
 
 // ─── A Room Instead of the Network ───────────────────────────────────────────
@@ -191,7 +195,6 @@ function aim() {
 
 // ─── The Clock ───────────────────────────────────────────────────────────────
 
-let ticks = 0
 // How smoothly the game draws, over the last second.
 const drawn: number[] = []
 requestAnimationFrame(function watch(now) {
@@ -204,12 +207,13 @@ const slowest = () => Math.round(Math.max(0, ...drawn.slice(1).map((t, i) => t -
 // The room here sends more than the real one, so weigh what that would send.
 let weight = 0
 const weigh = (state: GameState) => {
-  if (ticks % 15 === 0 || !weight) weight = JSON.stringify(packSync(compactSync(state))).length
+  if (state.tick % 15 === 0 || !weight) weight = JSON.stringify(packSync(compactSync(state))).length
   return Math.round((weight * 1000) / DEFAULT_CONFIG.tickIntervalMs)
 }
 
 function report() {
-  const pace = { frames: drawn.length, wait: slowest(), ticks, lost: live.room?.lost ?? 0 }
+  const { ticks = 0, lost = 0 } = live.room ?? {}
+  const pace = { frames: drawn.length, wait: slowest(), ticks, lost }
   const state = live.room?.state
   if (!state) {
     return tell({ report: { status: 'menu', wave: 0, aliens: 0, shots: 0, lives: 0, score: 0, data: 0, ...pace } })
@@ -236,13 +240,14 @@ function tick() {
   if (!room || !running(room.state)) return
   fly()
   room.tick(knobs.speed || 1)
-  ticks++
   report()
 }
+
+let opened = false
 if (!screen && !plan.feel) {
   let due = performance.now()
   const beat = () => {
-    if (knobs.speed) tick()
+    if (opened && knobs.speed) tick()
     const wait = DEFAULT_CONFIG.tickIntervalMs / (knobs.speed || 1)
     const now = performance.now()
     due = Math.max(due + wait, now)
@@ -254,20 +259,165 @@ if (!screen && !plan.feel) {
 
 const overlay = document.createElement('canvas')
 overlay.id = 'boxes'
-overlay.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9'
-function paintBoxes() {
-  if (!knobs.boxes) return overlay.remove()
-  if (!overlay.isConnected) document.body.append(overlay)
-  const drawn = drawnState()
-  drawBoxes(overlay, drawn && gliding(drawn.prevState, drawn.state, drawn.lerpT), !!knobs.feel)
+overlay.style.cssText =
+  'position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:none;pointer-events:none;z-index:9'
+let parts: Part[] = []
+let pageParts: Part[] = []
+let dialog: Element | null = null
+let pointer: [x: number, y: number] | undefined
+function nameInMatch(state: GameState): Part[] {
+  const at = board(state)
+  if (!at || onTop(root)) return []
+  const seen = {
+    before: live.room?.past[0],
+    look: knobs.look ?? plan.look,
+    small: at.cell < 6, // As in `canvasRenderer.ts`, where a cell is 8 wide at full size.
+  }
+  return matchParts(state, seen).map(({ box: [x, y, w, h], ...part }) => ({
+    ...part,
+    box: [at.left + x * at.cell, at.top + y * at.row, w * at.cell, h * at.row],
+  }))
 }
-// Right after the game draws, so the boxes are never a picture behind.
+/** What was clicked last. A link only knows its name, and there can be many of those. */
+let clicked: Part | undefined
+const isMarked = () =>
+  knobs.mark ? findPart(parts, clicked && slug(clicked.name) === knobs.mark ? partId(clicked) : knobs.mark) : undefined
+/** The game's own buttons still work while it runs. */
+const picking = (e?: Event) =>
+  knobs.names && (!!screen || !knobs.speed || !(e?.target as Element | undefined)?.closest?.('[data-action]'))
+
+let told = ''
+/** What the page needs for its margins and its caption. */
+function tellNames(pointed?: Part, marked?: Part) {
+  const { innerWidth: w, innerHeight: h } = window
+  const names: Names = {
+    pointed: pointed?.name,
+    marked: marked?.name,
+    of: marked?.of,
+    aside: screen
+      ? parts
+          .filter((part, i) => part.aside && parts.findIndex((other) => other.name === part.name) === i)
+          .map(({ name, of, box }) => ({ name, of, box: [box[0] / w, box[1] / h, box[2] / w, box[3] / h] }))
+      : [],
+  }
+  const now = JSON.stringify(names, (_, value) => (typeof value === 'number' ? Math.round(value * 1000) / 1000 : value))
+  if (now === told) return
+  told = now
+  tell({ names })
+}
+
 const nextFrame = window.requestAnimationFrame.bind(window)
+/** How dark it is around the thing in the light, and how dark it is getting. */
+let depth = 0
+let light: Part | undefined
+let easing = false
+function ease(to: number) {
+  if (knobs.calm || Math.abs(to - depth) < 0.02) depth = to
+  else depth += (to - depth) * 0.3
+  if (depth === to || easing) return
+  easing = true
+  nextFrame(() => {
+    easing = false
+    paintOver()
+  })
+}
+
+/** Between two aliens, whichever is closer. */
+function nearby(x: number, y: number): Part | undefined {
+  let [best, least]: [Part | undefined, number] = [undefined, 1]
+  for (const part of parts) {
+    if (!part.ranked) continue
+    const [left, top, w, h] = part.box
+    const away = Math.max(Math.abs(x - left - w / 2) / (w * 0.75), Math.abs(y - top - h / 2) / h)
+    if (away < least) [best, least] = [part, away]
+  }
+  return best
+}
+/** The light stays on while the mouse crosses a gap, so the picture never flashes. */
+const LINGER = 260
+let last: { id: string; at: number } | undefined
+function steady(part?: Part) {
+  const [, , w, h] = part?.box ?? [0, 0, 0, 0]
+  const sky = w * h > window.innerWidth * window.innerHeight * 0.85
+  const now = performance.now()
+  if (part && !sky) last = { id: partId(part), at: now }
+  else if (last && now - last.at < LINGER) return last.id
+  return part && partId(part)
+}
+
+function paintOver() {
+  if (!knobs.boxes && !knobs.names && !knobs.mark) return overlay.remove()
+  if (!overlay.isConnected) {
+    document.body.append(overlay)
+    overlay.showPopover()
+  }
+  const ctx = clean(overlay)
+  if (!ctx) return
+  const drawn = drawnState()
+  const inMatch = !!document.querySelector('[data-testid="game-canvas"]')
+  const state = inMatch && drawn ? gliding(drawn.prevState, drawn.state, drawn.lerpT) : undefined
+  if (state && knobs.boxes) drawBoxes(ctx, state, !!knobs.feel)
+  if (!knobs.names && !knobs.mark) return
+  // What the page draws lies over the match.
+  parts = [...(state ? nameInMatch(state) : []), ...pageParts]
+  const over = picking() ? (pointer ? steady(partAt(parts, ...pointer) ?? nearby(...pointer)) : knobs.point) : undefined
+  const [pointed, marked] = [findPart(parts, over), isMarked()]
+  const scale = knobs.scale || 1
+  const lit = pointed ?? marked
+  // A running match needs all of its light.
+  const dim = !!lit && (!!screen || !knobs.speed)
+  if (dim) light = lit
+  ease(dim ? (lit === marked ? 0.68 : 0.36) : 0)
+  if (light && depth) drawSpotlight(ctx, light, scale, depth)
+  if (lit && !(knobs.margins && lit.aside) && !(knobs.quiet && !pointer)) drawPlate(ctx, lit, scale, lit === marked)
+  tellNames(pointed, marked)
+}
+/** A page changes without telling anyone, and more slowly than a match. */
+function lookAgain() {
+  if (!knobs.names && !knobs.mark) return
+  pageParts = screenParts(root)
+  // The game's own dialogs open above everything else. This has to go above them.
+  if (dialog !== onTop(root)) {
+    dialog = onTop(root)
+    overlay.remove()
+  }
+  document.documentElement.style.cursor = picking() ? 'pointer' : ''
+  paintOver()
+}
+setInterval(lookAgain, 150)
+overlay.popover = 'manual'
+
+// While something can be picked, the game must not hear the mouse. A dialog would keep
+// clicks from an element above it, so listen before anything else does.
+for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click'] as const) {
+  window.addEventListener(
+    type,
+    (e) => {
+      if (!picking(e) || !e.isTrusted) return
+      e.stopImmediatePropagation()
+      if (type !== 'click') return
+      e.preventDefault()
+      const { clientX, clientY } = e as MouseEvent
+      const part = partAt(parts, clientX, clientY) ?? nearby(clientX, clientY)
+      const was = isMarked()
+      clicked = part && was && partId(part) === partId(was) ? undefined : part
+      tell({ picked: clicked && { name: clicked.name, id: slug(clicked.name), of: clicked.of } })
+    },
+    true,
+  )
+}
+const pointAt = (to?: [number, number]) => {
+  pointer = to
+  if (picking()) paintOver()
+}
+window.addEventListener('pointermove', (e) => pointAt([e.clientX, e.clientY]), true)
+document.documentElement.addEventListener('pointerleave', () => pointAt())
+// Right after the game draws, so the boxes are never a picture behind.
 window.requestAnimationFrame = (draw) =>
   nextFrame((now) => {
     const was = drawnState()
     draw(now)
-    if (knobs.boxes && drawnState() !== was) paintBoxes()
+    if ((knobs.boxes || knobs.names || knobs.mark) && drawnState() !== was) paintOver()
   })
 
 window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => {
@@ -280,9 +430,13 @@ window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => 
       aim()
     }
     const { look, calm, endless, repeat, wave, skill } = knobs
-    if (live.room) live.room.match = { ...live.room.match, endless, repeat, wave, skill }
+    if (live.room) {
+      live.room.match = { ...live.room.match, endless, repeat, wave, skill }
+    }
     if (was.autopilot && !knobs.autopilot) letGo()
-    if (knobs.boxes !== was.boxes || look !== was.look) paintBoxes()
+    paintOver()
+    lookAgain()
+    opened = true
     if (knobs.sound !== was.sound) listen()
     if (look !== was.look) {
       kept.set(STYLE, look)
@@ -317,7 +471,6 @@ async function until(shown: () => boolean, ms = 8000) {
   for (let waited = 0; waited < ms && !shown(); waited += 30) await pause(30)
   return shown()
 }
-const root = document.getElementById('root')!
 function says(text: string) {
   const labels = [...document.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label'))
   return `${document.body.innerText} ${labels.join(' ')}`.toLowerCase().includes(text.toLowerCase())
@@ -329,13 +482,17 @@ void import('../../App').then(async ({ App }) => {
   if (plan.calm) calmStyles()
   // A match is up once it has a board and has drawn on it.
   const inMatch = !screen || screen.state?.().status === 'playing'
-  if (inMatch && !screen?.trouble) await until(() => !!root.querySelector('canvas'))
+  if (inMatch && !screen?.trouble) await until(() => !!root.querySelector('canvas, .device-prompt'))
   await pause(80)
   let shown = !screen?.press && !screen?.shows
   // A key can come before the game listens for it.
   for (let i = 0; i < 6 && !shown; i++) {
     for (const key of screen?.press ?? []) press(key)
-    shown = await until(() => says(screen?.shows ?? ''), screen?.press ? 600 : 8000)
+    // A window of the wrong shape says so instead.
+    shown = await until(
+      () => says(screen?.shows ?? '') || !!root.querySelector('.device-prompt'),
+      screen?.press ? 600 : 8000,
+    )
     if (!screen?.press) break
   }
   if (screen?.hold && plan.look === 'cel') {

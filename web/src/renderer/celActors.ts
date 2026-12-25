@@ -1,6 +1,7 @@
 import layout from '../../../art/cel/actors.json'
 import sheetUrl from '../../../art/cel/actors.png'
 import type { AlienEntity, PlayerSlot } from '../../../shared/types'
+import { decodeImage } from './decodeImage'
 
 const { tileWidth, tileHeight, columns, rows, aliens, capturing, pilots, flagship, reactor, saucer } = layout
 
@@ -60,7 +61,10 @@ export function celSaucer(tick: number): CelActor {
   return tiles[saucer[Math.floor(tick / 3) % saucer.length]]
 }
 
-let sheet: HTMLImageElement | HTMLCanvasElement | OffscreenCanvas | undefined
+type Sheet = HTMLImageElement | HTMLCanvasElement | OffscreenCanvas
+let sheet: Sheet | undefined
+/** The same drawings, `grain` times the size, for dense screens and the workshop's close-ups. */
+let large: { sheet: Sheet; bare: HTMLImageElement; grain: number } | undefined
 const joined = new Set([...flagship, ...reactor])
 const seamless = new Set([...joined].map((index) => tiles[index]))
 // Scaling reads a little past the edge of a tile, which would pick up a hairline
@@ -70,7 +74,7 @@ const spaced = (at: number, size: number) => at + GUTTER * (2 * (at / size) + 1)
 
 /** Where an actor's tile starts on the sheet in use. The plain image has no gutters. */
 function origin({ sx, sy }: CelActor, image: CanvasImageSource): [number, number] {
-  return image === bare ? [sx, sy] : [spaced(sx, tileWidth), spaced(sy, tileHeight)]
+  return image === bare || image === large?.bare ? [sx, sy] : [spaced(sx, tileWidth), spaced(sy, tileHeight)]
 }
 // The drawings before their rim, which is cut flat at the edge of a tile.
 let bare: HTMLImageElement | undefined
@@ -89,18 +93,33 @@ export function preloadCelActors(): Promise<void> {
   return loading
 }
 
+/** A complete sheet, and how many times larger than the usual one it is. */
+async function decode(url: string): Promise<[image: HTMLImageElement, grain: number] | undefined> {
+  const image = await decodeImage(url)
+  const grain = image.naturalWidth / (columns * tileWidth)
+  return grain >= 1 && image.naturalHeight === rows * tileHeight * grain ? [image, grain] : undefined
+}
+
 async function decodeSheet(): Promise<void> {
   try {
-    const image = new Image()
-    image.src = sheetUrl
-    await image.decode()
-    if (image.naturalWidth === columns * tileWidth && image.naturalHeight === rows * tileHeight) {
-      bare = image
-      sheet = image
-      sheet = rimmed(image) ?? image
-    }
+    const [image] = (await decode(sheetUrl)) ?? []
+    if (!image) return
+    bare = image
+    sheet = image
+    sheet = rimmed(image, 1) ?? image
   } catch {
     // A later preload can retry after a failed or interrupted download.
+  }
+}
+
+/** Use a larger sheet wherever an actor is drawn larger than its tile. Without it, all is as before. */
+export async function preloadLargeCelActors(url: string): Promise<void> {
+  if (large || typeof Image === 'undefined') return
+  try {
+    const [image, grain] = (await decode(url)) ?? []
+    if (image && grain) large = { sheet: rimmed(image, grain) ?? image, bare: image, grain }
+  } catch {
+    // The usual sheet will do.
   }
 }
 
@@ -109,72 +128,98 @@ async function decodeSheet(): Promise<void> {
 const RIM = '#5b63b4'
 const RIM_WIDTH = 1.7
 
-function rimmed(image: HTMLImageElement): OffscreenCanvas | undefined {
+function rimmed(image: HTMLImageElement, grain: number): OffscreenCanvas | undefined {
   if (typeof OffscreenCanvas !== 'function') return
-  const { naturalWidth: width, naturalHeight: height } = image
-  // One tile at a time, or a shifted copy drags in the edge of the next drawing.
-  const shadow = new OffscreenCanvas(tileWidth, tileHeight).getContext('2d')
-  const out = new OffscreenCanvas(width + 2 * GUTTER * columns, height + 2 * GUTTER * rows).getContext('2d')
+  const width = columns * (tileWidth + 2 * GUTTER)
+  const height = rows * (tileHeight + 2 * GUTTER)
+  // All outlines go on one sheet that is drawn only once. WebKit can still be
+  // looking at a canvas after it was drawn over for the next tile.
+  const [out, shadow] = [0, 0].map(() => new OffscreenCanvas(width * grain, height * grain).getContext('2d'))
   if (!shadow || !out || !('drawImage' in out)) return
+  out.scale(grain, grain)
+  shadow.scale(grain, grain)
+  const copy = (
+    to: OffscreenCanvasRenderingContext2D,
+    [x, y, w, h]: [number, number, number, number],
+    left: number,
+    top: number,
+    wide = w,
+  ) => to.drawImage(image, x * grain, y * grain, w * grain, h * grain, left, top, wide, h)
+  const place = (index: number): [x: number, y: number, left: number, top: number] => {
+    const { sx, sy } = tiles[index]
+    return [sx, sy, spaced(sx, tileWidth), spaced(sy, tileHeight)]
+  }
+  out.save()
+  out.beginPath()
+  for (let index = 0; index < tiles.length; index++) {
+    // The flagship's sections meet edge to edge, so a rim would draw seams.
+    if (joined.has(index)) continue
+    const [x, y, left, top] = place(index)
+    copy(shadow, [x, y, tileWidth, tileHeight], left, top)
+    out.rect(left, top, tileWidth, tileHeight)
+  }
+  shadow.globalCompositeOperation = 'source-in'
   shadow.fillStyle = RIM
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < columns; col++) {
-      // The flagship's sections meet edge to edge, so a rim would draw seams.
-      const [x, y] = [col * tileWidth, row * tileHeight]
-      const [left, top] = [spaced(x, tileWidth), spaced(y, tileHeight)]
-      out.save()
-      out.beginPath()
-      out.rect(left, top, tileWidth, tileHeight)
-      out.clip()
-      if (!joined.has(row * columns + col)) {
-        shadow.globalCompositeOperation = 'copy'
-        shadow.drawImage(image, x, y, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
-        shadow.globalCompositeOperation = 'source-in'
-        shadow.fillRect(0, 0, tileWidth, tileHeight)
-        for (let i = 0; i < 12; i++) {
-          const turn = (i * Math.PI) / 6
-          const [dx, dy] = [Math.cos(turn) * RIM_WIDTH, Math.sin(turn) * RIM_WIDTH]
-          out.drawImage(shadow.canvas, left + dx, top + dy)
-        }
-      }
-      out.drawImage(image, x, y, tileWidth, tileHeight, left, top, tileWidth, tileHeight)
-      out.restore()
-      if (!joined.has(row * columns + col)) continue
-      // Carry the hull on into the gutters, so sections still meet without a gap.
-      out.drawImage(image, x, y, 1, tileHeight, left - GUTTER, top, GUTTER, tileHeight)
-      out.drawImage(image, x + tileWidth - 1, y, 1, tileHeight, left + tileWidth, top, GUTTER, tileHeight)
-    }
+  shadow.fillRect(0, 0, width, height)
+  out.clip()
+  const steps = 12 * grain
+  for (let i = 0; i < steps; i++) {
+    const turn = (i * 2 * Math.PI) / steps
+    out.drawImage(shadow.canvas, Math.cos(turn) * RIM_WIDTH, Math.sin(turn) * RIM_WIDTH, width, height)
+  }
+  out.restore()
+  for (let index = 0; index < tiles.length; index++) {
+    const [x, y, left, top] = place(index)
+    copy(out, [x, y, tileWidth, tileHeight], left, top)
+    if (!joined.has(index)) continue
+    // Carry the hull on into the gutters, so sections still meet without a gap.
+    const edge = 1 / grain
+    copy(out, [x, y, edge, tileHeight], left - GUTTER, top, GUTTER)
+    copy(out, [x + tileWidth - edge, y, edge, tileHeight], left + tileWidth, top, GUTTER)
   }
   return out.canvas
 }
 
 type TileCanvas = OffscreenCanvas | HTMLCanvasElement
-const tints = new WeakMap<CelActor, Map<number, TileCanvas>>()
+const tints = new WeakMap<CelActor, Map<string, TileCanvas>>()
 
-function makeCanvas(): TileCanvas {
-  if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(tileWidth, tileHeight)
+function makeCanvas(grain: number): TileCanvas {
+  const [width, height] = [tileWidth * grain, tileHeight * grain]
+  if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(width, height)
   const canvas = document.createElement('canvas')
-  canvas.width = tileWidth
-  canvas.height = tileHeight
+  canvas.width = width
+  canvas.height = height
   return canvas
+}
+const grainOf = (image: CanvasImageSource) => (image === large?.sheet || image === large?.bare ? large.grain : 1)
+
+/** The large sheet if there is one and this picture needs it. A sheet much too large would look rough. */
+function finer(ctx: CanvasRenderingContext2D, width: number) {
+  if (!large) return
+  const { a, b } = ctx.getTransform()
+  return width * Math.hypot(a, b) > tileWidth * 1.1 ? large : undefined
 }
 
 // Source-atop preserves antialiased edges and applies the caller's alpha
 // just once. Cache both alternating shield strengths for each pilot pose.
 function flashed(image: CanvasImageSource, actor: CelActor, strength: number) {
-  const variants = tints.get(actor) ?? new Map<number, TileCanvas>()
-  const cached = variants.get(strength)
+  const variants = tints.get(actor) ?? new Map<string, TileCanvas>()
+  const grain = grainOf(image)
+  const key = `${strength} ${grain}`
+  const cached = variants.get(key)
   if (cached) return cached
-  const canvas = makeCanvas()
+  const canvas = makeCanvas(grain)
+  const { width, height } = canvas
   const ctx = canvas.getContext('2d')
   if (!ctx || !('drawImage' in ctx)) return
-  ctx.drawImage(image, ...origin(actor, image), tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
+  const [left, top] = origin(actor, image)
+  ctx.drawImage(image, left * grain, top * grain, width, height, 0, 0, width, height)
   ctx.globalCompositeOperation = 'source-atop'
   ctx.globalAlpha = strength
   ctx.fillStyle = '#fff'
-  ctx.fillRect(0, 0, tileWidth, tileHeight)
+  ctx.fillRect(0, 0, width, height)
   if (variants.size >= 2) variants.clear()
-  variants.set(strength, canvas)
+  variants.set(key, canvas)
   tints.set(actor, variants)
   return canvas
 }
@@ -189,9 +234,10 @@ export function drawCelActor(
   flash = 0,
 ): void {
   if (!sheet) return
+  const { sheet: image, grain } = finer(ctx, width) ?? { sheet, grain: 1 }
   if (flash > 0) {
     try {
-      const tint = flashed(sheet, actor, Math.min(1, flash))
+      const tint = flashed(image, actor, Math.min(1, flash))
       if (tint) {
         ctx.drawImage(tint, x, y, width, height)
         return
@@ -203,9 +249,10 @@ export function drawCelActor(
   try {
     // Without gutters, sample just inside the tile instead. The flagship's
     // sections run to their edges, so they need all of it.
-    const inset = sheet !== bare || seamless.has(actor) ? 0 : 0.5
-    const [left, top] = origin(actor, sheet)
-    ctx.drawImage(sheet, left + inset, top + inset, tileWidth - 2 * inset, tileHeight - 2 * inset, x, y, width, height)
+    const inset = image !== bare || seamless.has(actor) ? 0 : 0.5
+    const [left, top] = origin(actor, image).map((at) => (at + inset) * grain)
+    const [wide, high] = [tileWidth, tileHeight].map((size) => (size - 2 * inset) * grain)
+    ctx.drawImage(image, left, top, wide, high, x, y, width, height)
   } catch {
     // An unusable image must not break the game loop. Revert to bitmaps next frame.
     sheet = undefined
@@ -245,16 +292,18 @@ const shapes = new Map<string, TileCanvas>()
 
 /** The actor's outline filled with one flat colour. There are only a few players, so keep them all. */
 function shape(image: CanvasImageSource, actor: CelActor, color: string) {
-  const key = `${actor.sx},${actor.sy},${color}`
+  const grain = grainOf(image)
+  const key = `${actor.sx},${actor.sy},${color},${grain}`
   const cached = shapes.get(key)
   if (cached) return cached
-  const canvas = makeCanvas()
+  const canvas = makeCanvas(grain)
+  const { width, height } = canvas
   const ctx = canvas.getContext('2d')
   if (!ctx || !('drawImage' in ctx)) return
-  ctx.drawImage(image, actor.sx, actor.sy, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight)
+  ctx.drawImage(image, actor.sx * grain, actor.sy * grain, width, height, 0, 0, width, height)
   ctx.globalCompositeOperation = 'source-in'
   ctx.fillStyle = color
-  ctx.fillRect(0, 0, tileWidth, tileHeight)
+  ctx.fillRect(0, 0, width, height)
   shapes.set(key, canvas)
   return canvas
 }
@@ -276,7 +325,7 @@ export function drawCelHalo(
       ['#100e25', reach + RIM_WIDTH / 2 + 1.4],
       [color, reach + RIM_WIDTH / 2],
     ] as const) {
-      const solid = shape(bare, actor, tint)
+      const solid = shape(finer(ctx, width)?.bare ?? bare, actor, tint)
       if (!solid) return
       // Wide rings need closer steps, or their edge scallops.
       const steps = r > 6 ? 48 : 24

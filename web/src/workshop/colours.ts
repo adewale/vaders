@@ -77,7 +77,7 @@ export interface Palette {
   compare?: boolean
 }
 
-const CEL_SKY = { name: 'the Cel sky', hex: '#2c2a63' }
+export const CEL_SKY = { name: 'the Cel sky', hex: '#2c2a63' }
 const SPACE = { name: 'black', hex: '#000000' }
 const cap = (text: string) => text[0].toUpperCase() + text.slice(1)
 const SLOTS = [1, 2, 3, 4] as const
@@ -129,18 +129,18 @@ export const PALETTES: Palette[] = [
     compare: true,
   },
   {
-    id: 'colours-shelters',
-    short: 'Shots and shelters',
-    title: 'Shots and shelters, Classic and terminal',
-    note: 'A shelter changes colour with each hit it takes.',
+    id: 'colours-barriers',
+    short: 'Shots and barriers',
+    title: 'Shots and barriers, Classic and terminal',
+    note: 'A barrier changes colour with each hit it takes.',
     ground: SPACE,
     list: [
-      { name: 'Your shot', hex: COLORS.bullet.player },
+      { name: 'Player shot', hex: COLORS.bullet.player },
       { name: 'Alien shot', hex: COLORS.bullet.alien },
-      { name: 'Shelter, whole', hex: COLORS.barrier[4] },
-      { name: 'Hit once', hex: COLORS.barrier[3] },
-      { name: 'Hit twice', hex: COLORS.barrier[2] },
-      { name: 'Nearly gone', hex: COLORS.barrier[1] },
+      { name: 'Barrier, undamaged', hex: COLORS.barrier[4] },
+      { name: 'Barrier, hit once', hex: COLORS.barrier[3] },
+      { name: 'Barrier, hit twice', hex: COLORS.barrier[2] },
+      { name: 'Barrier, nearly gone', hex: COLORS.barrier[1] },
     ],
   },
   {

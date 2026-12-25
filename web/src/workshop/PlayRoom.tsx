@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { chapterWave, waveBrief, waveTitle } from '../../../shared/chapter'
+import { titled } from './game/parts'
 import { CHAPTER_WAVES } from '../../../shared/types'
 import { Frame } from './Frame'
 import { BOX_INKS } from './game/boxes'
 import type { From, Match } from './game/room'
-import { type Knobs, type Plan, type Report, STRIKES, type Strike, type ToFrame } from './game/talk'
+import { type Knobs, type Picked, type Plan, type Report, STRIKES, type Strike, type ToFrame } from './game/talk'
 import { Pick, Tick } from './Pick'
+import { Caption } from './Plate'
 import { TICK } from './rules'
 
 export interface Setup {
@@ -19,6 +21,7 @@ export interface Setup {
   speed: number
   link: keyof typeof LINKS
   boxes: boolean
+  names: boolean
   autopilot: boolean
   sound: boolean
 }
@@ -31,6 +34,7 @@ export const SETUP: Setup = {
   speed: 1,
   link: 'none',
   boxes: false,
+  names: false,
   autopilot: true,
   sound: false,
 }
@@ -49,7 +53,7 @@ export const FROM: [From, string][] = [
 ]
 const waves = Array.from({ length: CHAPTER_WAVES }, (_, i) => i + 1)
 const sentence = (text: string) => text[0] + text.slice(1).toLowerCase()
-export const waveName = (wave: number) => sentence(waveTitle(wave)).replace('flagship', 'Flagship')
+export const waveName = (wave: number) => titled(waveTitle(wave))
 
 const STATUS: Record<string, string> = {
   playing: 'Playing',
@@ -114,11 +118,12 @@ function allowed(strike: Strike, report?: Report) {
 const typing = (at: EventTarget | null) => at instanceof Element && at.matches('input:not([type="checkbox"]), select')
 
 export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup) => void }) {
-  const { match, look, calm, speed, link, boxes, autopilot, sound } = setup
+  const { match, look, calm, speed, link, boxes, names, autopilot, sound } = setup
   const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches)
   const device = setup.device ?? (touch ? 'sideways' : 'desktop')
   const [full, setFull] = useState(false)
   const [latest, setLatest] = useState<{ of: string; report: Report }>()
+  const [picked, setPicked] = useState<Picked>()
   const send = useRef<(message: ToFrame) => void>(undefined)
   const room = useRef<HTMLElement>(null)
 
@@ -127,13 +132,30 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
   const opening = `${setup.turn} ${device}`
   /** A new game. */
   const setMatch = (over: Partial<Match>) => set({ turn: setup.turn + 1, match: { ...match, ...over } })
+  const setSpeed = (value: number) => set({ speed: value })
   // biome-ignore lint/correctness/useExhaustiveDependencies: a plan only says how a game starts
   const plan = useMemo((): Plan => ({ look, calm, device, match }), [opening])
+  const mark = names ? picked?.id : undefined
   const { lag, wobble } = LINKS[link]
   const { endless, repeat, skill } = match
   const knobs = useMemo(
-    (): Knobs => ({ look, calm, speed, lag, wobble, boxes, autopilot, sound, endless, repeat, skill, wave }),
-    [look, calm, speed, lag, wobble, boxes, autopilot, sound, endless, repeat, skill, wave],
+    (): Knobs => ({
+      look,
+      calm,
+      speed,
+      lag,
+      wobble,
+      boxes,
+      names,
+      mark,
+      autopilot,
+      sound,
+      endless,
+      repeat,
+      skill,
+      wave,
+    }),
+    [look, calm, speed, lag, wobble, boxes, names, mark, autopilot, sound, endless, repeat, skill, wave],
   )
   const report = latest?.of === opening ? latest.report : undefined
 
@@ -157,7 +179,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
     if (/^Arrow(Left|Right)$/.test(e.key) || /^[xmn?]$/.test(e.key) || (e.key === ' ' && e.target === document.body)) {
       if (!e.repeat) send.current?.({ key: e.key, down })
       e.preventDefault()
-    } else if (down && !e.repeat && e.key === 'p') set({ speed: speed ? 0 : 1 })
+    } else if (down && !e.repeat && e.key === 'p') setSpeed(speed ? 0 : 1)
     else if (down && e.key === '.' && !speed) step()
     else if (down && e.key === 'Escape') setFull(false)
   })
@@ -190,10 +212,11 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
             onReport={(fresh) => setLatest({ of: opening, report: fresh })}
             onTookOver={() => set({ autopilot: false })}
             onPressed={(what) => {
-              if (what === 'pause') set({ speed: speed ? 0 : 1 })
+              if (what === 'pause') setSpeed(speed ? 0 : 1)
               else if (what === 'step' && !speed) step()
               else if (what === 'escape') setFull(false)
             }}
+            onPicked={setPicked}
             onReady={ready}
           />
           {full && (
@@ -202,6 +225,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
             </button>
           )}
         </div>
+        {names && <Caption picked={picked} look={setup.look} />}
         <div className="deck">
           <Pick
             legend="Speed"
@@ -213,7 +237,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
               [0.5, '½×'],
               [1, '1×'],
             ]}
-            onPick={(value) => set({ speed: value })}
+            onPick={setSpeed}
           />
           <button type="button" disabled={speed > 0} onClick={step}>
             One step
@@ -229,6 +253,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
           <Tick name="Autopilot" on={autopilot} onChange={(value) => set({ autopilot: value })} />
           <Tick name="Sound" on={sound} onChange={(value) => set({ sound: value })} />
           <Tick name="Show where hits count" on={boxes} onChange={(value) => set({ boxes: value })} />
+          <Tick name="Show names" on={names} onChange={(value) => set({ names: value })} />
         </div>
         {boxes && (
           <p className="legend">
@@ -237,7 +262,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
                 ['alien', 'Alien'],
                 ['ship', 'Ship'],
                 ['shot', 'Shot'],
-                ['shelter', 'Shelter'],
+                ['barrier', 'Barrier'],
               ] as const
             ).map(([key, name]) => (
               <span key={key}>

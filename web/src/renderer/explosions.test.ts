@@ -68,8 +68,8 @@ describe('alien death fragments', () => {
     // With no survivors the current formation defaults to pose A.
     const dead = { ...prev, tick: prev.tick + 1, entities: [] }
     const impact = fragments(buildDrawCommands(dead, null, prev, 0.4))
-    expect(impact.length).toBeGreaterThanOrEqual(7)
-    expect(impact.length).toBeLessThanOrEqual(10)
+    expect(impact.length).toBeGreaterThanOrEqual(14)
+    expect(impact.length).toBeLessThanOrEqual(18)
     expect(new Set(impact.map((f) => [f.x, f.y].join(','))).size).toBe(impact.length)
     expect(new Set(impact.map((f) => f.fill))).toEqual(new Set(Object.values(live.gradientColors)))
     for (const f of impact) {
@@ -89,10 +89,11 @@ describe('alien death fragments', () => {
     spawn()
     const start = fragments(system.getDrawCalls(20))
     const later = fragments(system.getDrawCalls(26))
+    const last = fragments(system.getDrawCalls(34))
     expect(later.map((f) => f.fill)).toEqual(start.map((f) => f.fill))
     for (const [i, f] of later.entries()) {
       expect([f.x, f.y]).not.toEqual([start[i].x, start[i].y])
-      expect(f.alpha).toBeLessThan(start[i].alpha!)
+      expect(last[i].alpha).toBeLessThan(f.alpha!)
       expect(f).not.toHaveProperty('blur')
     }
     expect(kindsIn(system.getDrawCalls(26, true))).toEqual(new Set(['explosion-flash', 'explosion-fireball']))
@@ -160,6 +161,23 @@ describe('ExplosionSystem', () => {
       expect(call).not.toHaveProperty('blur')
       if (call.type === 'radial') expect(call.stops.every((s) => s.offset >= 0 && s.offset <= 1)).toBe(true)
     }
+  })
+
+  it('keeps debris bright until it has left the fireball, and makes the flagship’s blast larger', () => {
+    const at = (age: number, power?: number) => {
+      const sys = new ExplosionSystem()
+      const gradient = { bright: '#ff0000', dark: '#990000' }
+      sys.spawnAlien(10, 10, PIXEL_ART.crab.a, gradient, 0, power)
+      return sys.getDrawCalls(age)
+    }
+    const debris = (calls: DrawCommand[]) =>
+      calls.filter((c) => c.type === 'rect' && c.kind === 'explosion-debris') as { alpha: number }[]
+    expect(debris(at(8)).every((d) => d.alpha === 1)).toBe(true)
+    expect(debris(at(16)).every((d) => d.alpha < 0.2)).toBe(true)
+    const fire = (calls: DrawCommand[]) =>
+      calls.find((c) => c.type === 'radial' && c.kind === 'explosion-fireball') as { radius: number }
+    expect(fire(at(4, 2)).radius).toBeCloseTo(2 * fire(at(4)).radius)
+    expect(debris(at(4, 2)).length).toBeGreaterThan(debris(at(4)).length)
   })
 
   it('does not reroll smoke and embers as debris expires', () => {

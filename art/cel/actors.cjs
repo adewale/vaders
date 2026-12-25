@@ -1,5 +1,7 @@
 // Run "node art/cel/actors.cjs" with @napi-rs/canvas (0.1.100) available
 // to Node. Add --check to verify the checked-in PNG without writing it.
+// Add --double or --large for the same drawings at two or four times the size,
+// as a WebP. The game uses the first on dense screens, the workshop the second.
 // Everything needed from the original film.cjs is here beside the sheet.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -12,18 +14,21 @@ const flagship = require('./actorsFlagship.cjs')
 const { bounds, liveries } = require('./actorsBounds.cjs')
 const layout = require('./actors.json')
 
-const { tileWidth: width, tileHeight: height, columns, rows } = layout
+const size = ['double', 'large'].find((name) => process.argv.includes(`--${name}`))
+const grain = { double: 2, large: 4 }[size] ?? 1
+const { columns, rows } = layout
+const [width, height] = [layout.tileWidth * grain, layout.tileHeight * grain]
 const sheet = createCanvas(width * columns, height * rows)
 const output = sheet.getContext('2d')
 const used = new Set()
 
-// Two exact 2:1 reductions average the ink over each output pixel before
+// Exact 2:1 reductions average the ink over each output pixel before
 // the browser samples it at either 112x64 or 56x32.
 function bake(span, draw) {
   const w = width * span
   const canvas = createCanvas(w * 4, height * 4)
   const ctx = canvas.getContext('2d')
-  ctx.scale(4, 4)
+  ctx.scale(4 * grain, 4 * grain)
   draw(makeBrush(ctx))
   const half = createCanvas(w * 2, height * 2)
   half.getContext('2d').drawImage(canvas, 0, 0, w * 2, height * 2)
@@ -68,8 +73,8 @@ function actor(index, name, frame, colors) {
   const [left, top, right, bottom] = bounds[name]
   const cel = bake(1, (brush) => {
     // Reserve a transparent pixel on each side for bilinear sampling.
-    const sx = (width - 2) / (right - left)
-    const sy = (height - 2) / (bottom - top)
+    const sx = (layout.tileWidth - 2) / (right - left)
+    const sy = (layout.tileHeight - 2) / (bottom - top)
     brush.place(1 - left * sx, 1 - top * sy, sx, 0, sy)
     const actors = { ...cast(brush), ...specials(brush) }
     const pose = frame ? 1 : -1
@@ -93,7 +98,7 @@ for (const [frame, index] of layout.saucer.entries()) actor(index, 'saucer', fra
 // drawing space, including the pixels on either side of each join.
 for (const [frame, index] of layout.reactor.entries()) {
   const hull = bake(5, (brush) => {
-    brush.place(width * 2.5, height / 2)
+    brush.place(layout.tileWidth * 2.5, layout.tileHeight / 2)
     flagship(brush, ((Math.PI / 2) * frame) / layout.reactor.length)
     brush.back()
   })
@@ -106,8 +111,9 @@ for (const [frame, index] of layout.reactor.entries()) {
 }
 
 assert.equal(used.size, columns * rows)
-const png = sheet.toBuffer('image/png')
-const file = path.join(__dirname, 'actors.png')
-if (process.argv.includes('--check')) assert(png.equals(fs.readFileSync(file)), 'Regenerate actors.png')
-else fs.writeFileSync(file, png)
-console.log(`${used.size} cels, ${sheet.width} × ${sheet.height}, ${png.length} bytes`)
+const name = size ? `actors-${size}.webp` : 'actors.png'
+const image = size ? sheet.toBuffer('image/webp', 90) : sheet.toBuffer('image/png')
+const file = path.join(__dirname, name)
+if (process.argv.includes('--check')) assert(image.equals(fs.readFileSync(file)), `Regenerate ${name}`)
+else fs.writeFileSync(file, image)
+console.log(`${used.size} cels, ${sheet.width} × ${sheet.height}, ${image.length} bytes`)

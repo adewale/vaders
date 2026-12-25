@@ -61,7 +61,7 @@ describe('Sounds and Graphics', () => {
     vi.stubGlobal('Path2D', function Path2D() {
       return accept
     })
-    for (const { id, views } of pictures.filter((p) => p.shape !== 'card')) {
+    for (const { id, views } of pictures.filter((p) => !/^(lettering|heroes|sky)-/.test(p.id))) {
       for (const view of views) {
         const ticks = view.loop ? [0, view.pose ?? 1, view.loop - 1, view.loop] : [0, 1, 40]
         for (const t of ticks) {

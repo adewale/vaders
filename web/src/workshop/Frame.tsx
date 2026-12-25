@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DEVICES } from './game/screens'
 import type { Beat } from './game/tricks'
-import { type FromFrame, type Knobs, type Plan, planToHash, type Report, type ToFrame } from './game/talk'
+import {
+  type FromFrame,
+  type Knobs,
+  type Names,
+  type Picked,
+  type Plan,
+  planToHash,
+  type Report,
+  type ToFrame,
+} from './game/talk'
 
 type Send = (message: ToFrame) => void
 
@@ -9,7 +18,7 @@ interface FrameProps {
   /** A new one opens a new game. */
   run: string
   plan: Plan
-  knobs?: Knobs
+  knobs?: Partial<Knobs>
   label: string
   /** How far in to look at the ship. */
   zoom?: number
@@ -19,6 +28,10 @@ interface FrameProps {
   onTookOver?: () => void
   onPressed?: (what: 'pause' | 'step' | 'escape') => void
   onBeat?: (beat: Beat) => void
+  /** Something was clicked while its name was showing. */
+  onPicked?: (picked: Picked | undefined) => void
+  /** What can be named, and what is pointed at. */
+  onNames?: (names: Names) => void
   /** Hands out a way to talk to the game. */
   onReady?: (send: Send) => void
 }
@@ -78,6 +91,8 @@ function Game({
   onTookOver,
   onPressed,
   onBeat,
+  onPicked,
+  onNames,
   onReady,
 }: FrameProps & { room: [number, number]; onOpened?: (which: Opened, shown: boolean) => void }) {
   const frame = useRef<HTMLIFrameElement>(null)
@@ -86,8 +101,8 @@ function Game({
   const { width, height } = DEVICES[plan.device]
   // A change of mind about the plan is a new run, so this address never changes.
   const src = useMemo(() => `workshop-game.html${planToHash(plan)}`, [plan])
-  const on = useRef({ onOpened, onReport, onTookOver, onPressed, onBeat, onReady })
-  on.current = { onOpened, onReport, onTookOver, onPressed, onBeat, onReady }
+  const on = useRef({ onOpened, onReport, onTookOver, onPressed, onBeat, onPicked, onNames, onReady })
+  on.current = { onOpened, onReport, onTookOver, onPressed, onBeat, onPicked, onNames, onReady }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a game has one run and one plan for life
   useEffect(() => {
@@ -101,18 +116,22 @@ function Game({
       } else if ('focus' in data) setFocus(data.focus)
       else if ('report' in data) on.current.onReport?.(data.report)
       else if ('beat' in data) on.current.onBeat?.(data.beat)
+      else if ('picked' in data) on.current.onPicked?.(data.picked)
+      else if ('names' in data) on.current.onNames?.(data.names)
       else if ('tookOver' in data) on.current.onTookOver?.()
       else if ('pressed' in data) on.current.onPressed?.(data.pressed)
     }
     window.addEventListener('message', hear)
     return () => window.removeEventListener('message', hear)
   }, [])
-  useEffect(() => {
-    if (ready && knobs) frame.current?.contentWindow?.postMessage({ knobs } satisfies ToFrame, '*')
-  }, [ready, knobs])
-
   // A close-up fills the room there is. The whole game shows all of itself.
   const scale = zoom * Math[zoom > 1 ? 'max' : 'min'](room[0] / width, room[1] / height)
+  // Names are written over the game, but have to be readable on this page.
+  const named = knobs?.names || knobs?.mark ? scale : undefined
+  useEffect(() => {
+    if (!ready || !knobs) return
+    frame.current?.contentWindow?.postMessage({ knobs: { ...knobs, scale: named } } satisfies ToFrame, '*')
+  }, [ready, knobs, named])
   // Look no further than the edges of the window and the bottom of the board.
   const [wide, high] = [room[0] / (scale || 1), room[1] / (scale || 1)]
   const left = zoom > 1 ? Math.max(0, Math.min(width - wide, x - wide / 2)) : (width - wide) / 2

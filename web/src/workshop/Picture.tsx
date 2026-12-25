@@ -13,7 +13,9 @@ let raf = 0
 function run(now: number) {
   const tick = Math.floor(now / TICK_MS)
   const start = performance.now()
-  for (const [paint, shown] of waiting) {
+  // What has never been painted is a hole in the page, so it goes first.
+  const fresh = [...waiting].filter(([, shown]) => shown < 0)
+  for (const [paint, shown] of fresh.length ? fresh : waiting) {
     if (shown === tick) continue
     paint(tick)
     // Back of the queue, so every picture gets its turn.
@@ -39,6 +41,7 @@ interface PictureProps {
   tick?: number
   /** Play even for someone who prefers less motion, because they pressed Play. */
   play?: boolean
+  /** Leave it empty where the words beside the picture say the same. */
   label: string
 }
 
@@ -81,10 +84,12 @@ function Said({ view, message, label }: { view: View; message: Message; label: s
     return () => size.disconnect()
   }, [view, message])
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: it has a label only when it has a role
     <div
       ref={ref}
-      role="img"
-      aria-label={label}
+      role={label ? 'img' : undefined}
+      aria-label={label || undefined}
+      aria-hidden={!label || undefined}
       className="said"
       style={{ aspectRatio: `${view.width} / ${view.height}` }}
     />
@@ -108,7 +113,11 @@ function Painted({ view, tick, play, label }: PictureProps) {
       const shown = Math.max(canvas.clientWidth / view.width, canvas.clientHeight / view.height)
       const exact = shown * Math.min(2, window.devicePixelRatio || 1)
       // Whole multiples keep Classic's pixels the same size. The browser shrinks the rest of the way.
-      const density = classic ? Math.max(1, Math.min(6, Math.ceil(exact))) : Math.max(0.5, Math.min(6, exact))
+      // A small sprite can be enlarged a long way before it costs more than a whole screen does.
+      const most = Math.max(2, Math.min(12, Math.sqrt(2_500_000 / (view.width * view.height))))
+      const density = classic
+        ? Math.max(1, Math.min(Math.floor(most), Math.ceil(exact)))
+        : Math.max(0.5, Math.min(most, exact))
       const [w, h] = [Math.round(view.width * density), Math.round(view.height * density)]
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w
@@ -137,9 +146,20 @@ function Painted({ view, tick, play, label }: PictureProps) {
       }
       // A late sky, or a new size, needs another painting.
       const size = new ResizeObserver(hold)
-      size.observe(canvas)
-      const late = view.still ? 0 : window.setTimeout(hold, 1500)
+      let late = 0
+      // Nor is it painted before anyone can see it.
+      const near = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return
+          near.disconnect()
+          size.observe(canvas)
+          if (!view.still) late = window.setTimeout(hold, 1500)
+        },
+        { rootMargin: '300px' },
+      )
+      near.observe(canvas)
       return () => {
+        near.disconnect()
         size.disconnect()
         clearTimeout(late)
       }
@@ -162,8 +182,9 @@ function Painted({ view, tick, play, label }: PictureProps) {
   return (
     <canvas
       ref={ref}
-      role="img"
-      aria-label={label}
+      role={label ? 'img' : undefined}
+      aria-label={label || undefined}
+      aria-hidden={!label || undefined}
       width={view.width}
       height={view.height}
       style={{ aspectRatio: `${view.width} / ${view.height}` }}

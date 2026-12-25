@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Name } from './Name'
+import { slug } from './slug'
 import { Tick } from './Pick'
 import { differs, type Lines, WORDS } from './words'
 
@@ -54,7 +56,9 @@ export function Words({ groups, tools = true }: { groups: Lines[]; tools?: boole
       )}
       {shown.map((group) => (
         <section key={group.id} id={group.id} className="words">
-          <h2>{group.title}</h2>
+          <h2>
+            <Name id={group.id}>{group.title}</Name>
+          </h2>
           {group.note && <p className="lead">{group.note}</p>}
           <table>
             <thead>
@@ -65,10 +69,11 @@ export function Words({ groups, tools = true }: { groups: Lines[]; tools?: boole
               </tr>
             </thead>
             <tbody>
-              {group.list.map((line, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: two buttons can share a caption
-                <tr key={`${line.when} ${i}`} data-differs={differs(line)}>
-                  <th scope="row">{line.when}</th>
+              {group.list.map((line) => (
+                <tr key={line.when} id={`${group.id}-${slug(line.when)}`} data-differs={differs(line)}>
+                  <th scope="row">
+                    <Name id={`${group.id}-${slug(line.when)}`}>{line.when}</Name>
+                  </th>
                   {differs(line) ? (
                     <>
                       <td data-l="Browser">

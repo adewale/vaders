@@ -14,9 +14,11 @@ import {
   ALIEN_REGISTRY,
   type AlienEntity,
   COUNTDOWN_SECONDS,
+  createBarrierSegments,
   DEFAULT_CONFIG,
   DEFAULT_DIFFICULTY,
   type GameState,
+  HITBOX,
   LAYOUT,
   UFO_SPAWN_PROBABILITY,
   WIPE_TIMING,
@@ -188,6 +190,24 @@ export function prizes(): Prize[] {
   ]
 }
 
+/** The room a sprite takes on the board, in cells of 8 by 16 pixels. */
+export function cells(id: string): string | undefined {
+  const { ALIEN_WIDTH, ALIEN_HEIGHT, UFO_WIDTH, BARRIER_SEGMENT_WIDTH, BARRIER_SEGMENT_HEIGHT } = HITBOX
+  const block = createBarrierSegments()
+  const across = Math.max(...block.map((s) => s.offsetX)) + 1
+  const down = Math.max(...block.map((s) => s.offsetY)) + 1
+  const kinds: [RegExp, number, number][] = [
+    [/^alien-saucer$/, UFO_WIDTH, ALIEN_HEIGHT],
+    [/^(alien-|flagship-[0-4])/, ALIEN_WIDTH, ALIEN_HEIGHT],
+    [/^flagship-whole$/, 5 * ALIEN_WIDTH, ALIEN_HEIGHT],
+    [/^ship-[1-4]$/, LAYOUT.PLAYER_WIDTH, LAYOUT.PLAYER_HEIGHT],
+    [/^barrier-/, across * BARRIER_SEGMENT_WIDTH, down * BARRIER_SEGMENT_HEIGHT],
+    [/^shot-(players|alien|flagship)$/, 1, 1],
+  ]
+  const [, wide, high] = kinds.find(([like]) => like.test(id)) ?? []
+  if (wide) return `${wide} × ${high} cells`.replace('1 × 1 cells', 'One cell')
+}
+
 // ─── What Grows with the Crew ────────────────────────────────────────────────
 
 export const CREWS = [1, 2, 3, 4] as const
@@ -205,7 +225,7 @@ const scaled = (crew: number, wave: number, rush = 0) =>
 
 export const CREW_FACTS: Fact[] = [
   perCrew('Ships each', (crew) => scaled(crew, 1).lives),
-  perCrew('Shelters', (crew) => scaled(crew, 1).barriers),
+  perCrew('Barriers', (crew) => scaled(crew, 1).barriers),
   perCrew('Aliens in wave 1', (crew) => scaled(crew, 1).alienCols * scaled(crew, 1).alienRows),
   perCrew('Aliens from wave 3', (crew) => scaled(crew, 3).alienCols * scaled(crew, 3).alienRows),
   perCrew('Seconds between steps', (crew) => (scaled(crew, 1).alienMoveIntervalTicks * TICK).toFixed(2)),
