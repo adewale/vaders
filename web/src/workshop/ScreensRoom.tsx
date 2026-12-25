@@ -4,8 +4,8 @@ import { ALL_SCREENS as ALL, type Device, DEVICES, type GameScreen, SCREENS } fr
 import type { Names, Plan } from './game/talk'
 import { lookName, LOOKS } from './looks'
 import { Pick, Tick } from './Pick'
-import { type Box, type Part, partAt } from './game/parts'
-import { type Board, terminalParts } from './game/terminalParts'
+import { type Box, findPart, type Part, partAt } from './game/parts'
+import { terminalParts } from './game/terminalParts'
 import { Caption, Linked, NameLink, Plate, standIn, useLost } from './Plate'
 import { screenAddress } from './address'
 import { slug } from './slug'
@@ -125,7 +125,7 @@ export function Screens({ choice, onChoice }: ScreensProps) {
                 ))}
               </select>
             </div>
-            <p>{linked ? <Linked marked={found} lost={choice.mark} /> : screen.note}</p>
+            <p>{linked ? <Linked marked={found} of={spoken?.of} lost={choice.mark} /> : screen.note}</p>
           </div>
           <span className="turn">
             <button type="button" disabled={!at} onClick={() => go(ALL[at - 1])}>
@@ -232,6 +232,8 @@ export function Screens({ choice, onChoice }: ScreensProps) {
 interface Said {
   mark: string
   marked?: string
+  /** Its entry in the sprite sheet. */
+  of?: string
   lost?: string
 }
 interface Marking {
@@ -272,7 +274,7 @@ function Opened({ run, name, look, screen, device, calm, ...marking }: OpenedPro
       run={run}
       plan={plan}
       knobs={knobs}
-      onMarked={onMark}
+      onPicked={(picked) => onMark(picked?.id)}
       onNames={(fresh) => {
         setSeen({ run, names: fresh })
         onAside(fresh.aside.map((part) => part.name))
@@ -280,7 +282,7 @@ function Opened({ run, name, look, screen, device, calm, ...marking }: OpenedPro
       label={`${name}, ${lookName(look)}`}
     />
   )
-  useSaid(mark, found?.marked, useLost(mark, found), onSaid)
+  useSaid(mark, found?.marked, found?.of, useLost(mark, found), onSaid)
   if (!names || !alone) return picture
   return (
     <>
@@ -303,11 +305,12 @@ function Opened({ run, name, look, screen, device, calm, ...marking }: OpenedPro
 function useSaid(
   mark: string | undefined,
   marked: string | undefined,
+  of: string | undefined,
   lost: string | undefined,
   tell: Marking['onSaid'],
 ) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: only news is worth telling
-  useEffect(() => tell(mark && (marked || lost) ? { mark, marked, lost } : undefined), [mark, marked, lost])
+  useEffect(() => tell(mark && (marked || lost) ? { mark, marked, of, lost } : undefined), [mark, marked, of, lost])
 }
 
 const NO_ROWS: string[] = []
@@ -351,13 +354,14 @@ function Terminal({
     }
   }, [screen, browserOnly])
   const rows = shot?.of === screen.id ? shot.rows : NO_ROWS
-  const { things, marks } = useMemo((): Board => {
-    if (!names || !rows.length) return { things: [], marks: [] }
+  const things = useMemo((): Part[] => {
+    if (!names || !rows.length) return []
     const start = screen.state?.()
     return terminalParts(rows, start && (screen.after?.(start) ?? start))
   }, [names, rows, screen])
+  const aside = things.filter((t, i) => t.aside && things.findIndex((other) => other.name === t.name) === i)
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the names count
-  useEffect(() => onAside(things.filter((t) => t.aside).map((t) => t.name)), [things])
+  useEffect(() => onAside(aside.map((t) => t.name)), [things])
   const framed = names && alone
   // biome-ignore lint/correctness/useExhaustiveDependencies: a frame of names comes with a new canvas
   useEffect(() => {
@@ -376,10 +380,10 @@ function Terminal({
     // Links from before these screens had names count its lines.
     const nth = Number(/^line-(\d+)$/.exec(id)?.[1])
     if (nth) return nth > rows.length ? undefined : { name: `Line ${nth}`, box: [0, nth - 1, across, 1] }
-    return things.find((t) => slug(t.name) === id)
+    return findPart(things, id)
   }
   const [pointed, marked] = [find(point), find(mark)]
-  useSaid(mark, marked?.name, rows.length && !marked ? mark : undefined, onSaid)
+  useSaid(mark, marked?.name, marked?.of, rows.length && !marked ? mark : undefined, onSaid)
   if (browserOnly || failed) return <p className="nowhere">{browserOnly ?? 'The picture did not load.'}</p>
 
   const lit = pointed ?? marked
@@ -412,16 +416,6 @@ function Terminal({
         onPointerLeave={() => onPoint(undefined)}
       />
       <i style={place(kept.current)} data-on={!lit ? undefined : lit === marked ? 'marked' : 'pointed'} />
-      {marks.map(({ text, x, y }) => (
-        <span
-          key={`${text} ${x} ${y}`}
-          aria-hidden="true"
-          data-dim={!!lit}
-          style={{ left: `${(100 * x) / across}%`, top: `${(100 * y) / down}%` }}
-        >
-          {text}
-        </span>
-      ))}
       {lit && !inMargin && (alone || over) && (
         <b
           data-on={lit === marked ? 'marked' : 'pointed'}
@@ -437,13 +431,14 @@ function Terminal({
     </div>
   )
   if (!framed) return picture
-  const aside = things
-    .filter((t) => t.aside)
-    .map(({ name, box: [x, y, w, h] }) => ({ name, box: [x / across, y / down, w / across, h / down] as Box }))
   return (
     <>
       <Plate
-        aside={aside}
+        aside={aside.map(({ name, of, box: [x, y, w, h] }) => ({
+          name,
+          of,
+          box: [x / across, y / down, w / across, h / down],
+        }))}
         href={href}
         pointed={point}
         marked={mark}

@@ -145,7 +145,7 @@ interface Shoot {
   crop: Crop
   /** Pixels to move the crop with its subject, so a marching alien flaps in place. */
   follow?: (tick: number) => number
-  /** Keep this many pixels in the middle clear and fade the rest. */
+  /** Show only this many pixels in the middle. */
   focus?: number
   frame: (tick: number) => GameState
   label?: string
@@ -155,8 +155,8 @@ interface Shoot {
   still?: boolean
   /** Whose screen this is. */
   me?: string
-  /** Keep the sky and the score line. */
-  scene?: boolean
+  /** Keep the sky and the score line, or the score line alone. */
+  scene?: boolean | 'hud'
   /** How large the playfield is shown. Phones get bigger lettering. */
   scale?: number
   /** Tick of the red flash after losing a ship. */
@@ -165,11 +165,15 @@ interface Shoot {
 
 export const GROUND: Record<Look, string> = { cel: '#2c2a63', classic: '#070914', terminal: '#080d19' }
 
+function hud(c: DrawCommand): boolean {
+  if (c.type === 'cel') return c.kind === 'hud'
+  return 'kind' in c && !!c.kind && /^(hud-|score-)/.test(c.kind)
+}
 function backdrop(c: DrawCommand): boolean {
   if (c.type === 'clear' || c.type === 'image') return true
-  if (c.type === 'cel') return c.kind === 'sky' || c.kind === 'hud'
+  if (c.type === 'cel') return c.kind === 'sky'
   if (c.type === 'rect' && c.isStar) return true
-  return !!c.kind && /^(hud-|star|shooting|score-|wave-burst)/.test(c.kind)
+  return !!c.kind && /^(star|shooting|wave-burst)/.test(c.kind)
 }
 
 export function playfield(look: 'cel' | 'classic', shoot: Shoot): View {
@@ -177,7 +181,8 @@ export function playfield(look: 'cel' | 'classic', shoot: Shoot): View {
   const [x, y, width, height] = crop
   const build = (tick: number, before: GameState | null) => {
     const drawn = buildDrawCommands(frame(tick), me, before, scale, 1, look)
-    return scene ? drawn : drawn.filter((c) => !backdrop(c))
+    if (scene === 'hud') return drawn.filter((c) => hud(c) && !('kind' in c && c.kind === 'hud-backdrop'))
+    return scene ? drawn : drawn.filter((c) => !backdrop(c) && !hud(c))
   }
   let film: DrawCommand[][] | undefined
 
@@ -218,11 +223,9 @@ export function playfield(look: 'cel' | 'classic', shoot: Shoot): View {
       if (look === 'classic') applyCRTEffect(ctx, width, height, tick, scale)
       if (focus) {
         const side = (width - focus) / 2
-        ctx.globalAlpha = 0.72
         ctx.fillStyle = GROUND[look]
         ctx.fillRect(0, 0, side, height)
         ctx.fillRect(width - side, 0, side, height)
-        ctx.globalAlpha = 1
       }
     },
   }

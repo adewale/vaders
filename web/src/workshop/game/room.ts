@@ -15,7 +15,6 @@ import { CHARGE_TICKS, launch } from '../../../../worker/src/game/chapter'
 import { type GameAction, gameReducer } from '../../../../worker/src/game/reducer'
 import { BOT_POLICIES, type BotPolicyName } from '../../../../worker/src/sim/bot'
 import { buildInitialSimState } from '../../../../worker/src/sim/runner'
-import type { Moment } from './moment'
 import type { Strike } from './talk'
 
 export const ME = 'bot-1'
@@ -110,8 +109,8 @@ export function lobby(crew: number, ready: number[] = []): GameState {
   return state
 }
 
-/** Ticks kept, so that a moment can be opened again with a run-up. */
-const RUN_UP = 20
+/** Ticks kept, to know what has just been destroyed. */
+const KEPT = 12
 
 export class LocalRoom {
   private queue: GameAction[] = []
@@ -121,10 +120,8 @@ export class LocalRoom {
   lost = 0
   ticks = 0
   private seed = Date.now()
-  /** The last ticks: how things stood before each, and what the local player did in it. */
-  past: { state: GameState; did: GameAction[]; lost: number }[] = []
-  /** What the local player does next when a moment is opened again. Nobody else flies until it is over. */
-  script: GameAction[][] = []
+  /** How things stood before each of the last ticks. */
+  past: GameState[] = []
   private countdown: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -133,18 +130,6 @@ export class LocalRoom {
     public match: Match = { wave: 1, crew: 1, from: 'title', endless: false, repeat: false, skill: 'competent' },
     private readonly send: (message: ServerMessage) => void,
   ) {}
-
-  /** How to come back to this moment. Not while one is being opened, or once the match is over. */
-  moment(): Moment | undefined {
-    if (!running(this.state) || this.script.length) return
-    const { state, lost } = this.past[0] ?? this
-    const did = this.past.map((tick) => tick.did)
-    return { state, did, seed: this.seed, lost, ticks: this.ticks - did.length }
-  }
-
-  open({ state, did, seed, lost, ticks }: Moment) {
-    Object.assign(this, { state, seed, lost, ticks, script: [...did], past: [] })
-  }
 
   private sync() {
     this.send({ type: 'sync', state: this.state })
@@ -256,9 +241,8 @@ export class LocalRoom {
   tick(pace = 1) {
     if (!running(this.state) || this.state.paused) return
     let { state } = this
-    const did = this.script.shift() ?? this.queue
-    this.past.push({ state, did, lost: this.lost })
-    if (this.past.length > RUN_UP) this.past.shift()
+    this.past.push(state)
+    if (this.past.length > KEPT) this.past.shift()
     this.ticks++
     // Only once the ship is back, or on its last life. The screen may skip an
     // update, and it shakes when it sees fewer ships than before.
@@ -268,7 +252,7 @@ export class LocalRoom {
     }
     const actions = [
       ...(state.status === 'playing' ? orders(state, this.match.skill, this.seed, ME) : []),
-      ...did,
+      ...this.queue,
       { type: 'TICK' as const },
     ]
     this.queue = []
@@ -328,8 +312,6 @@ export class LocalRoom {
       launch(leader, target, state.tick, leader.x < target.x ? 9 : -9)
     }
     this.state = state
-    // A run-up from before the attack would leave it out.
-    this.past = []
     return true
   }
 

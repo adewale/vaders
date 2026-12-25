@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import largeActors from '../../../art/cel/actors-large.webp'
 import { waveBrief } from '../../../shared/chapter'
 import { CHAPTER_WAVES } from '../../../shared/types'
 import {
@@ -11,6 +12,7 @@ import {
   spotAddress,
   spotAt,
 } from './address'
+import { preloadLargeCelActors } from '../renderer/celActors'
 import { WorkshopAudio } from './audio'
 import { Colours } from './ColoursRoom'
 import { MATRICES, PALETTES, SIGHTS, type Sight } from './colours'
@@ -18,7 +20,6 @@ import { Difficulty, FIRST_SPOT, type Spot } from './DifficultyRoom'
 import { FIRST_FEEL, Feel, type FeelChoice } from './FeelRoom'
 import { ALL_SCREENS } from './game/screens'
 import { TRICKS } from './game/tricks'
-import { Graphics, type Open, opening } from './GraphicsRoom'
 import { PARADE, SECTIONS } from './graphics'
 import { type Filter, LOOKS } from './looks'
 import { pictureAt, pictureId } from './Name'
@@ -29,6 +30,7 @@ import { FACTS, Rules } from './RulesRoom'
 import { FIRST_SCREEN, type ScreenChoice, Screens } from './ScreensRoom'
 import { Loudness, Sounds } from './SoundsRoom'
 import { search } from './search'
+import { type Open, Sprites, viewIn } from './SpritesRoom'
 import { MUSIC, SOUNDS, type Tune } from './sounds'
 import { type Look, loadArt } from './stage'
 import { Words } from './WordsRoom'
@@ -38,14 +40,14 @@ type Link = [id: string, title: string]
 
 /** One room for each question worth asking on its own. */
 const ROOMS = {
+  graphics: {
+    name: 'Sprites',
+    words: 'graphics art picture animation sprite sheet',
+    links: SECTIONS.map((s): Link => [s.id, s.short ?? s.title]),
+  },
   play: { name: 'Play', words: 'wave match fight lag slow motion hit box autopilot bot', links: [] },
   feel: { name: 'Feel', words: 'controls juice tricks compare responsive polish', links: [] },
   screens: { name: 'Screens', words: 'menu page phone mobile', links: [] },
-  graphics: {
-    name: 'Graphics',
-    words: 'art sprite picture animation',
-    links: SECTIONS.map((s): Link => [s.id, s.short ?? s.title]),
-  },
   sounds: {
     name: 'Sounds',
     words: 'audio volume music effect',
@@ -97,16 +99,15 @@ function roomAt(hash: string): Room {
   if (id.startsWith('sound-')) return 'sounds'
   // Everything else begins with the name of its section.
   const within = (link: string) => link === id || id.startsWith(`${link}-`)
-  return ROOM_IDS.find((room) => room === id || ROOMS[room].links.some(([link]) => within(link))) ?? 'play'
+  return ROOM_IDS.find((room) => room === id || ROOMS[room].links.some(([link]) => within(link))) ?? 'graphics'
 }
-/** The picture an address opens, held at one frame if it says so. */
+/** The sprite an address names, held at one frame if it says so. */
 function openAt(hash: string): Open | undefined {
   const { graphic, view } = pictureAt(idIn(hash)) ?? {}
-  if (!graphic || !view) return
+  if (!graphic) return
   const frame = Number(new URLSearchParams(hash.split('?')[1]).get('frame'))
-  return frame > 0 && !view.still
-    ? { graphic, view, tick: Math.min(frame, view.loop || 999) - 1 }
-    : opening(graphic, view)
+  const held = view && frame > 0 && !view.still ? Math.min(Math.floor(frame), view.loop || 999) : undefined
+  return { graphic, view, frame: held }
 }
 /** Keep the address up to date without adding a step for the Back button. */
 function readdress(hash: string) {
@@ -122,7 +123,7 @@ const forget = () => {
 }
 const jump = (id: string, clicked: boolean) => {
   forget()
-  const found = document.getElementById(id)
+  const found = document.getElementById(pictureAt(id)?.graphic.id ?? id)
   if (!found) return
   const section = found.tagName === 'SECTION'
   if (!section) found.setAttribute('data-found', 'true')
@@ -218,7 +219,7 @@ function Lenses() {
 }
 
 /** Everything on the page that a few typed words could mean. */
-function find(words: string, shown: Filter) {
+function find(words: string) {
   const heard = new Set(
     search(
       words,
@@ -245,7 +246,7 @@ function find(words: string, shown: Filter) {
     ),
     sections: SECTIONS.map((s) => ({
       ...s,
-      list: s.list.filter((g) => seen.has(g) && (shown === 'all' || g.views.some((v) => v.look === shown))),
+      list: s.list.filter((g) => seen.has(g)),
     })).filter((s) => s.list.length),
   }
 }
@@ -272,6 +273,7 @@ export function Workshop() {
   const [room, setRoom] = useState(() => roomAt(location.hash))
   const [sight, setSight] = useState<Sight>('full')
   const [filter, setFilter] = useState<Filter>('all')
+  const [sheet, setSheet] = useState<Look>('cel')
   const [query, setQuery] = useState('')
   const [playing, setPlaying] = useState('')
   const [ready, setReady] = useState(false)
@@ -314,21 +316,23 @@ export function Workshop() {
 
   const openPicture = (to?: Open) => {
     setOpen(to)
-    if (to) readdress(`#${pictureId(to.graphic, to.view)}${to.tick === undefined ? '' : `?frame=${to.tick + 1}`}`)
-    else if (open) readdress(`#${open.graphic.id}`)
+    if (!to) return
+    const { graphic, view, frame } = to
+    if (frame) readdress(`#${pictureId(graphic, view ?? viewIn(graphic, look))}?frame=${frame}`)
+    else readdress(`#${view ? pictureId(graphic, view) : graphic.id}`)
   }
 
   useEffect(() => {
-    void loadArt().then(() => setReady(true))
+    void loadArt().then(() => {
+      setReady(true)
+      void preloadLargeCelActors(largeActors)
+    })
     const follow = (e?: Event) => {
       setQuery('')
       const { hash } = location
       const to = roomAt(hash)
       setRoom(to)
       setOpen(openAt(hash))
-      // A style that doesn't have this picture would hide it.
-      const picture = pictureAt(idIn(hash))?.graphic
-      if (picture) setFilter((was) => (was === 'all' || picture.views.some((v) => v.look === was) ? was : 'all'))
       if (hash.includes('?')) {
         if (to === 'play') setSetup((was) => playSetup(hash, was))
         if (to === 'screens') setScreen(screenChoice(hash))
@@ -356,12 +360,17 @@ export function Workshop() {
   const shown: Filter = typed ?? filter
   const words = (typed ? query.toLowerCase().replace(typed, '') : query).trim()
   const searching = query.trim() !== ''
+  /** The sheet is always in one style. */
+  const look: Look = typed ?? sheet
 
   const kept = useRef<ReturnType<typeof place>>(undefined)
-  const pickStyle = (look: Filter) => {
+  const pickStyle = (to: Filter) => {
     kept.current = place()
     if (typed) setQuery(words)
-    setFilter(look)
+    if (room !== 'graphics' || searching) setFilter(to)
+    if (to !== 'all') setSheet(to)
+    // What is picked follows, unless it is the only picture of its kind.
+    if (open) openPicture({ graphic: open.graphic })
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the new style is laid out
   useLayoutEffect(() => {
@@ -374,9 +383,9 @@ export function Workshop() {
       window.scrollBy({ top: row.getBoundingClientRect().top - was.y, behavior: 'instant' })
       return
     }
-  }, [filter])
+  }, [filter, sheet])
 
-  const found = useMemo(() => find(words, shown), [words, shown])
+  const found = useMemo(() => find(words), [words])
   const also = useMemo(() => {
     if (!words) return
     const lines = search(
@@ -559,8 +568,11 @@ export function Workshop() {
                 id="style"
                 legend="Style"
                 shown={false}
-                value={shown}
-                options={[['all', 'All styles'], ...LOOKS.map(({ look, name }) => [look, name] as const)]}
+                value={!searching && room === 'graphics' ? sheet : shown}
+                options={[
+                  ...(!searching && room === 'graphics' ? [] : [['all', 'All styles'] as const]),
+                  ...LOOKS.map(({ look, name }) => [look, name] as const),
+                ]}
                 onPick={pickStyle}
               />
             )}
@@ -582,7 +594,11 @@ export function Workshop() {
         )}
       </nav>
 
-      <main data-filter={byStyle ? shown : 'all'} data-room={searching ? 'found' : room} data-sight={sight}>
+      <main
+        data-filter={byStyle && room !== 'graphics' ? shown : 'all'}
+        data-room={searching ? 'found' : room}
+        data-sight={sight}
+      >
         {nothing && <p className="none">Nothing here is called “{query.trim()}”.</p>}
 
         {searching &&
@@ -644,7 +660,7 @@ export function Workshop() {
 
         {searching ? (
           <>
-            <Graphics sections={found.sections} filter={shown} open={open} onOpen={openPicture} />
+            <Sprites sections={found.sections} look={look} open={open} onOpen={openPicture} plain />
             {soundRows}
             {also && <Words groups={also.lines} tools={false} />}
           </>
@@ -655,7 +671,7 @@ export function Workshop() {
         ) : room === 'screens' ? (
           <Screens choice={screen} onChoice={setScreen} />
         ) : room === 'graphics' ? (
-          <Graphics sections={found.sections} filter={shown} open={open} onOpen={openPicture} />
+          <Sprites sections={found.sections} look={look} open={open} onOpen={openPicture} />
         ) : room === 'sounds' ? (
           <>
             {soundRows}

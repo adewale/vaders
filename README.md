@@ -218,10 +218,10 @@ part of the game:
 
 | Room | What is in it |
 |---|---|
+| Sprites | A sprite sheet of every ship, alien, shot, effect, title and sky, in the Cel, Classic and terminal styles. Each one opens beside the sheet with its frames, its size and its sounds, and has a link |
 | Play | Any wave in the real game, with an autopilot, slow motion, lag, hit boxes, single attacks on demand, and frame and data rates |
 | Feel | Nine small things that make the controls and hits feel right. Each runs in two games side by side, one with it and one without. Fly both at once, slow them down, and change the numbers |
 | Screens | Every menu, lobby, notice, big moment, result and error, in all three styles, on a desktop or a phone |
-| Graphics | Every ship, alien, effect, title and sky, in the Cel, Classic and terminal styles |
 | Sounds | Every effect and tune, and how loud each effect is beside the music |
 | Words | Everything the game says, with the browser and terminal wording side by side |
 | Difficulty | Ships lost in each wave, measured with bots, and what makes a wave hard |

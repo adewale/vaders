@@ -4,9 +4,9 @@ import { CHAPTER_WAVES } from '../../../shared/types'
 import { Frame } from './Frame'
 import { BOX_INKS } from './game/boxes'
 import type { From, Match } from './game/room'
-import { type Knobs, type Names, type Plan, type Report, STRIKES, type Strike, type ToFrame } from './game/talk'
+import { type Knobs, type Picked, type Plan, type Report, STRIKES, type Strike, type ToFrame } from './game/talk'
 import { Pick, Tick } from './Pick'
-import { Caption, useLost } from './Plate'
+import { Caption } from './Plate'
 import { TICK } from './rules'
 
 export interface Setup {
@@ -21,9 +21,6 @@ export interface Setup {
   link: keyof typeof LINKS
   boxes: boolean
   names: boolean
-  /** The thing a link points to, and the paused moment it is in. */
-  mark?: string
-  moment?: string
   autopilot: boolean
   sound: boolean
 }
@@ -120,27 +117,24 @@ function allowed(strike: Strike, report?: Report) {
 const typing = (at: EventTarget | null) => at instanceof Element && at.matches('input:not([type="checkbox"]), select')
 
 export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup) => void }) {
-  const { match, look, calm, speed, link, boxes, names, mark, moment, autopilot, sound } = setup
+  const { match, look, calm, speed, link, boxes, names, autopilot, sound } = setup
   const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches)
   const device = setup.device ?? (touch ? 'sideways' : 'desktop')
   const [full, setFull] = useState(false)
   const [latest, setLatest] = useState<{ of: string; report: Report }>()
-  const [seen, setSeen] = useState<{ of: string; names: Names }>()
+  const [picked, setPicked] = useState<Picked>()
   const send = useRef<(message: ToFrame) => void>(undefined)
   const room = useRef<HTMLElement>(null)
 
   const set = (over: Partial<Setup>) => onSetup({ ...setup, ...over })
   const { wave, crew, from } = match
   const opening = `${setup.turn} ${device}`
-  const found = seen?.of === opening ? seen.names : undefined
-  const lost = useLost(mark, found)
   /** A new game. */
-  const setMatch = (over: Partial<Match>) =>
-    set({ turn: setup.turn + 1, match: { ...match, ...over }, mark: undefined, moment: undefined })
-  // Once time moves on, the link is to the wave again.
-  const setSpeed = (value: number) => set({ speed: value, moment: value ? undefined : moment })
+  const setMatch = (over: Partial<Match>) => set({ turn: setup.turn + 1, match: { ...match, ...over } })
+  const setSpeed = (value: number) => set({ speed: value })
   // biome-ignore lint/correctness/useExhaustiveDependencies: a plan only says how a game starts
-  const plan = useMemo((): Plan => ({ look, calm, device, match, moment }), [opening])
+  const plan = useMemo((): Plan => ({ look, calm, device, match }), [opening])
+  const mark = names ? picked?.id : undefined
   const { lag, wobble } = LINKS[link]
   const { endless, repeat, skill } = match
   const knobs = useMemo(
@@ -221,9 +215,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
               else if (what === 'step' && !speed) step()
               else if (what === 'escape') setFull(false)
             }}
-            onMarked={(to) => set({ mark: to })}
-            onNames={(fresh) => setSeen({ of: opening, names: fresh })}
-            onMoment={(now) => !speed && set({ moment: now })}
+            onPicked={setPicked}
             onReady={ready}
           />
           {full && (
@@ -232,12 +224,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
             </button>
           )}
         </div>
-        {(names || mark) &&
-          (speed ? (
-            <p className="caption">An alien is named by its row and column. Pause the game to link to one.</p>
-          ) : (
-            <Caption marked={found?.marked} lost={lost} />
-          ))}
+        {names && <Caption picked={picked} />}
         <div className="deck">
           <Pick
             legend="Speed"
@@ -265,7 +252,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
           <Tick name="Autopilot" on={autopilot} onChange={(value) => set({ autopilot: value })} />
           <Tick name="Sound" on={sound} onChange={(value) => set({ sound: value })} />
           <Tick name="Show where hits count" on={boxes} onChange={(value) => set({ boxes: value })} />
-          <Tick name="Show names" on={names} onChange={(value) => set({ names: value, mark: undefined })} />
+          <Tick name="Show names" on={names} onChange={(value) => set({ names: value })} />
         </div>
         {boxes && (
           <p className="legend">

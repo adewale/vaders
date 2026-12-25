@@ -1,6 +1,6 @@
 // A picture with the names of its parts in the margins, joined to them by lines.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Names } from './game/talk'
+import type { Names, Picked } from './game/talk'
 import { leaders } from './leaders'
 import { slug } from './slug'
 
@@ -154,28 +154,31 @@ export function Plate({ aside, href, pointed, marked, onPoint, onMark, onRoom, c
 }
 
 const TOUCH = window.matchMedia?.('(hover: none)').matches
+/** The same thing on its own, in the sprite sheet. */
+export const InSheet = ({ of }: { of: string }) => <a href={`#${of}`}>Open it in Sprites</a>
+
 /** What the address links to. */
-export function Linked({ marked, lost }: { marked?: string; lost?: string }) {
+export function Linked({ marked, of, lost }: { marked?: string; of?: string; lost?: string }) {
   return (
     <>
       {marked ? 'The address links to ' : 'There is nothing here called '}
       <strong>{marked ?? lost?.replace(/-/g, ' ')}</strong>
+      {marked && of && (
+        <>
+          . <InSheet of={of} />
+        </>
+      )}
     </>
   )
 }
-/** One line under a picture: how to name things in it, or what the address now links to. */
-export function Caption({
-  marked,
-  lost,
-}: {
-  marked?: string
-  /** The id a link asked for, when nothing here goes by it. */
-  lost?: string
-}) {
+/** One line under a picture: how to name things in it, or what was picked. */
+export function Caption({ picked }: { picked?: Picked }) {
   return (
     <p className="caption">
-      {marked || lost ? (
-        <Linked marked={marked} lost={lost} />
+      {picked ? (
+        <>
+          <strong>{picked.name}</strong>. {picked.of && <InSheet of={picked.of} />}
+        </>
       ) : TOUCH ? (
         'Tap anything for its name and a link.'
       ) : (

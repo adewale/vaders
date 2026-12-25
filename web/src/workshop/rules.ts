@@ -14,9 +14,11 @@ import {
   ALIEN_REGISTRY,
   type AlienEntity,
   COUNTDOWN_SECONDS,
+  createBarrierSegments,
   DEFAULT_CONFIG,
   DEFAULT_DIFFICULTY,
   type GameState,
+  HITBOX,
   LAYOUT,
   UFO_SPAWN_PROBABILITY,
   WIPE_TIMING,
@@ -186,6 +188,24 @@ export function prizes(): Prize[] {
       note: 'For shooting the diver above them',
     },
   ]
+}
+
+/** The room a sprite takes on the board, in cells of 8 by 16 pixels. */
+export function cells(id: string): string | undefined {
+  const { ALIEN_WIDTH, ALIEN_HEIGHT, UFO_WIDTH, BARRIER_SEGMENT_WIDTH, BARRIER_SEGMENT_HEIGHT } = HITBOX
+  const block = createBarrierSegments()
+  const across = Math.max(...block.map((s) => s.offsetX)) + 1
+  const down = Math.max(...block.map((s) => s.offsetY)) + 1
+  const kinds: [RegExp, number, number][] = [
+    [/^alien-saucer$/, UFO_WIDTH, ALIEN_HEIGHT],
+    [/^(alien-|flagship-[0-4])/, ALIEN_WIDTH, ALIEN_HEIGHT],
+    [/^flagship-whole$/, 5 * ALIEN_WIDTH, ALIEN_HEIGHT],
+    [/^ship-[1-4]$/, LAYOUT.PLAYER_WIDTH, LAYOUT.PLAYER_HEIGHT],
+    [/^barrier-/, across * BARRIER_SEGMENT_WIDTH, down * BARRIER_SEGMENT_HEIGHT],
+    [/^shot-(players|alien|flagship)$/, 1, 1],
+  ]
+  const [, wide, high] = kinds.find(([like]) => like.test(id)) ?? []
+  if (wide) return `${wide} × ${high} cells`.replace('1 × 1 cells', 'One cell')
 }
 
 // ─── What Grows with the Crew ────────────────────────────────────────────────

@@ -1,37 +1,10 @@
-// Picks one thing out of the game by dimming the rest, and writes the few letters that stay on.
+// Picks one thing out of the game by dimming the rest, and writes its name.
 import type { Part } from './parts'
 
 const GOLD = '#ffeb62'
 const INK = '#100e25'
 const PAPER = '#fffef1'
-const PALE = '#cdd3fb'
 const FACE = '"Exo 2", "Liberation Sans", Arial, sans-serif'
-
-export interface Mark {
-  text: string
-  /** Its middle. */
-  x: number
-  y: number
-}
-
-/** `scale` is how large the page shows the game. The letters have to be readable there. */
-export function drawMarks(ctx: CanvasRenderingContext2D, marks: Mark[], scale: number, faint: boolean) {
-  const size = (scale < 0.5 ? 9 : 12) / scale
-  ctx.save()
-  ctx.globalAlpha = faint ? 0.3 : 0.92
-  ctx.font = `800 ${size}px ${FACE}`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.lineJoin = 'round'
-  ctx.lineWidth = size * 0.32
-  ctx.strokeStyle = INK
-  ctx.fillStyle = PALE
-  for (const { text, x, y } of marks) {
-    ctx.strokeText(text, x, y)
-    ctx.fillText(text, x, y)
-  }
-  ctx.restore()
-}
 
 /** Everything else steps back, as far as `depth`. The edge is soft, so it never reads as a box. */
 export function drawSpotlight(

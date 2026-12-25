@@ -4,9 +4,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { ServerMessage } from '../../../shared/protocol'
-import { DEFAULT_DIFFICULTY, type GameState } from '../../../shared/types'
+import { DEFAULT_DIFFICULTY } from '../../../shared/types'
 import { FEEL } from '../../../shared/feel'
-import { HITBOX, LAYOUT } from '../../../shared/types'
+import { HITBOX } from '../../../shared/types'
 import { FIRST_FEEL } from './FeelRoom'
 import { drop, stage, trickById, TRICKS } from './game/tricks'
 import {
@@ -22,12 +22,9 @@ import {
 import { gliding } from './game/boxes'
 import { apart, closest, contrast, PALETTES } from './colours'
 import { type Match, LocalRoom, newMatch, playedFor } from './game/room'
-import { readMoment, writeMoment } from './game/moment'
-import { lengthen, shorten } from './game/shorten'
 import { terminalParts } from './game/terminalParts'
-import { compactSync, packSync } from '../../../shared/sync'
-import { deflateRawSync } from 'node:zlib'
-import { matchParts, partAt, ranks } from './game/parts'
+import { matchParts, type Part, partAt, partId } from './game/parts'
+import { SECTIONS } from './graphics'
 import { ALL_SCREENS, SCREENS } from './game/screens'
 import { type Plan, planFromHash, planToHash } from './game/talk'
 import measured from './measured.json'
@@ -203,13 +200,10 @@ describe('Addresses', () => {
     expect(feelChoice(feelAddress(feel))).toEqual(feel)
     expect(spotAt(spotAddress({ crew: 3, wave: 23, skill: 'novice' }))).toEqual({ crew: 3, wave: 23, skill: 'novice' })
   })
-  it('carry what was marked, and the moment only while time stands still', () => {
-    const set = { ...SETUP, speed: 0, names: true, mark: 'crab-b7', moment: 'abc_-9' }
-    expect(playSetup(playAddress(set), SETUP)).toEqual({ ...set, turn: 1 })
-    expect(playSetup('#play?moment=abc', SETUP).moment).toBeUndefined()
-    expect(playSetup('#play?mark=<b>', SETUP).mark).toBeUndefined()
+  it('carry what was marked on a screen', () => {
     const screen = { ...FIRST_SCREEN, id: 'pause', mark: 'resume-button' }
     expect(screenChoice(screenAddress(screen))).toEqual(screen)
+    expect(screenChoice('#screens?show=pause&mark=<b>').mark).toBeUndefined()
   })
 
   it('stay short when nothing was changed, and ignore nonsense', () => {
@@ -223,115 +217,39 @@ describe('Addresses', () => {
   })
 })
 
+const SHEET = new Map(SECTIONS.flatMap((group) => group.list).map((graphic) => [graphic.id, graphic.name]))
+/** Everything in a picture is called what its sprite is called, and leads to it. */
+const expectInSheet = (parts: Part[], where: string) => {
+  for (const { name, of } of parts) if (of) expect(SHEET.get(of), `${where}: ${name}, ${of}`).toBe(name)
+}
+
 describe('Names in a match', () => {
-  it('are never shared', () => {
+  it('are the names in the sheet, for everything there is', () => {
+    const met = new Set<string>()
     for (let wave = 1; wave <= 8; wave++) {
       const played = { ...match, wave, crew: 4 } as const
       const room = new LocalRoom(newMatch(played), played, () => {})
       for (let tick = 0; tick <= 460; tick++) {
         room.tick()
-        if (tick % 46) continue
-        const ids = matchParts(room.state, { before: room.past.at(-12)?.state }).map(({ name }) => slug(name))
-        // While its title is up, a wave shows nothing else.
-        if (room.state.status === 'wipe_hold') expect(ids).toEqual(['wave-title'])
-        else expect(ids.length).toBeGreaterThan(8)
+        if (tick % 23) continue
+        const parts = matchParts(room.state, { before: room.past[0] })
+        expectInSheet(parts, `wave ${wave}`)
+        expect(parts.filter(({ of }) => !of).map(({ name }) => name)).toEqual([])
+        for (const { of } of parts) met.add(of!)
+        const ids = parts.map(partId)
         expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([])
       }
     }
-  })
-
-  it('stay with an alien as it moves, dives and comes back', () => {
-    const start = playedFor(0, { wave: 4, crew: 2, from: 'start' })
-    const later = playedFor(300, { wave: 4, crew: 2, from: 'start' })
-    const tags = (state: typeof start) =>
-      new Map(state.entities.filter((e) => e.kind === 'alien').map((e) => [e.id, `${e.row} ${e.col}`]))
-    const before = tags(start)
-    for (const [id, tag] of tags(later)) expect(before.get(id)).toBe(tag)
-  })
-
-  it('can always be read off the edges of the fleet, or are carried along', () => {
-    const { ALIEN_WIDTH: wide, ALIEN_HEIGHT: high } = LAYOUT
-    for (let wave = 1; wave <= 7; wave++) {
-      const played = { ...match, wave, crew: 2 } as const
-      const room = new LocalRoom(newMatch(played), played, () => {})
-      for (let tick = 0; tick <= 460; tick++) {
-        room.tick()
-        if (tick % 23) continue
-        const { edges, strays } = ranks(room.state)
-        const inRanks = matchParts(room.state).filter(({ name, ranked }) => ranked && !strays.has(name))
-        for (const { tag, box } of inRanks) {
-          const row = edges.find(({ text }) => text === tag![0])
-          const column = edges.find(({ text }) => text === tag!.slice(1))
-          if (row) expect(Math.abs(row.y - box[1] - high / 2)).toBeLessThan(1.3)
-          expect(Math.abs(column!.x - box[0] - wide / 2)).toBeLessThan(1.3)
-        }
-      }
-    }
+    for (const id of ['alien-crab', 'alien-captor', 'flagship-2', 'ship-4', 'shot-players', 'shot-alien', 'score-wave'])
+      expect(met).toContain(id)
   })
 
   it('point to the smallest thing', () => {
     const parts = matchParts(playedFor(0, { wave: 1, crew: 1, from: 'start' }))
-    const block = parts.find(({ name }) => name === 'Barrier 2, top block 1')!
-    expect(partAt(parts, block.box[0] + 1, block.box[1] + 1)).toBe(block)
-  })
-})
-
-describe('A moment', () => {
-  const settled = (state: GameState) => JSON.parse(JSON.stringify({ ...state, config: 0 }))
-
-  it('comes back from its link as it was, whoever was flying', async () => {
-    const match = { wave: 5, crew: 2, from: 'start', endless: true, repeat: true, skill: 'competent' } as const
-    const room = new LocalRoom(newMatch(match, 5), match, () => {})
-    for (let i = 0; i < 90; i++) {
-      if (i % 7 === 0) room.hear({ type: 'shoot' })
-      if (i % 11 === 0) room.hear({ type: 'input', held: { left: i % 2 === 0, right: i % 2 === 1 } })
-      room.tick()
-    }
-    const text = await writeMoment(room.moment()!)
-    expect(text).toMatch(/^[\w-]{100,800}$/)
-
-    const again = new LocalRoom(newMatch({ wave: 1, crew: 1, from: 'title' }), match, () => {})
-    again.open((await readMoment(text))!)
-    expect(again.moment()).toBeUndefined() // Not before it gets there.
-    while (again.script.length) {
-      again.hear({ type: 'shoot' }) // Keys pressed on the way change nothing.
-      again.tick()
-    }
-    expect(settled(again.state)).toEqual(settled(room.state))
-    expect(again.ticks).toBe(90)
-    expect(await writeMoment(again.moment()!)).toBe(text)
-  })
-
-  it('comes back exactly in every wave', () => {
-    for (let wave = 1; wave <= 9; wave++) {
-      const crew = [1, 2, 4][wave % 3]
-      const match = { wave, crew, from: 'start', endless: false, repeat: false, skill: 'competent' } as const
-      const room = new LocalRoom(newMatch(match, wave), match, () => {})
-      for (let i = 1; i <= 300; i++) {
-        if (room.autopilot()?.shoot) room.hear({ type: 'shoot' })
-        room.tick()
-        if (i % 60) continue
-        const short = shorten(room.state)
-        expect(short, `wave ${wave}, ${crew} players, tick ${i}`).toBeDefined()
-        expect(settled(lengthen(JSON.parse(JSON.stringify(short))))).toEqual(settled(room.state))
-      }
-    }
-  })
-
-  it('opens from the long links there were before', async () => {
-    const room = new LocalRoom(newMatch({ wave: 4, crew: 1, from: 'half' }, 3), undefined, () => {})
-    for (let i = 0; i < 30; i++) room.tick()
-    const { state } = packSync(compactSync(room.state))
-    const text = JSON.stringify([state, ['S', ''], 3, 1, 30])
-    const small = deflateRawSync(text).toString('base64url')
-    const again = (await readMoment(small))!
-    expect(settled(again.state)).toEqual(settled(room.state))
-    expect(again.did).toEqual([[{ type: 'PLAYER_SHOOT', playerId: 'bot-1' }], []])
-  })
-
-  it('is nothing when the link was cut short', async () => {
-    expect(await readMoment('rVjbbts4EP2X')).toBeUndefined()
-    expect(await readMoment('not a moment')).toBeUndefined()
+    const line = parts.find(({ of }) => of === 'score-1')!
+    const wave = parts.find(({ of }) => of === 'score-wave')!
+    expect(partAt(parts, wave.box[0] + 0.5, wave.box[1] + 0.5)).toBe(wave)
+    expect(partAt(parts, line.box[0] + line.box[2] / 4, line.box[1] + 0.5)).toBe(line)
   })
 })
 
@@ -421,32 +339,40 @@ describe('Terminal screens', () => {
 })
 
 describe('Names in the terminal', () => {
+  const seen = new Map<string, Part[]>()
   const things = (id: string) => {
-    const screen = ALL_SCREENS.find((s) => s.id === id)!
-    const start = screen.state?.()
-    const { rows } = terminal.screens[id as keyof typeof terminal.screens]
-    return terminalParts(rows, start && (screen.after?.(start) ?? start)).things
+    if (!seen.has(id)) {
+      const screen = ALL_SCREENS.find((s) => s.id === id)!
+      const start = screen.state?.()
+      const { rows } = terminal.screens[id as keyof typeof terminal.screens]
+      seen.set(id, terminalParts(rows, start && (screen.after?.(start) ?? start)))
+    }
+    return seen.get(id)!
   }
-  it('are there on every screen, each with a link of its own', () => {
+  // Plays each match on up to the moment its screen shows.
+  it('are there on every screen, each found by itself', { timeout: 30_000 }, () => {
     for (const id of Object.keys(terminal.screens)) {
-      const ids = things(id).map((t) => slug(t.name))
+      const ids = things(id).map(partId)
       expect(ids.length, id).toBeGreaterThan(0)
       expect(
         ids.filter((one, i) => !one || ids.indexOf(one) !== i),
         id,
       ).toEqual([])
+      expectInSheet(things(id), id)
     }
   })
   it('are the names the browser game uses', () => {
     const ids = (id: string) => things(id).map((t) => slug(t.name))
     expect(ids('main-menu')).toEqual(
-      expect.arrayContaining(['logo', 'solo-game-button', 'join-room-button', 'key-hints']),
+      expect.arrayContaining(['vaders-logo', 'solo-game-button', 'join-room-button', 'key-hints']),
     )
     expect(ids('lobby-team')).toEqual(expect.arrayContaining(['room-code', 'seat-4', 'ready-button', 'ready-count']))
     expect(ids('results-team')).toEqual(
       expect.arrayContaining(['score', 'scoreboard', 'scoreboard-place-4', 'voting-rule', 'leave-button']),
     )
-    expect(ids('pause')).toEqual(expect.arrayContaining(['paused-heading', 'resume-button', 'barrier-2', 'squid-a1']))
+    expect(ids('pause')).toEqual(
+      expect.arrayContaining(['paused-heading', 'resume-button', 'barrier-undamaged', 'squid']),
+    )
   })
   it('only name what can be seen past an open window', () => {
     expect(things('controls-help').some((t) => t.name === 'Solo game button')).toBe(false)

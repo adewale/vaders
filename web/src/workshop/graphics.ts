@@ -63,6 +63,8 @@ import { drawCelHeroes, drawCelPortrait } from '../renderer/celHeroes'
 import { drawCelTitle } from '../renderer/celHudAnnouncement'
 import { drawCelLogo } from '../renderer/celHudArt'
 import { FONT_DISPLAY } from '../typography'
+import { scoreLine } from './game/parts'
+import type { SoundId } from './sounds'
 import {
   alien,
   both,
@@ -90,9 +92,12 @@ export interface Graphic {
   note?: string
   /** Other words people might search for. */
   words?: string
+  /** A wave to see it in. */
+  wave?: number
+  sounds?: SoundId[]
   views: View[]
-  /** How much of the page a row takes. Unset, it is a name with small tiles beside it. */
-  shape?: 'wide' | 'strip' | 'card' | 'half' | 'talk'
+  /** Too large to show to the same scale as every other sprite. Whole screens always are. */
+  shape?: 'strip' | 'scene' | 'portrait'
 }
 export interface Section {
   id: string
@@ -111,7 +116,7 @@ const row = (y: number) => y * 16
 
 // ─── Ships ───────────────────────────────────────────────────────────────────
 
-const shipCrop = [60 * 8 + 4 - 60, SHIP_TOP - 20, 120, 100] as const
+const shipCrop = [60 * 8 + 4 - 40, SHIP_TOP - 12, 80, 72] as const
 const shipNames: Record<PlayerSlot, string> = { 1: 'cyan', 2: 'orange', 3: 'magenta', 4: 'lime' }
 
 function drawShip({ print }: Screen, slot: PlayerSlot, x: number, y: number, ascii = false) {
@@ -133,14 +138,14 @@ const ships: Graphic[] = SLOTS.map((slot) => {
       playfield('cel', { crop: shipCrop, frame: (t) => moment(t, 1, { crew }) }),
       playfield('classic', { crop: shipCrop, frame: (t) => moment(t, 1, { crew }), label: 'waves 1 to 6' }),
       playfield('classic', { crop: shipCrop, frame: (t) => moment(t, 7, { crew }), label: 'wave 7 onwards' }),
-      terminal(15, 6.25, (screen) => drawShip(screen, slot, 4, 2.1), { still: true }),
-      terminal(15, 6.25, (screen) => drawShip(screen, slot, 4, 2.1, true), { still: true, label: 'plain text' }),
+      terminal(10, 4.5, (screen) => drawShip(screen, slot, 1.5, 0.75), { still: true }),
+      terminal(10, 4.5, (screen) => drawShip(screen, slot, 1.5, 0.75, true), { still: true, label: 'plain text' }),
     ],
   }
 })
 
-const stackCrop = [400, SHIP_TOP - 28, 168, 126] as const
-const wideShipCrop = [404, SHIP_TOP - 28, 160, 108] as const
+const stackCrop = [404, SHIP_TOP - 28, 160, 116] as const
+const wideShipCrop = [424, SHIP_TOP - 32, 120, 116] as const
 const me = 'player-1'
 
 ships.push(
@@ -151,11 +156,11 @@ ships.push(
     views: [
       ...both({ crop: shipCrop, me, frame: (t) => moment(t, 1, { crew: [pilot(1)] }) }),
       terminal(
-        15,
-        6,
+        10,
+        4.5,
         (screen) => {
-          drawShip(screen, 1, 4, 1)
-          screen.print(7, 3, ['^P1'], '#080d19', COLORS.player[1])
+          drawShip(screen, 1, 1.5, 0.75)
+          screen.print(4.5, 2.75, ['^P1'], '#080d19', COLORS.player[1])
         },
         { still: true },
       ),
@@ -178,7 +183,7 @@ ships.push(
       }),
       terminal(
         15,
-        6,
+        7.25,
         (screen) => {
           const [top, bottom] = SPRITES.player.a
           screen.print(4, 2, [`[${top.slice(1, -1)}]`], COLORS.ui.selectedText)
@@ -205,15 +210,15 @@ ships.push(
         frame: (t) => moment(t, 1, { crew: SLOTS.map((slot) => pilot(slot, { x: 58 + slot })) }),
       }),
       terminal(
-        24,
-        8,
+        20,
+        7.25,
         (screen) => {
           const crew = SLOTS.map((slot) => pilot(slot, { x: 58 + slot }))
-          for (const p of [...crew].reverse()) drawShip(screen, p.slot, p.x - 51, 2.5)
+          for (const p of [...crew].reverse()) drawShip(screen, p.slot, p.x - 54.5, 2)
           for (const m of shipMarkers(crew, me, (p) => p.x)) {
             const ink = COLORS.player[m.player.slot]
-            if (m.local) screen.print(m.left - 48, 4.5, [m.label], '#080d19', ink)
-            else screen.print(m.left - 48, 4.5, [m.label], ink)
+            if (m.local) screen.print(m.left - 51.5, 4, [m.label], '#080d19', ink)
+            else screen.print(m.left - 51.5, 4, [m.label], ink)
           }
         },
         { still: true },
@@ -231,12 +236,12 @@ ships.push(
         pose: 8,
         frame: (t) => moment(t, 1, { teamStats, crew: [pilot(1), pilot(2, { alive: false, lives: 0, x: 20 })] }),
       }),
-      terminal(20, 6.75, (screen, t) => {
+      terminal(15, 7.25, (screen, t) => {
         const [top, bottom] = SPRITES.player.a
         const glow = STAND_PULSE[t % STAND_PULSE.length]
-        screen.print(6.5, 2, [`>${top.slice(1, -1)}<`], GRADIENT_COLORS.player[1].bright, glow)
-        screen.print(6.5, 3, [bottom], COLORS.player[1], glow)
-        screen.print(9.5, 4, ['^P1'], '#080d19', COLORS.player[1])
+        screen.print(4, 2, [`>${top.slice(1, -1)}<`], GRADIENT_COLORS.player[1].bright, glow)
+        screen.print(4, 3, [bottom], COLORS.player[1], glow)
+        screen.print(7, 4, ['^P1'], '#080d19', COLORS.player[1])
       }),
     ],
   },
@@ -246,17 +251,17 @@ ships.push(
     note: 'Shown where your next ship will appear. The terminal counts down in its top line instead.',
     views: [
       ...both({
-        crop: [364, SHIP_TOP - 12, 240, 100],
+        crop: [364, SHIP_TOP + 32, 240, 52],
         me,
         loop: 31,
         frame: (t) => moment(t, 1, { crew: [pilot(1, { alive: false, lives: 2, respawnAtTick: 31 })] }),
       }),
       terminal(
         30,
-        6.25,
+        3.25,
         (screen) => {
-          screen.print(11.5, 2, [' - + - '], COLORS.ui.label)
-          screen.print(14.5, 3, ['^P1'], '#080d19', COLORS.player[1])
+          screen.print(11.5, 0.625, [' - + - '], COLORS.ui.label)
+          screen.print(14.5, 1.625, ['^P1'], '#080d19', COLORS.player[1])
         },
         { still: true },
       ),
@@ -280,7 +285,7 @@ const teamStats = {
 // ─── Aliens ──────────────────────────────────────────────────────────────────
 
 const ALIEN_ROW = 12
-const alienCrop = [HOME * 8 + 28 - 60, row(ALIEN_ROW) - 24, 120, 80] as const
+const alienCrop = [HOME * 8 + 28 - 40, row(ALIEN_ROW) - 10, 80, 52] as const
 const inPlace = (tick: number) => (march(tick) - HOME) * 8
 
 function terminalAlien(screen: Screen, a: AlienEntity, x: number, y: number, pose: 'a' | 'b', braille = true) {
@@ -289,25 +294,44 @@ function terminalAlien(screen: Screen, a: AlienEntity, x: number, y: number, pos
 }
 
 type Kind = AlienRole | ClassicAlienType
-const roster: { kind: Kind; name: string; note: string; from: number }[] = [
-  { kind: 'squid', name: 'Squid', note: 'Top row of the fleet.', from: 8 },
-  { kind: 'crab', name: 'Crab', note: 'The two rows below the squids.', from: 7 },
-  { kind: 'octopus', name: 'Octopus', note: 'Front rows, closest to you.', from: 5 },
-  { kind: 'diver', name: 'Diver', note: 'Leaves formation to ram you. First seen in wave 4.', from: 4 },
-  { kind: 'hunter', name: 'Hunter', note: 'Follows you while it dives. First seen in wave 5.', from: 5 },
-  { kind: 'escort', name: 'Escort', note: 'Dives on either side of a hunter. First seen in wave 5.', from: 5 },
-  { kind: 'commander', name: 'Commander', note: 'Destroy it to silence the fleet. First seen in wave 5.', from: 5 },
-  { kind: 'splitter', name: 'Splitter', note: 'Breaks into two shards when hit. First seen in wave 5.', from: 5 },
-  { kind: 'shard', name: 'Shard', note: 'Half of a splitter. Dives at once.', from: 5 },
-  { kind: 'weaver', name: 'Weaver', note: 'Bonus target in wave 6. Never fires.', from: 6 },
-  { kind: 'captor', name: 'Captor', note: 'Carries the tractor beam. First seen in wave 7.', from: 7 },
+/** `from` is the wave it is drawn in here, and `first` the one it is met in. */
+const roster: { kind: Kind; name: string; note: string; from: number; first: number }[] = [
+  { kind: 'squid', name: 'Squid', note: 'Top row of the fleet.', from: 8, first: 1 },
+  { kind: 'crab', name: 'Crab', note: 'The two rows below the squids.', from: 7, first: 1 },
+  { kind: 'octopus', name: 'Octopus', note: 'Front rows, closest to you.', from: 5, first: 1 },
+  { kind: 'diver', name: 'Diver', note: 'Leaves formation to ram you. First seen in wave 4.', from: 4, first: 4 },
+  { kind: 'hunter', name: 'Hunter', note: 'Follows you while it dives. First seen in wave 5.', from: 5, first: 5 },
+  {
+    kind: 'escort',
+    name: 'Escort',
+    note: 'Dives on either side of a hunter. First seen in wave 5.',
+    from: 5,
+    first: 5,
+  },
+  {
+    kind: 'commander',
+    name: 'Commander',
+    note: 'Destroy it to silence the fleet. First seen in wave 5.',
+    from: 5,
+    first: 5,
+  },
+  {
+    kind: 'splitter',
+    name: 'Splitter',
+    note: 'Breaks into two shards when hit. First seen in wave 5.',
+    from: 5,
+    first: 5,
+  },
+  { kind: 'shard', name: 'Shard', note: 'Half of a splitter. Dives at once.', from: 5, first: 5 },
+  { kind: 'weaver', name: 'Weaver', note: 'Bonus target in wave 6. Never fires.', from: 6, first: 6 },
+  { kind: 'captor', name: 'Captor', note: 'Carries the tractor beam. First seen in wave 7.', from: 7, first: 7 },
 ]
 
 const aliens: Graphic[] = roster.map(({ kind, name, note, from }) => {
   const frame = (wave: number) => (t: number) => moment(t, wave, entities(alien(kind, march(t), ALIEN_ROW)))
   const text = (braille: boolean) => (screen: Screen, t: number) => {
     const a = alien(kind, march(t), ALIEN_ROW)
-    terminalAlien(screen, a, 4, 1.5, formationPose([a], t), braille)
+    terminalAlien(screen, a, 1.5, 0.625, formationPose([a], t), braille)
   }
   const early = isClassic(kind) || kind === 'weaver'
   return {
@@ -335,8 +359,8 @@ const aliens: Graphic[] = roster.map(({ kind, name, note, from }) => {
         frame: frame(from),
         label: isClassic(kind) ? `wave ${from} onwards` : early ? 'front rows' : undefined,
       }),
-      terminal(15, 5, text(true)),
-      terminal(15, 5, text(false), { label: 'plain text' }),
+      terminal(10, 3.25, text(true)),
+      terminal(10, 3.25, text(false), { label: 'plain text' }),
     ],
   }
 })
@@ -350,9 +374,9 @@ const saucer: UFOEntity = {
   alive: true,
   points: 100,
 }
-const saucerCrop = [50 * 8 + 28 - 60, 32 - 40, 120, 80] as const
+const saucerCrop = [50 * 8 + 28 - 40, 32 - 26, 80, 52] as const
 const terminalSaucer = (sprites: Sprites) => (screen: Screen, t: number) =>
-  screen.print(4, 1.5, getAnimationFrame<readonly string[]>(sprites.ufo, t), getUFOColor(t))
+  screen.print(1.5, 0.625, getAnimationFrame<readonly string[]>(sprites.ufo, t), getUFOColor(t))
 aliens.push({
   id: 'alien-saucer',
   name: 'Mystery saucer',
@@ -369,35 +393,31 @@ aliens.push({
       frame: (t) => moment(t, 5, entities(saucer)),
       label: 'wave 5 onwards',
     }),
-    terminal(15, 5, terminalSaucer(SPRITES)),
-    terminal(15, 5, terminalSaucer(ASCII_SPRITES), { label: 'plain text' }),
+    terminal(10, 3.25, terminalSaucer(SPRITES)),
+    terminal(10, 3.25, terminalSaucer(ASCII_SPRITES), { label: 'plain text' }),
   ],
 })
 
 // ─── Flagship ────────────────────────────────────────────────────────────────
 
-const hullCrop = [FLAGSHIP_CENTRE - 160, row(6) - 32, 320, 120] as const
+const hullCrop = [FLAGSHIP_CENTRE - 160, row(6) - 12, 320, 72] as const
 const hits = (screen: Screen, a: AlienEntity, x: number, y: number, ink = ROLE_COLORS[a.role ?? 'wing'].bright) => {
   const text = `[${a.hp}]`
   screen.print(x + Math.floor((7 - text.length) / 2), y, [text], ink)
 }
 function hull(screen: Screen, braille: boolean, struck = -1) {
   for (const [i, a] of flagship().entries()) {
-    const x = 2 + i * 7
-    if (i === struck) screen.print(x, 1, alienFrame(a, 'a', braille), ['#ffffff', '#fff6c4'])
-    else terminalAlien(screen, a, x, 1, 'a', braille)
-    hits(screen, a, x, 3)
+    const x = 2.5 + i * 7
+    if (i === struck) screen.print(x, 0.75, alienFrame(a, 'a', braille), ['#ffffff', '#fff6c4'])
+    else terminalAlien(screen, a, x, 0.75, 'a', braille)
+    hits(screen, a, x, 2.75)
   }
 }
 /** One section at full strength, with its neighbours faded. */
 const hullPart = (col: number, braille: boolean) => (screen: Screen) => {
-  for (const [i, a] of flagship().entries()) {
-    const x = 7 + (i - col) * 7
-    if (i === col) {
-      terminalAlien(screen, a, x, 2, 'a', braille)
-      hits(screen, a, x, 4)
-    } else screen.print(x, 2, alienFrame(a, 'a', braille), '#2a3350')
-  }
+  const a = flagship()[col]
+  terminalAlien(screen, a, 1.5, 0.75, 'a', braille)
+  hits(screen, a, 1.5, 2.75)
 }
 const sections = ['left wing tip', 'left wing', 'core', 'right wing', 'right wing tip']
 
@@ -406,24 +426,23 @@ const boss: Graphic[] = [
     id: 'flagship-whole',
     name: 'The flagship',
     note: 'The wave 8 boss: five sections, each with its own armour. The bars show the hits left, two for each mark on the core. The terminal gives the number.',
-    shape: 'wide',
     views: [
       ...both({ crop: hullCrop, frame: (t) => moment(t, 8, entities(...flagship())) }),
-      terminal(39, 5, (screen) => hull(screen, true), { still: true }),
-      terminal(39, 5, (screen) => hull(screen, false), { still: true, label: 'plain text' }),
+      terminal(40, 4.5, (screen) => hull(screen, true), { still: true }),
+      terminal(40, 4.5, (screen) => hull(screen, false), { still: true, label: 'plain text' }),
     ],
   },
   ...sections.map((name, col): Graphic => {
     const [part] = flagship(undefined, [col])
-    const crop = [part.x * 8 + 28 - 84, row(6) - 40, 168, 112] as const
+    const crop = [part.x * 8 + 28 - 40, row(6) - 12, 80, 72] as const
     return {
       id: `flagship-${col}`,
       name: `Flagship ${name}`,
       note: col === 2 ? 'Takes 11 hits in a first solo fight.' : 'Takes 5 hits in a first solo fight.',
       views: [
         ...both({ crop, focus: 56, frame: (t) => moment(t, 8, entities(...flagship())) }),
-        terminal(21, 7, hullPart(col, true), { still: true }),
-        terminal(21, 7, hullPart(col, false), { still: true, label: 'plain text' }),
+        terminal(10, 4.5, hullPart(col, true), { still: true }),
+        terminal(10, 4.5, hullPart(col, false), { still: true, label: 'plain text' }),
       ],
     }
   }),
@@ -431,10 +450,9 @@ const boss: Graphic[] = [
     id: 'flagship-charge',
     name: 'Flagship guns charging',
     note: 'Glows and arrows show which guns fire next: the outer guns, then the inner ones.',
-    shape: 'wide',
     views: [
       ...both({
-        crop: hullCrop,
+        crop: [hullCrop[0], hullCrop[1], 320, 92],
         frame: (t) => {
           const turn = Math.floor(t / 30)
           const charging = t % 30 < 16
@@ -442,13 +460,13 @@ const boss: Graphic[] = [
           return moment(t, 8, { ...entities(...flagship()), chapter: { started: 0, salvo } })
         },
       }),
-      terminal(39, 6, (screen, t) => {
+      terminal(40, 5.75, (screen, t) => {
         const turn = Math.floor(t / 30)
         hull(screen, true)
         if (t % 30 >= 16) return
         const salvo = { at: 0, outer: turn % 2 === 0, fan: turn % 4 === 3 }
         for (const [i, a] of flagship().entries()) {
-          for (const port of batteryPorts(a, salvo)) screen.print(2 + i * 7 + port, 4, ['v'], COLORS.ui.warning)
+          for (const port of batteryPorts(a, salvo)) screen.print(2.5 + i * 7 + port, 3.75, ['v'], COLORS.ui.warning)
         }
       }),
     ],
@@ -457,7 +475,6 @@ const boss: Graphic[] = [
     id: 'flagship-hit',
     name: 'Flagship armour hit',
     note: 'A section flashes white when a shot damages it.',
-    shape: 'wide',
     views: [
       ...both({
         crop: hullCrop,
@@ -466,7 +483,7 @@ const boss: Graphic[] = [
           return moment(t, 8, entities(...flagship((col) => ((last / 20) % 5 === col ? { hitTick: last } : {}))))
         },
       }),
-      terminal(39, 6, (screen, t) => hull(screen, true, t % 20 < ARMOUR_HIT_TICKS ? Math.floor(t / 20) % 5 : -1)),
+      terminal(40, 4.5, (screen, t) => hull(screen, true, t % 20 < ARMOUR_HIT_TICKS ? Math.floor(t / 20) % 5 : -1)),
     ],
   },
 ]
@@ -527,12 +544,14 @@ const lockAt = (committed: boolean) => {
     return moment(t, 4, entities({ ...a, flight: f }))
   }
 }
-const lockCrop = [HOME * 8 + 28 - 60, row(LAYOUT.PLAYER_Y - 2) - 32, 120, 80] as const
+const lockCrop = [HOME * 8 + 28 - 40, row(LAYOUT.PLAYER_Y - 2) - 28, 80, 72] as const
 const lockView = (committed: boolean) =>
-  terminal(15, 3, (screen) => screen.print(4, 1, [lockText(committed)], lockInk(committed), '#160c19'), { still: true })
+  terminal(10, 4.5, (screen) => screen.print(1.5, 1.75, [lockText(committed)], lockInk(committed), '#160c19'), {
+    still: true,
+  })
 
 const BEAM_TOP = 22
-const captorCrop = [HOME * 8 + 28 - 130, row(BEAM_TOP) - 16, 260, 200] as const
+const captorCrop = [HOME * 8 + 28 - 40, row(BEAM_TOP) - 10, 80, 180] as const
 const captor = (over: Partial<AlienEntity>) =>
   alien('captor', HOME, BEAM_TOP, { flight: flight({ phase: 'dive', start: -80, aim: HOME, homeY: 12 }), ...over })
 
@@ -543,18 +562,18 @@ const attacks: Graphic[] = [
     note: 'An arrow under the alien that is about to dive.',
     views: [
       ...both({
-        crop: [HOME * 8 + 28 - 60, row(ALIEN_ROW) - 20, 120, 80],
+        crop: [HOME * 8 + 28 - 40, row(ALIEN_ROW) - 10, 80, 72],
         frame: (t) =>
           moment(t, 4, entities(alien('diver', HOME, ALIEN_ROW, { flight: flight({ phase: 'warning', start: t }) }))),
       }),
       terminal(
-        15,
-        5,
+        10,
+        4.5,
         (screen) => {
           const a = alien('diver', HOME, ALIEN_ROW)
           const frame = alienFrame(a, 'a', true)
-          screen.print(4, 1, frame, [COLORS.ui.warning, ROLE_COLORS.diver.dark])
-          screen.print(4, 3, ['! P1 !'], '#080d19', COLORS.ui.warning)
+          screen.print(1.5, 0.625, frame, [COLORS.ui.warning, ROLE_COLORS.diver.dark])
+          screen.print(2, 2.625, ['! P1 !'], '#080d19', COLORS.ui.warning)
         },
         { still: true },
       ),
@@ -575,6 +594,7 @@ const attacks: Graphic[] = [
   {
     id: 'dive',
     name: 'A full dive',
+    shape: 'scene',
     note: 'Warning, curve, landing and the flight home.',
     views: [
       ...both({
@@ -599,14 +619,14 @@ const attacks: Graphic[] = [
         frame: (t) => moment(t, 7, entities(captor({ beamUntil: BEAM_TICKS }))),
       }),
       terminal(
-        32.5,
-        12.5,
+        10,
+        11.25,
         (screen, t) => {
           const a = captor({})
           const top = BEAM_TOP + LAYOUT.ALIEN_HEIGHT
           const rows = beamRows(top, LAYOUT.PLAYER_Y - top + 1, beamRemaining(BEAM_TICKS, t), t, true)
-          screen.print(12.75, 2.75, rows, ROLE_COLORS.captor.bright, '#37194d')
-          terminalAlien(screen, a, 12.75, 0.75, 'a')
+          screen.print(1.5, 2.625, rows, ROLE_COLORS.captor.bright, '#37194d')
+          terminalAlien(screen, a, 1.5, 0.625, 'a')
         },
         { loop: BEAM_TICKS, pose: 8 },
       ),
@@ -618,15 +638,15 @@ const attacks: Graphic[] = [
     note: 'The captor carries a teammate’s ship. Shoot it to free them.',
     views: [
       ...both({
-        crop: [HOME * 8 + 28 - 60, row(ALIEN_ROW) - 16, 120, 90],
+        crop: [HOME * 8 + 28 - 40, row(ALIEN_ROW) - 10, 80, 76],
         follow: inPlace,
         frame: (t) => moment(t, 7, entities(alien('captor', march(t), ALIEN_ROW, { captive: 2 }))),
       }),
-      terminal(15, 5, (screen, t) => {
+      terminal(10, 4.75, (screen, t) => {
         const a = alien('captor', march(t), ALIEN_ROW)
-        const x = 4
-        terminalAlien(screen, a, x, 1, formationPose([a]))
-        screen.print(x + 1, 3, ['\\P2/'], COLORS.player[2])
+        const x = 1.5
+        terminalAlien(screen, a, x, 0.625, formationPose([a]))
+        screen.print(x + 1, 2.625, ['\\P2/'], COLORS.player[2])
       }),
     ],
   },
@@ -636,7 +656,7 @@ const attacks: Graphic[] = [
     note: 'A freed ship drifts down, then gets a brief shield.',
     views: [
       ...both({
-        crop: [354, row(22) - 22, 260, 236],
+        crop: [424, row(22) - 22, 120, 236],
         loop: 21,
         pose: 6,
         frame: (t) => {
@@ -647,11 +667,11 @@ const attacks: Graphic[] = [
         },
       }),
       terminal(
-        32.5,
-        12.5,
+        15,
+        14.75,
         (screen, t) => {
           const [top, bottom] = SPRITES.player.a
-          screen.print(12.75, Math.min(9, t) + 1, [`v${top.slice(1, -1)}v`, bottom], COLORS.player[2])
+          screen.print(4, Math.min(9, t) + 1.375, [`v${top.slice(1, -1)}v`, bottom], COLORS.player[2])
         },
         { loop: 21, pose: 6 },
       ),
@@ -660,8 +680,6 @@ const attacks: Graphic[] = [
 ]
 
 // ─── Shots, Hits and Explosions ──────────────────────────────────────────────
-
-const shotCrop = [424, row(11), 120, 112] as const
 
 /** A ship or alien stands for a moment, then is hit. */
 function blast(
@@ -682,11 +700,12 @@ function scatter(
   after?: readonly string[],
   afterInk = ink,
 ): View {
-  const left = 11.5 - width / 2
+  const left = 7.5 - width / 2
+  const drop = 0.75 // From where it is played to the middle of the picture.
   let film: ReturnType<DissolveSystem['getCells']>[] | undefined
   return terminal(
-    23,
-    10,
+    15,
+    7.5,
     (screen, t) => {
       if (!film) {
         const system = new DissolveSystem()
@@ -696,37 +715,35 @@ function scatter(
           return system.getCells().map((c) => ({ ...c }))
         })
       }
-      if (t < 6) return screen.print(left, 4, lines, ink)
-      if (after) screen.print(left, 4, after, afterInk)
+      if (t < 6) return screen.print(left, 4 - drop, lines, ink)
+      if (after) screen.print(left, 4 - drop, after, afterInk)
       // The terminal draws these every 70 ms, or about two ticks.
       for (const cell of film[Math.floor((t - 6) / 2.1)] ?? [])
-        screen.print(left + cell.x, cell.y, [cell.char], cell.color)
+        screen.print(left + cell.x, cell.y - drop, [cell.char], cell.color)
     },
     { loop: 26, pose: 12 },
   )
 }
 
-const burstCrop = [HOME * 8 + 28 - 92, row(ALIEN_ROW) + 16 - 80, 184, 160] as const
-const coreCrop = [HOME * 8 + 28 - 138, row(ALIEN_ROW) + 16 - 130, 276, 240] as const
+const burstCrop = [HOME * 8 + 28 - 60, row(ALIEN_ROW) + 16 - 60, 120, 120] as const
+const coreCrop = [HOME * 8 + 28 - 100, row(ALIEN_ROW) + 16 - 90, 200, 180] as const
 
-// One shot enters as another leaves, so the picture is never empty.
-const GAP = 5
-const lags = [0, 1, 2, 3].map((n) => n * GAP)
+const SHOT_ROW = 16
+const shotCrop = [60 * 8 + 4 - 40, row(SHOT_ROW) + 8 - 36, 80, 72] as const
 const textShots = (glyphs: { player: string; alien: string }, whose: 'player' | 'alien', extra: Partial<View> = {}) =>
-  terminal(
-    15,
-    7,
-    (screen, t) => {
-      for (const lag of lags) {
-        if (whose === 'alien') screen.print(7, t + lag - 6, [glyphs.alien], '#080d19', '#ff8147')
-        else {
-          for (const slot of SLOTS)
-            screen.print(slot * 3 - 0.5, 14 - t - lag - slot, [glyphs.player], COLORS.bullet.player)
-        }
-      }
-    },
-    { loop: GAP, pose: 2, ...extra },
-  )
+  whose === 'alien'
+    ? terminal(10, 4.5, (screen) => screen.print(4.5, 1.75, [glyphs.alien], '#080d19', '#ff8147'), {
+        still: true,
+        ...extra,
+      })
+    : terminal(
+        20,
+        4.5,
+        (screen) => {
+          for (const slot of SLOTS) screen.print(slot * 4 - 0.5, 1.75, [glyphs.player], COLORS.bullet.player)
+        },
+        { still: true, ...extra },
+      )
 
 const shots: Graphic[] = [
   {
@@ -736,16 +753,12 @@ const shots: Graphic[] = [
     words: 'bullet laser missile',
     views: [
       ...both({
-        crop: shotCrop,
-        loop: GAP,
-        pose: 2,
-        frame: (t) => {
-          const crew = SLOTS.map((slot) => pilot(slot, { x: 4 }))
-          const list = SLOTS.flatMap((slot) =>
-            lags.map((lag) => shot(`s${slot}-${lag}`, 50 + slot * 4, 24 - t - lag - (slot % 2) * 2, `player-${slot}`)),
-          )
-          return moment(t, 1, { ...entities(...list), crew })
-        },
+        crop: [404, shotCrop[1], 160, 72],
+        frame: (t) =>
+          moment(t, 1, {
+            ...entities(...SLOTS.map((slot) => shot(`s${slot}`, 50 + slot * 4, SHOT_ROW, `player-${slot}`))),
+            crew: SLOTS.map((slot) => pilot(slot, { x: 4 })),
+          }),
       }),
       textShots(SPRITES.bullet, 'player'),
       textShots(ASCII_SPRITES.bullet, 'player', { label: 'plain text' }),
@@ -759,9 +772,7 @@ const shots: Graphic[] = [
     views: [
       ...both({
         crop: shotCrop,
-        loop: GAP,
-        pose: 2,
-        frame: (t) => moment(t, 1, entities(...lags.map((lag) => shot(`a${lag}`, 60, 7 + t + lag, null)))),
+        frame: (t) => moment(t, 1, entities(shot('a', 60, SHOT_ROW, null))),
       }),
       textShots(SPRITES.bullet, 'alien'),
       textShots(ASCII_SPRITES.bullet, 'alien', { label: 'plain text' }),
@@ -773,10 +784,8 @@ const shots: Graphic[] = [
     note: 'A heavier bolt in Cel. The other styles use the ordinary alien shot.',
     words: 'bullet laser missile enemy boss',
     views: both({
-      crop: [424, row(6), 120, 14 * 16],
-      loop: 14,
-      pose: 7,
-      frame: (t) => moment(t, 8, entities(...[0, 14, 28].map((lag) => shot(`ab_${lag}_e_1_0`, 60, t + lag - 8, null)))),
+      crop: [shotCrop[0], row(SHOT_ROW) + 8 - 60, 80, 120],
+      frame: (t) => moment(t, 8, entities(shot('ab_0_e_1_0', 60, SHOT_ROW, null))),
     }),
   },
   {
@@ -785,7 +794,7 @@ const shots: Graphic[] = [
     note: 'The flash at the nose as a shot leaves. Browser only.',
     words: 'firing shoot fire',
     views: both({
-      crop: [60 * 8 + 4 - 60, SHIP_TOP - 80, 120, 140],
+      crop: [60 * 8 + 4 - 40, SHIP_TOP - 72, 80, 132],
       loop: 14,
       pose: 3,
       me,
@@ -802,7 +811,7 @@ const shots: Graphic[] = [
     note: 'A spark and a flash on the block: an alien’s shot, then yours. Step through it, because it is over in a blink.',
     views: [
       ...both({
-        crop: [396, row(LAYOUT.BARRIER_Y) - 60, 160, 150],
+        crop: [396, row(LAYOUT.BARRIER_Y) - 44, 160, 120],
         loop: 30,
         pose: 6,
         frame: (t) => {
@@ -849,11 +858,10 @@ const shots: Graphic[] = [
     views: [
       ...both(
         {
-          crop: [60 * 8 + 4 - 92, SHIP_TOP - 94, 184, 160],
+          crop: [60 * 8 + 4 - 80, SHIP_TOP - 64, 160, 136],
           loop: 32,
           pose: 10,
           me,
-          hurt: 6,
           frame: (t) => moment(t, 1, { crew: [pilot(1, t < 6 ? {} : { alive: false, lives: 2 })] }),
         },
         { loop: 24 },
@@ -898,16 +906,16 @@ function terminalBarrier(screen: Screen, segments: BarrierSegment[], x: number, 
 }
 
 function barrier(id: string, name: string, note: string, segments: BarrierSegment[]): Graphic {
-  const crop = [52 * 8 - 20, row(LAYOUT.BARRIER_Y) - 18, 160, 100] as const
-  const text = (sprites: Sprites) => (screen: Screen) => terminalBarrier(screen, segments, 2.5, 1.1, sprites)
+  const crop = [52 * 8 - 20, row(LAYOUT.BARRIER_Y) - 10, 160, 84] as const
+  const text = (sprites: Sprites) => (screen: Screen) => terminalBarrier(screen, segments, 2.5, 0.625, sprites)
   return {
     id,
     name,
     note,
     views: [
       ...both({ crop, still: true, frame: () => moment(1, 1, entities(bunker(segments))) }),
-      terminal(20, 6.25, text(SPRITES), { still: true }),
-      terminal(20, 6.25, text(ASCII_SPRITES), { still: true, label: 'plain text' }),
+      terminal(20, 5.25, text(SPRITES), { still: true }),
+      terminal(20, 5.25, text(ASCII_SPRITES), { still: true, label: 'plain text' }),
     ],
   }
 }
@@ -1000,7 +1008,6 @@ const scenes: Graphic[] = WAVES.map((wave) => {
     id: `scene-${wave}`,
     name: `Wave ${wave}: ${titleCase(waveTitle(wave))}`,
     note: WHATS_NEW[wave],
-    shape: 'wide' as const,
     views: [
       ...both({
         crop: FULL,
@@ -1021,7 +1028,6 @@ scenes.push({
   id: 'hurt',
   name: 'Screen when you are hit',
   note: 'The browser shakes and turns red. The terminal shakes and its border turns red.',
-  shape: 'wide',
   words: 'damage shake flash',
   views: [
     ...both({
@@ -1110,7 +1116,6 @@ const titles: Graphic[] = [
   ...WAVES.map((wave) => ({
     id: `title-${wave}`,
     name: `Wave ${wave} title: ${titleCase(waveTitle(wave))}`,
-    shape: 'wide' as const,
     views: [
       ...both({
         crop: FULL,
@@ -1130,7 +1135,6 @@ const titles: Graphic[] = [
     id,
     name,
     note,
-    shape: 'wide' as const,
     views: [
       ...both({
         crop: FULL,
@@ -1146,7 +1150,6 @@ const titles: Graphic[] = [
     id: 'title-change',
     name: 'Wave change, start to finish',
     note: 'Cleared, title, the new fleet flying in, then FIGHT! The terminal shows the same steps with the pictures above.',
-    shape: 'wide',
     views: both({
       crop: FULL,
       scene: true,
@@ -1191,13 +1194,34 @@ function topLine(screen: Screen, state: GameState) {
     [`YOU ^P${you.slot}  `, COLORS.player[you.slot]],
     [status, ui.warning],
   ])
-  const right: Run[] = [
-    [`SCORE:${String(state.score).padStart(6, '0')}  `, ui.score],
-    [`WAVE:${state.wave}  `, ui.wave],
-    [`LIVES ${'♥'.repeat(you.lives)}`, ui.lives],
-    ['♡'.repeat(Math.max(0, state.maxLives - you.lives)), ui.label],
-  ]
+  const right = Object.values(tallies(state)).flat()
   runs(screen, 119 - long(right), right)
+}
+/** The right half of the top line, piece by piece. */
+function tallies(state: GameState) {
+  const { ui } = COLORS
+  const [{ lives }] = Object.values(state.players)
+  return {
+    score: [[`SCORE:${String(state.score).padStart(6, '0')}  `, ui.score]] as Run[],
+    wave: [[`WAVE:${state.wave}  `, ui.wave]] as Run[],
+    lives: [
+      [`LIVES ${'♥'.repeat(lives)}`, ui.lives],
+      ['♡'.repeat(Math.max(0, state.maxLives - lives)), ui.label],
+    ] as Run[],
+  }
+}
+/** What the bottom line says of one pilot, in this many cells. */
+function pilotRuns(p: Player, tick: number, width: number): Run[] {
+  const status = p.id === me ? '' : shipStatus(p, tick)
+  const tag = `${p.id === me ? '^' : ''}P${p.slot} `
+  const stats = `:${p.kills} ♥${p.lives}`
+  const name = (status || p.name).slice(0, width - 1 - tag.length - stats.length)
+  const ink = COLORS.player[p.slot]
+  return [
+    [tag, ink],
+    [name, status ? COLORS.ui.warning : ink],
+    [stats, COLORS.ui.label],
+  ]
 }
 function bottomLine(screen: Screen, state: GameState) {
   const crew = Object.values(state.players)
@@ -1205,16 +1229,7 @@ function bottomLine(screen: Screen, state: GameState) {
   runs(screen, 1, [[keys, COLORS.ui.label]])
   const width = Math.floor(72 / crew.length)
   for (const [i, p] of crew.entries()) {
-    const status = p.id === me ? '' : shipStatus(p, state.tick)
-    const tag = `${p.id === me ? '^' : ''}P${p.slot} `
-    const stats = `:${p.kills} ♥${p.lives}`
-    const name = (status || p.name).slice(0, width - 1 - tag.length - stats.length)
-    const ink = COLORS.player[p.slot]
-    const text: Run[] = [
-      [tag, ink],
-      [name, status ? COLORS.ui.warning : ink],
-      [stats, COLORS.ui.label],
-    ]
+    const text = pilotRuns(p, state.tick, width)
     runs(screen, 119 - (crew.length - 1 - i) * width - long(text), text)
   }
 }
@@ -1247,6 +1262,42 @@ const scoreLines: Graphic[] = [1, 2, 3, 4].flatMap((count): Graphic[] => {
   ]
 })
 
+/** One piece of the score line on its own, cut from where the game draws it. */
+function scorePiece(piece: string, count: number, name: string, note: string, text?: Run[]): Graphic {
+  const max = count === 1 ? 3 : count === 2 ? 4 : 5
+  const state = (tick: number) => moment(tick, 5, { crew: hudCrew(count), score: 4820, maxLives: max, lives: max })
+  const id = `score-${piece}`
+  return {
+    id,
+    name,
+    note,
+    words: 'hud status',
+    views: [
+      ...(['cel', 'classic'] as const).flatMap((look) => {
+        const [x, , w] =
+          scoreLine(state(0), look, false).find((part) => part.of === id && part.key !== 'line')?.box ?? []
+        if (x === undefined || w === undefined) return []
+        const crop = [Math.floor(x * 8) - 2, 0, Math.ceil(w * 8) + 4, look === 'cel' ? 30 : 44] as const
+        return playfield(look, { crop, scene: 'hud', me, frame: state })
+      }),
+      ...(text
+        ? [terminal(Math.ceil((long(text) + 2) / 5) * 5, 2, (screen) => runs(screen, 1, text), { still: true })]
+        : []),
+    ],
+  }
+}
+const inWords = moment(0, 5, { crew: hudCrew(1), score: 4820, maxLives: 3, lives: 3 })
+scoreLines.push(
+  scorePiece('score', 1, 'Score', 'Your points, or the team’s.', tallies(inWords).score),
+  scorePiece('wave', 1, 'Wave number', 'Which wave this is.', tallies(inWords).wave),
+  scorePiece('lives', 1, 'Lives', 'Ships left. The empty hearts are ships you lost.', tallies(inWords).lives),
+  scorePiece('badge', 1, 'Player badge', 'Which ship is yours. The terminal writes “YOU ^P1”.', [
+    ['YOU ^P1', COLORS.player[1]],
+  ]),
+  scorePiece('kills', 4, 'Kills', 'What each pilot has shot, in a team game.', pilotRuns(hudCrew(4)[1], 0, 24)),
+  scorePiece('team', 2, 'Team score', 'What the team has scored together.'),
+)
+
 // ─── Skies ───────────────────────────────────────────────────────────────────
 
 const sky = (wave: number) => ({
@@ -1275,7 +1326,6 @@ const skies: Graphic[] = [
     id: `sky-${id}`,
     name,
     note,
-    shape: 'card' as const,
     views: [playfield('cel', sky(wave))],
   })),
   {
@@ -1283,7 +1333,6 @@ const skies: Graphic[] = [
     name: 'Starfield',
     note: 'Classic adds glowing clouds and a distant planet. The stars take a faint tint from each wave’s colour.',
     words: 'planet nebula space background',
-    shape: 'wide',
     views: [playfield('classic', sky(1)), stars(1)],
   },
   {
@@ -1291,7 +1340,6 @@ const skies: Graphic[] = [
     name: 'Shooting star',
     note: 'Classic only. One crosses the sky about every five seconds.',
     words: 'meteor comet',
-    shape: 'wide',
     views: [
       playfield('classic', {
         crop: [0, 50, 960, 526],
@@ -1347,11 +1395,24 @@ const LETTERING = {
 }
 
 const menus: Graphic[] = [
+  ...SLOTS.map((slot) => ({
+    id: `portrait-${slot}`,
+    name: `Player ${slot} portrait (${shipNames[slot]})`,
+    note: 'For the lobby and results. The engines light when a pilot is ready.',
+    shape: 'portrait' as const,
+    views: [
+      { ...aside(190, 184, (ctx, t) => void drawCelPortrait(ctx, slot, 190, 165, t, true)), label: 'ready' },
+      {
+        ...aside(190, 184, (ctx) => void drawCelPortrait(ctx, slot, 190, 165, 0, false)),
+        label: 'waiting',
+        still: true,
+      },
+    ],
+  })),
   {
     id: 'logo',
     name: 'Vaders logo',
     note: 'The top of the launch screen.',
-    shape: 'wide',
     views: [
       plain(800, 160, (ctx) => drawCelLogo(ctx, 400, 80, 740), { still: true }),
       plain(
@@ -1375,20 +1436,6 @@ const menus: Graphic[] = [
       { ...logoText(ASCII_LOGO, 36), label: 'plain text' },
     ],
   },
-  ...SLOTS.map((slot) => ({
-    id: `portrait-${slot}`,
-    name: `Player ${slot} portrait (${shipNames[slot]})`,
-    note: 'For the lobby and results. The engines light when a pilot is ready.',
-    shape: 'half' as const,
-    views: [
-      { ...aside(190, 184, (ctx, t) => void drawCelPortrait(ctx, slot, 190, 165, t, true)), label: 'ready' },
-      {
-        ...aside(190, 184, (ctx) => void drawCelPortrait(ctx, slot, 190, 165, 0, false)),
-        label: 'waiting',
-        still: true,
-      },
-    ],
-  })),
   ...Object.entries(LETTERING).map(([text, note]) => ({
     id: `lettering-${text.toLowerCase().replace(' ', '-')}`,
     name: `“${titleCase(text)}” heading`,
@@ -1407,20 +1454,17 @@ const menus: Graphic[] = [
         { still: true },
       ),
     ],
-    shape: 'card' as const,
   })),
   {
     id: 'heroes-launch',
     name: 'Launch screen art',
     note: 'The menu sits between the pilots and the fleet.',
-    shape: 'card',
     views: [aside(900, 900, (ctx, t) => drawCelHeroes(ctx, 900, 900, t, false, 'launch', 60))],
   },
   {
     id: 'heroes-results',
     name: 'Results screen art',
     note: 'The fleet that won, around the final score.',
-    shape: 'card',
     views: [aside(900, 900, (ctx, t) => drawCelHeroes(ctx, 900, 900, t, false, 'defeat', 60))],
   },
 ]
@@ -1428,10 +1472,12 @@ const menus: Graphic[] = [
 // ─── Messages ────────────────────────────────────────────────────────────────
 
 function said(look: Look, message: Message): View {
-  if (look !== 'terminal') return { look, width: 420, height: 72, still: true, message, paint() {} }
+  if (look !== 'terminal') return { look, width: 500, height: 84, still: true, message, paint() {} }
   const text = message.award ? message.text : ` ${message.text} `
   const [ink, paper] = message.award ? [COLORS.ui.score, '#080d19'] : [COLORS.ui.selectedText, '#262138']
-  return terminal(44, 4.72, (screen) => screen.print((44 - text.length) / 2, 1.86, [text], ink, paper), { still: true })
+  return terminal(52, 4.375, (screen) => screen.print((52 - text.length) / 2, 1.6875, [text], ink, paper), {
+    still: true,
+  })
 }
 const captive = {
   ...entities(alien('captor', HOME, ALIEN_ROW, { captive: 2, captiveUntil: 150 })),
@@ -1463,26 +1509,64 @@ const messages: Graphic[] = (
   return {
     id: `message-${id}`,
     name,
-    shape: 'talk' as const,
     note,
     words: text,
     views: (['cel', 'classic', 'terminal'] as const).map((look) => said(look, message)),
   }
 })
 
+/** What is heard with it, and a wave that is sure to have it. */
+const HEARD: Record<string, SoundId[]> = {
+  'ship-1': ['shoot', 'player_died'],
+  'alien-saucer': ['ufo'],
+  'flagship-hit': ['armour_hit'],
+  'dive-warning': ['dive_warning'],
+  'tractor-beam': ['beam_warning'],
+  captive: ['capture'],
+  rescue: ['rescue'],
+  'shot-players': ['shoot'],
+  'shot-fired': ['shoot'],
+  'blast-alien': ['alien_killed'],
+  'blast-ship': ['player_died'],
+  'message-captured': ['capture'],
+  'message-rescued': ['rescue'],
+  'message-saved': ['intercept'],
+  'title-cleared': ['wave_complete'],
+  'title-chapter': ['wave_complete'],
+  'heroes-results': ['game_over'],
+}
+const FOUND: [RegExp, wave: number][] = [
+  [/^(dive-warning|lock-|dive$)/, 4],
+  [/^(tractor-beam|captive|rescue)$/, 7],
+  [/^(flagship-|shot-flagship|blast-(wing|core)|sky-station)/, 8],
+  [/^sky-red$/, 6],
+]
+const about = (graphic: Graphic): Graphic => {
+  const wave =
+    Number(/^(?:scene|title)-(\d)$/.exec(graphic.id)?.[1]) ||
+    roster.find(({ kind }) => graphic.id === `alien-${kind}`)?.first ||
+    FOUND.find(([like]) => like.test(graphic.id))?.[1]
+  return { ...graphic, wave, sounds: HEARD[graphic.id] }
+}
+
 export const SECTIONS: Section[] = [
-  { id: 'ships', title: 'Player ships', short: 'Ships', list: ships },
-  { id: 'aliens', title: 'Aliens', words: 'enemy enemies invader', list: aliens },
-  { id: 'flagship', title: 'Flagship', words: 'enemy boss', list: boss },
-  { id: 'attacks', title: 'Special attacks', short: 'Attacks', list: attacks },
-  { id: 'effects', title: 'Shots and explosions', short: 'Explosions', list: shots },
-  { id: 'barriers', title: 'Barriers', words: 'shelter shield cover bunker', list: barriers },
-  { id: 'score', title: 'Score line', list: scoreLines },
-  { id: 'messages', title: 'Messages', words: 'banner callout text', list: messages },
-  { id: 'waves', title: 'Waves in play', short: 'Waves', list: scenes },
-  { id: 'titles', title: 'Wave titles', list: titles },
-  { id: 'skies', title: 'Skies', words: 'sky background space', list: skies },
-  { id: 'menus', title: 'Menu art', short: 'Menus', list: menus },
+  { id: 'aliens', title: 'Aliens', words: 'enemy enemies invader', list: aliens.map(about) },
+  { id: 'flagship', title: 'Flagship', words: 'enemy boss', list: [0, 1, 2, 6, 3, 4, 7, 5].map((i) => about(boss[i])) },
+  { id: 'ships', title: 'Player ships', short: 'Ships', list: ships.map(about) },
+  {
+    id: 'attacks',
+    title: 'Special attacks',
+    short: 'Attacks',
+    list: [0, 1, 2, 5, 3, 4, 6].map((i) => about(attacks[i])),
+  },
+  { id: 'effects', title: 'Shots and explosions', short: 'Explosions', list: shots.map(about) },
+  { id: 'barriers', title: 'Barriers', words: 'shelter shield cover bunker', list: barriers.map(about) },
+  { id: 'score', title: 'Score line', list: scoreLines.map(about) },
+  { id: 'messages', title: 'Messages', words: 'banner callout text', list: messages.map(about) },
+  { id: 'waves', title: 'Waves in play', short: 'Waves', list: scenes.map(about) },
+  { id: 'titles', title: 'Wave titles', list: titles.map(about) },
+  { id: 'skies', title: 'Skies', words: 'sky background space', list: skies.map(about) },
+  { id: 'menus', title: 'Menu art', short: 'Menus', list: menus.map(about) },
 ]
 
 /** The strip across the top of the page: four pilots facing a mixed fleet. */

@@ -28,14 +28,12 @@ function decode<T extends object>(hash: string, options: Options<T>): Partial<T>
   return found
 }
 
-/** The thing marked and the moment, which can be anything. A frame that finds neither ignores them. */
+/** The part of a screen a link points to. A screen without it says so. */
 const MARK = /^[\p{L}\p{N}-]{1,80}$/u
-const MOMENT = /^[\w-]{1,9000}$/
-const add = (hash: string, key: string, value?: string) =>
-  value ? `${hash}${hash.includes('?') ? '&' : '?'}${key}=${value}` : hash
-function free(hash: string, key: string, like: RegExp) {
-  const value = new URLSearchParams(hash.split('?')[1]).get(key) ?? ''
-  return like.test(value) ? value : undefined
+const add = (hash: string, mark?: string) => (mark ? `${hash}${hash.includes('?') ? '&' : '?'}mark=${mark}` : hash)
+function markIn(hash: string) {
+  const mark = new URLSearchParams(hash.split('?')[1]).get('mark') ?? ''
+  return MARK.test(mark) ? mark : undefined
 }
 
 const flat = ({ match, look, device, calm, speed, link, boxes, names, autopilot }: Setup) => ({
@@ -65,8 +63,7 @@ const PLAY: Options<ReturnType<typeof flat>> = {
   names: TICKED,
   autopilot: TICKED,
 }
-export const playAddress = (setup: Setup) =>
-  add(add(encode('play', flat(setup), flat(SETUP), PLAY), 'mark', setup.mark), 'moment', setup.moment)
+export const playAddress = (setup: Setup) => encode('play', flat(setup), flat(SETUP), PLAY)
 export function playSetup(hash: string, was: Setup): Setup {
   const {
     style: look,
@@ -82,11 +79,8 @@ export function playSetup(hash: string, was: Setup): Setup {
     ...flat(SETUP),
     ...decode(hash, PLAY),
   }
-  const mark = free(hash, 'mark', MARK)
-  // A moment stands still.
-  const moment = speed ? undefined : free(hash, 'moment', MOMENT)
   const settings = { look, device, calm, speed, link, boxes, names, autopilot }
-  return { ...was, turn: was.turn + 1, match, ...settings, mark, moment }
+  return { ...was, turn: was.turn + 1, match, ...settings }
 }
 
 const shown = ({ id, mark: _, ...choice }: ScreenChoice) => ({ show: id, ...choice })
@@ -98,10 +92,10 @@ const SCREEN: Options<ReturnType<typeof shown>> = {
   names: TICKED,
 }
 export const screenAddress = (choice: ScreenChoice) =>
-  add(encode('screens', shown(choice), shown(FIRST_SCREEN), SCREEN), 'mark', choice.mark)
+  add(encode('screens', shown(choice), shown(FIRST_SCREEN), SCREEN), choice.mark)
 export function screenChoice(hash: string): ScreenChoice {
   const { show: id, ...choice } = { ...shown(FIRST_SCREEN), ...decode(hash, SCREEN) }
-  return { id, ...choice, mark: free(hash, 'mark', MARK) }
+  return { id, ...choice, mark: markIn(hash) }
 }
 
 const SPOT: Options<Spot> = { crew: upTo(4), wave: upTo(32), skill: ['competent', 'novice'] }

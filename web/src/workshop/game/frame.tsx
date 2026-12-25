@@ -10,9 +10,8 @@ import page from '../../../index.html?raw'
 import { drawnState } from '../../renderer/canvasRenderer'
 import { frameAt } from '../../router'
 import { board, clean, drawBoxes, gliding } from './boxes'
-import { type Moment, readMoment, writeMoment } from './moment'
-import { matchParts, onTop, type Part, partAt, ranks, screenParts } from './parts'
-import { drawMarks, drawPlate, drawSpotlight, type Mark } from './tags'
+import { findPart, matchParts, onTop, type Part, partAt, partId, screenParts } from './parts'
+import { drawPlate, drawSpotlight } from './tags'
 import { ME, running } from './room'
 import { createScene } from './scene'
 import { DEVICES, screenById } from './screens'
@@ -28,8 +27,7 @@ const tell = (message: FromFrame) => window.parent.postMessage(message, '*')
 
 // ─── A Room Instead of the Network ───────────────────────────────────────────
 
-let again: Moment | undefined
-window.WebSocket = localSocket(plan, screen, () => again) as never
+window.WebSocket = localSocket(plan, screen) as never
 const download = window.fetch.bind(window)
 window.fetch = async (input, init) => {
   const path = new URL(input instanceof Request ? input.url : input, location.href).pathname
@@ -132,7 +130,7 @@ function letGo() {
 }
 // The autopilot presses real keys, so its shots sound and its ship glides as yours would.
 function fly() {
-  const wish = knobs.autopilot && !live.room?.script.length ? live.room?.autopilot() : undefined
+  const wish = knobs.autopilot ? live.room?.autopilot() : undefined
   if (!wish) return letGo()
   hold('ArrowLeft', wish.input.left)
   hold('ArrowRight', wish.input.right)
@@ -243,23 +241,13 @@ function tick() {
   fly()
   room.tick(knobs.speed || 1)
   report()
-  if (!knobs.speed) void share()
 }
 
 let opened = false
-let shared = 0
-/** Tell the page how a link can come back to this moment. */
-async function share() {
-  const moment = live.room?.moment()
-  const turn = ++shared
-  const text = moment && (await writeMoment(moment))
-  if (text && turn === shared && !knobs.speed) tell({ moment: text })
-}
 if (!screen && !plan.feel) {
   let due = performance.now()
   const beat = () => {
-    // A moment opened from a link runs up to itself, then stands still.
-    if (opened && (knobs.speed || live.room?.script.length)) tick()
+    if (opened && knobs.speed) tick()
     const wait = DEFAULT_CONFIG.tickIntervalMs / (knobs.speed || 1)
     const now = performance.now()
     due = Math.max(due + wait, now)
@@ -273,34 +261,30 @@ const overlay = document.createElement('canvas')
 overlay.id = 'boxes'
 overlay.style.cssText =
   'position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:none;pointer-events:none;z-index:9'
-const MOMENT_AGO = 12
 let parts: Part[] = []
 let pageParts: Part[] = []
 let dialog: Element | null = null
 let pointer: [x: number, y: number] | undefined
-function nameInMatch(state: GameState): { found: Part[]; marks: Mark[] } {
+function nameInMatch(state: GameState): Part[] {
   const at = board(state)
-  if (!at || onTop(root)) return { found: [], marks: [] }
+  if (!at || onTop(root)) return []
   const seen = {
-    before: live.room?.past.at(-MOMENT_AGO)?.state,
+    before: live.room?.past[0],
     look: knobs.look ?? plan.look,
     small: at.cell < 6, // As in `canvasRenderer.ts`, where a cell is 8 wide at full size.
   }
-  const place = (x: number, y: number) => ({ x: at.left + x * at.cell, y: at.top + y * at.row })
-  const { edges, strays } = ranks(state)
-  const marks = edges.map(({ text, x, y }) => ({ text, ...place(x, y) }))
-  const found = matchParts(state, seen).map(({ box: [x, y, w, h], ...part }) => {
-    if (part.tag && (!part.ranked || strays.has(part.name))) {
-      marks.push({ text: part.tag, ...place(x + w / 2, y + h + 0.55) })
-    }
-    const from = place(x, y)
-    return { ...part, box: [from.x, from.y, w * at.cell, h * at.row] as Part['box'] }
-  })
-  return { found, marks }
+  return matchParts(state, seen).map(({ box: [x, y, w, h], ...part }) => ({
+    ...part,
+    box: [at.left + x * at.cell, at.top + y * at.row, w * at.cell, h * at.row],
+  }))
 }
-const slugged = (part?: Part) => part && slug(part.name)
-/** Nothing can be picked in a match that is running. There the clicks belong to the game. */
-const picking = () => knobs.names && (!!screen || !knobs.speed)
+/** What was clicked last. A link only knows its name, and there can be many of those. */
+let clicked: Part | undefined
+const isMarked = () =>
+  knobs.mark ? findPart(parts, clicked && slug(clicked.name) === knobs.mark ? partId(clicked) : knobs.mark) : undefined
+/** The game's own buttons still work while it runs. */
+const picking = (e?: Event) =>
+  knobs.names && (!!screen || !knobs.speed || !(e?.target as Element | undefined)?.closest?.('[data-action]'))
 
 let told = ''
 /** What the page needs for its margins and its caption. */
@@ -309,10 +293,11 @@ function tellNames(pointed?: Part, marked?: Part) {
   const names: Names = {
     pointed: pointed?.name,
     marked: marked?.name,
+    of: marked?.of,
     aside: screen
       ? parts
-          .filter((part) => part.aside)
-          .map(({ name, box }) => ({ name, box: [box[0] / w, box[1] / h, box[2] / w, box[3] / h] }))
+          .filter((part, i) => part.aside && parts.findIndex((other) => other.name === part.name) === i)
+          .map(({ name, of, box }) => ({ name, of, box: [box[0] / w, box[1] / h, box[2] / w, box[3] / h] }))
       : [],
   }
   const now = JSON.stringify(names, (_, value) => (typeof value === 'number' ? Math.round(value * 1000) / 1000 : value))
@@ -337,7 +322,7 @@ function ease(to: number) {
   })
 }
 
-/** Between two aliens of a fleet, whichever is closer. */
+/** Between two aliens, whichever is closer. */
 function nearby(x: number, y: number): Part | undefined {
   let [best, least]: [Part | undefined, number] = [undefined, 1]
   for (const part of parts) {
@@ -355,9 +340,9 @@ function steady(part?: Part) {
   const [, , w, h] = part?.box ?? [0, 0, 0, 0]
   const sky = w * h > window.innerWidth * window.innerHeight * 0.85
   const now = performance.now()
-  if (part && !sky) last = { id: slugged(part)!, at: now }
+  if (part && !sky) last = { id: partId(part), at: now }
   else if (last && now - last.at < LINGER) return last.id
-  return slugged(part)
+  return part && partId(part)
 }
 
 function paintOver() {
@@ -373,12 +358,10 @@ function paintOver() {
   const state = inMatch && drawn ? gliding(drawn.prevState, drawn.state, drawn.lerpT) : undefined
   if (state && knobs.boxes) drawBoxes(ctx, state, !!knobs.feel)
   if (!knobs.names && !knobs.mark) return
-  const { found, marks } = state ? nameInMatch(state) : { found: [], marks: [] }
   // What the page draws lies over the match.
-  parts = [...found, ...pageParts]
+  parts = [...(state ? nameInMatch(state) : []), ...pageParts]
   const over = picking() ? (pointer ? steady(partAt(parts, ...pointer) ?? nearby(...pointer)) : knobs.point) : undefined
-  const find = (id?: string) => (id ? parts.find((part) => slugged(part) === id) : undefined)
-  const [pointed, marked] = [find(over), find(knobs.mark)]
+  const [pointed, marked] = [findPart(parts, over), isMarked()]
   const scale = knobs.scale || 1
   const lit = pointed ?? marked
   // A running match needs all of its light.
@@ -386,7 +369,6 @@ function paintOver() {
   if (dim) light = lit
   ease(dim ? (lit === marked ? 0.68 : 0.36) : 0)
   if (light && depth) drawSpotlight(ctx, light, scale, depth)
-  if (knobs.names) drawMarks(ctx, marks, scale, dim)
   if (lit && !(knobs.margins && lit.aside) && !(knobs.quiet && !pointer)) drawPlate(ctx, lit, scale, lit === marked)
   tellNames(pointed, marked)
 }
@@ -411,13 +393,15 @@ for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchst
   window.addEventListener(
     type,
     (e) => {
-      if (!picking() || !e.isTrusted) return
+      if (!picking(e) || !e.isTrusted) return
       e.stopImmediatePropagation()
       if (type !== 'click') return
       e.preventDefault()
       const { clientX, clientY } = e as MouseEvent
-      const at = slugged(partAt(parts, clientX, clientY) ?? nearby(clientX, clientY))
-      tell({ marked: at === knobs.mark ? undefined : at })
+      const part = partAt(parts, clientX, clientY) ?? nearby(clientX, clientY)
+      const was = isMarked()
+      clicked = part && was && partId(part) === partId(was) ? undefined : part
+      tell({ picked: clicked && { name: clicked.name, id: slug(clicked.name), of: clicked.of } })
     },
     true,
   )
@@ -448,14 +432,11 @@ window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => 
     const { look, calm, endless, repeat, wave, skill } = knobs
     if (live.room) {
       live.room.match = { ...live.room.match, endless, repeat, wave, skill }
-      // Other rules would play the run-up another way.
-      if (endless !== was.endless || skill !== was.skill) live.room.past = []
     }
     if (was.autopilot && !knobs.autopilot) letGo()
     paintOver()
     lookAgain()
     opened = true
-    if (!screen && !plan.feel && !knobs.speed) void share()
     if (knobs.sound !== was.sound) listen()
     if (look !== was.look) {
       kept.set(STYLE, look)
@@ -468,10 +449,7 @@ window.addEventListener('message', ({ source, data }: MessageEvent<ToFrame>) => 
   }
   if ('step' in data) tick()
   if ('beat' in data) beat()
-  if ('strike' in data) {
-    live.room?.strike(data.strike)
-    if (!knobs.speed) void share()
-  }
+  if ('strike' in data) live.room?.strike(data.strike)
   if ('key' in data) {
     if (plan.feel && FLYING.test(data.key)) return scene.take(data.key as Finger, data.down)
     if (data.down && FLYING.test(data.key)) takeOver()
@@ -499,7 +477,6 @@ function says(text: string) {
 }
 
 void import('../../App').then(async ({ App }) => {
-  if (plan.moment) again = await readMoment(plan.moment)
   createRoot(root).render(<App />)
   await until(() => root.childElementCount > 0)
   if (plan.calm) calmStyles()

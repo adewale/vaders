@@ -1,7 +1,9 @@
 // A name for everything inside a game or a screen, and where it is, so a link can point to it.
 import { LOCK_Y } from '../../../../client-core/src/animation/encounters'
-import { chapterComplete, clearTitle, diveLock, waveTitle } from '../../../../shared/chapter'
+import { chapterComplete, chapterWave, clearTitle, diveLock, waveTitle } from '../../../../shared/chapter'
 import { type AlienEntity, type GameState, HITBOX, LAYOUT } from '../../../../shared/types'
+import { isCannonShot } from '../../renderer/canvasRenderer'
+import { slug } from '../slug'
 import type { Look } from '../stage'
 
 export type Box = [x: number, y: number, width: number, height: number]
@@ -10,9 +12,11 @@ export interface Part {
   box: Box
   /** How far a slanted thing leans to either side of upright. Its box holds all of it. */
   lean?: number
-  /** A few letters written beside it in a match. */
-  tag?: string
-  /** An alien. While it keeps its place in the ranks, the edges of the fleet say where that is. */
+  /** Its entry in the sprite sheet, which then has the same name. */
+  of?: string
+  /** Tells it from others of the same name. */
+  key?: string
+  /** An alien. Between two of them, the closer one counts. */
   ranked?: boolean
   /** Named in the margin of a screen. Anything else shows its name when it is pointed at. */
   aside?: boolean
@@ -22,37 +26,80 @@ export interface Part {
 
 export const capital = (word: string) => word[0].toUpperCase() + word.slice(1)
 const SECTIONS = ['left wing tip', 'left wing', 'core', 'right wing', 'right wing tip']
-/** Rows are letters from the top and columns are numbers from the left. */
-const seat = (a: AlienEntity) => `${String.fromCharCode(65 + a.row)}${a.col + 1}`
+const PAINTS = ['cyan', 'orange', 'magenta', 'lime']
 
-function alienName(a: AlienEntity) {
-  if (a.role === 'wing' || a.role === 'core') return `Flagship ${SECTIONS[a.col]} ${seat(a)}`
-  // Both halves keep the seat of the alien they came from. They leave to opposite sides.
-  const half = a.role === 'shard' && a.flight ? (a.flight.bend < 0 ? ', left half' : ', right half') : ''
-  return `${capital(a.role ?? a.type)} ${seat(a)}${half}`
+export type Entry = Pick<Part, 'name' | 'of'>
+function alienEntry({ role, type, col }: AlienEntity): Entry {
+  if (role === 'wing' || role === 'core') return { name: `Flagship ${SECTIONS[col]}`, of: `flagship-${col}` }
+  return { name: capital(role ?? type), of: `alien-${role ?? type}` }
 }
+const LOCKS: Entry[] = [
+  { name: 'Landing marker, still aiming', of: 'lock-open' },
+  { name: 'Landing marker, final', of: 'lock-closed' },
+]
+const BARRIERS = ['', 'nearly gone', 'two hits each', 'one hit each', 'undamaged']
+function barrierEntry(healths: number[]): Entry {
+  const [first] = healths
+  const same = healths.every((h) => h === first)
+  return same && first
+    ? { name: `Barrier, ${BARRIERS[first]}`, of: `barrier-${first}` }
+    : { name: 'Barrier, partly shot away', of: 'barrier-mixed' }
+}
+const titled = (words: string) => words.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
 
+export function titleEntry(wave: number): Entry {
+  const stage = chapterWave(wave)
+  return { name: `Wave ${stage} title: ${titled(waveTitle(stage))}`, of: `title-${stage}` }
+}
+export const clearEntry = (wave: number): Entry =>
+  chapterComplete(wave)
+    ? { name: 'Chapter cleared', of: 'title-chapter' }
+    : { name: 'Wave cleared', of: 'title-cleared' }
+
+/** A part by the id it was picked with, or else the first of that name. */
+export const partId = (part: Part) => part.key ?? slug(part.name)
+export const findPart = (parts: Part[], id?: string) =>
+  id ? (parts.find((part) => partId(part) === id) ?? parts.find((part) => slug(part.name) === id)) : undefined
+
+const PIECES = {
+  score: 'Score',
+  wave: 'Wave number',
+  lives: 'Lives',
+  badge: 'Player badge',
+  kills: 'Kills',
+  team: 'Team score',
+}
 /** The score line, piece by piece, in the places `celHud.ts` and `canvasRenderer.ts` draw them. */
-function scoreLine(state: GameState, look: Look, small: boolean): Part[] {
+export function scoreLine(state: GameState, look: Look, small: boolean): Part[] {
   const crew = Object.values(state.players).sort((a, b) => a.slot - b.slot)
   const [cell, row] = [8, 16]
   // Here in the pixels those files use: the middle, half the width, the top and the bottom.
-  const at = (name: string, x: number, reach: number, top: number, bottom: number): Part => ({
-    name,
+  const at = (piece: keyof typeof PIECES, x: number, reach: number, top: number, bottom: number, slot = 0): Part => ({
+    name: PIECES[piece],
+    of: `score-${piece}`,
+    key: `${piece} ${slot}`,
     box: [(x - reach) / cell, top / row, (2 * reach) / cell, (bottom - top) / row],
   })
   const deep = look === 'cel' && !small ? 27 : 48
-  const found: Part[] = [{ ...at('Score line', 480, 480, 0, deep), aside: true }]
+  const found: Part[] = [
+    {
+      ...at('score', 480, 480, 0, deep),
+      name: `Score line, ${crew.length > 1 ? `${crew.length} players` : 'solo'}`,
+      of: `score-${crew.length}`,
+      key: 'line',
+      aside: true,
+    },
+  ]
   if (look !== 'cel') {
     const step = 46
     found.push(
-      at('Score', 125, 118, 0, 42),
-      at('Wave number', crew.length > 1 ? 340 : 480, 56, 0, 42),
-      at('Your lives', 850, 104, 0, 42),
+      at('score', 125, 118, 0, 42),
+      at('wave', crew.length > 1 ? 340 : 480, 56, 0, 42),
+      at('lives', 850, 104, 0, 42),
     )
     if (crew.length > 1) {
       crew.forEach((p, i) => {
-        found.push(at(`Player ${p.slot} badge`, 544 + (i + 0.4 - crew.length / 2) * step, 22, 0, 42))
+        found.push(at('badge', 544 + (i + 0.4 - crew.length / 2) * step, 22, 0, 42, p.slot))
       })
     }
     return found
@@ -61,25 +108,25 @@ function scoreLine(state: GameState, look: Look, small: boolean): Part[] {
     const { slot } = crew[0]
     return [
       ...found,
-      at(`Player ${slot} badge`, small ? 52 : 40, 20, 0, deep),
-      at('Score', small ? 168 : 118, small ? 88 : 56, 0, deep),
-      at('Wave number', 480, small ? 130 : 95, 0, deep),
-      at('Your lives', small ? 856 : 880, small ? 70 : 45, 0, deep),
+      at('badge', small ? 52 : 40, 20, 0, deep),
+      at('score', small ? 168 : 118, small ? 88 : 56, 0, deep),
+      at('wave', 480, small ? 130 : 95, 0, deep),
+      at('lives', small ? 856 : 880, small ? 70 : 45, 0, deep),
     ]
   }
   const middles = crew.length === 2 ? [100, 860] : small ? [88, 260, 700, 872] : [74, 226, 732, 884]
   crew.forEach(({ slot }, i) => {
     const x = middles[i]
     if (small) {
-      found.push(at(`Player ${slot} kills`, x + 8, 74, 0, 25), at(`Player ${slot} lives`, x - 24, 50, 25, 48))
-    } else found.push(at(`Player ${slot} kills`, x - 20, 44, 0, deep), at(`Player ${slot} lives`, x + 49, 24, 0, deep))
+      found.push(at('kills', x + 8, 74, 0, 25, slot), at('lives', x - 24, 50, 25, 48, slot))
+    } else found.push(at('kills', x - 20, 44, 0, deep, slot), at('lives', x + 49, 24, 0, deep, slot))
   })
   const spare = crew.length % 2 === 1
   if (spare) {
-    found.push(at('Wave number', 480, small ? 130 : 95, 0, deep))
-    found.push(small ? at('Team score', 872, 72, 0, 48) : at('Team score', 880, 74, 0, deep))
-  } else if (small) found.push(at('Wave number', 480, 110, 0, 25), at('Team score', 487, 82, 25, 48))
-  else found.push(at('Wave number', 392, 56, 0, deep), at('Team score', 542, 76, 0, deep))
+    found.push(at('wave', 480, small ? 130 : 95, 0, deep))
+    found.push(small ? at('team', 872, 72, 0, 48) : at('team', 880, 74, 0, deep))
+  } else if (small) found.push(at('wave', 480, 110, 0, 25), at('team', 487, 82, 25, 48))
+  else found.push(at('wave', 392, 56, 0, deep), at('team', 542, 76, 0, deep))
   return found
 }
 
@@ -108,123 +155,101 @@ export function matchParts(state: GameState, { before, look = 'cel', small = fal
     if (state.status === 'wipe_hold') {
       // Nothing else is drawn until the title has gone.
       const box = look === 'cel' ? bannerBox(waveTitle(state.wave), look, 288, 112) : undefined
-      return [{ name: 'Wave title', box: box ?? [width / 6, 9, (width * 2) / 3, 16], aside: true }]
+      return [{ ...titleEntry(state.wave), box: box ?? [width / 6, 9, (width * 2) / 3, 16], aside: true }]
     }
     found.push(...scoreLine(state, look, small))
     if (state.status === 'wipe_exit') {
       const box = bannerBox(clearTitle(state.wave), look, look === 'cel' ? 270 : 288, look === 'cel' ? 62 : 34)
-      found.push(
-        { name: `${chapterComplete(state.wave) ? 'Chapter' : 'Wave'} cleared message`, box, aside: true },
-        { name: 'Fireworks', box: [0, 3, width, 22] },
-      )
+      found.push({ ...clearEntry(state.wave), box, aside: true })
     }
   }
 
-  const alive = new Set<string>()
+  const here = new Set(state.entities.map((e) => ('alive' in e && !e.alive ? '' : e.id)))
   for (const e of state.entities) {
     if (e.kind === 'alien' && e.alive) {
-      alive.add(e.id)
-      const name = alienName(e)
-      found.push({ name, box: [e.x, e.y, wide, high], tag: seat(e), ranked: true })
+      found.push({ ...alienEntry(e), key: e.id, box: [e.x, e.y, wide, high], ranked: true })
       const lock = diveLock(e, state.tick)
-      if (lock) found.push({ name: `Landing marker of ${name}`, box: [lock.x, LOCK_Y, wide, 1], aside: true })
+      if (lock) {
+        const entry = LOCKS[Number(lock.committed)]
+        found.push({ ...entry, key: `lock ${e.id}`, box: [lock.x, LOCK_Y, wide, 1], aside: true })
+      }
+      if (e.flight?.phase === 'warning') {
+        found.push({
+          name: 'Dive warning',
+          of: 'dive-warning',
+          key: `warning ${e.id}`,
+          box: [e.x, e.y + high, wide, 1],
+          aside: true,
+        })
+      }
       if (e.beamUntil != null) {
         const long = ground + 2 - e.y - high
-        found.push({ name: `Tractor beam of ${name}`, box: [e.x, e.y + high, wide, long], aside: true })
+        found.push({
+          name: 'Tractor beam',
+          of: 'tractor-beam',
+          key: `beam ${e.id}`,
+          box: [e.x, e.y + high, wide, long],
+          aside: true,
+        })
       }
       if (e.captive != null) {
         found.push({
-          name: `Player ${e.captive} ship, captured`,
+          name: 'Captured ship',
+          of: 'captive',
+          key: `captive ${e.id}`,
           box: [e.x, e.y + high, wide, high],
-          tag: `P${e.captive}`,
+          aside: true,
         })
       }
     } else if (e.kind === 'ufo' && e.alive) {
-      found.push({ name: 'Mystery saucer', box: [e.x, e.y, HITBOX.UFO_WIDTH, high], aside: true })
+      const box: Box = [e.x, e.y, HITBOX.UFO_WIDTH, high]
+      found.push({ name: 'Mystery saucer', of: 'alien-saucer', key: e.id, box, aside: true })
+    } else if (e.kind === 'barrier') {
+      const [w, h] = [HITBOX.BARRIER_SEGMENT_WIDTH, HITBOX.BARRIER_SEGMENT_HEIGHT]
+      if (e.segments.every((s) => !s.health)) continue
+      const across = Math.max(...e.segments.map((s) => s.offsetX)) + 1
+      const entry = barrierEntry(e.segments.map((s) => s.health))
+      found.push({ ...entry, key: e.id, box: [e.x, LAYOUT.BARRIER_Y, across * w, 2 * h] })
+    } else if (e.kind === 'bullet') {
+      const heavy = look === 'cel' && isCannonShot(e, state.wave)
+      found.push({
+        ...(e.dy < 0
+          ? { name: 'Player shots', of: 'shot-players' }
+          : heavy
+            ? { name: 'Flagship cannon shot', of: 'shot-flagship' }
+            : { name: 'Alien shot', of: 'shot-alien' }),
+        key: e.id,
+        // One cell is hard to hit with a finger or a mouse.
+        box: [e.x - 0.75, e.y - 0.25, 2.5, 1.5],
+      })
     }
   }
   for (const e of before?.entities ?? []) {
-    if (e.kind === 'alien' && e.alive && !alive.has(e.id)) {
-      found.push({ name: `Explosion of ${alienName(e)}`, box: [e.x, e.y, wide, high] })
+    if (here.has(e.id) || !('alive' in e) || !e.alive) continue
+    // A saucer that reached the far side has only left.
+    if (e.kind === 'ufo' && (e.x < 2 || e.x > width - HITBOX.UFO_WIDTH - 2)) continue
+    const role = e.kind === 'alien' ? e.role : undefined
+    found.push({
+      ...(e.kind === 'ufo'
+        ? { name: 'Saucer explosion', of: 'blast-saucer' }
+        : role === 'core' || role === 'wing'
+          ? { name: `Flagship ${role} explosion`, of: `blast-${role}` }
+          : { name: 'Alien explosion', of: 'blast-alien' }),
+      key: `blast ${e.id}`,
+      box: [e.x, e.y, wide, high],
+    })
+  }
+  for (const p of crew) {
+    const box: Box = [p.x - 3, ground, wide, high]
+    if (!p.alive && before?.players[p.id]?.alive) {
+      found.push({ name: 'Ship explosion', of: 'blast-ship', key: `blast ${p.id}`, box })
+    } else if (p.alive) {
+      found.push({ name: `Player ${p.slot} ship (${PAINTS[p.slot - 1]})`, of: `ship-${p.slot}`, key: p.id, box })
+    } else if (!p.captured && p.lives > 0) {
+      found.push({ name: 'Respawn countdown', of: 'ship-respawn', key: p.id, box })
     }
   }
-  state.entities
-    .filter((e) => e.kind === 'barrier')
-    .forEach(({ x, segments }, i) => {
-      const [w, h] = [HITBOX.BARRIER_SEGMENT_WIDTH, HITBOX.BARRIER_SEGMENT_HEIGHT]
-      const name = `Barrier ${i + 1}`
-      const across = Math.max(...segments.map((s) => s.offsetX)) + 1
-      found.push({
-        name,
-        box: [x, LAYOUT.BARRIER_Y, across * w, 2 * h],
-        // The Cel barriers have a number painted on, until it is shot off.
-        tag: small || (look === 'cel' && segments.every((s) => s.health > 0)) ? undefined : name,
-      })
-      for (const s of segments) {
-        const at = `${['top', 'bottom'][s.offsetY]} block ${s.offsetX + 1}`
-        found.push({ name: `${name}, ${at}`, box: [x + s.offsetX * w, LAYOUT.BARRIER_Y + s.offsetY * h, w, h] })
-      }
-    })
-  for (const p of crew) {
-    if (p.captured || !(p.alive || p.lives > 0)) continue
-    const name = `Player ${p.slot} ship${p.alive ? '' : ', on its way back'}`
-    found.push({ name, box: [p.x - 3, ground, wide, high], tag: `P${p.slot}` })
-  }
-  // A shot never leaves its column, so the column names it. The lowest of several comes first.
-  const shots = state.entities.filter((e) => e.kind === 'bullet').sort((a, b) => b.y - a.y)
-  const used = new Map<string, number>()
-  for (const { x, y, ownerId } of shots) {
-    const owner = crew.find((p) => p.id === ownerId)
-    const name = `${owner ? `Player ${owner.slot}` : 'Alien'} shot in column ${x + 1}`
-    const nth = (used.get(name) ?? 0) + 1
-    used.set(name, nth)
-    // One cell is hard to hit with a finger or a mouse.
-    const box: Box = [x - 0.75, y - 0.25, 2.5, 1.5]
-    found.push({ name: nth > 1 ? `${name}, number ${nth}` : name, box })
-  }
   return found
-}
-
-/** Letters and numbers along the edges of a fleet, as on a chessboard. */
-export interface Edge {
-  text: string
-  x: number
-  y: number
-}
-/** Whoever has left the ranks, or never had any, has to carry a name along. */
-export function ranks(state: GameState): { edges: Edge[]; strays: Set<string> } {
-  const { ALIEN_COL_SPACING: across, ALIEN_ROW_SPACING: down, ALIEN_WIDTH: wide, ALIEN_HEIGHT: high } = LAYOUT
-  const aliens = state.entities.filter((e): e is AlienEntity => e.kind === 'alien' && e.alive)
-  /** Where the first seat would be, going by this alien. */
-  const corner = (a: AlienEntity): [number, number] => [a.x - a.col * across, a.y - a.row * down]
-  const near = (a: AlienEntity, [x, y]: [number, number]) =>
-    Math.abs(corner(a)[0] - x) < 1.2 && Math.abs(corner(a)[1] - y) < 0.6
-  let ranked: AlienEntity[] = []
-  let first: [number, number] = [0, 0]
-  for (const a of aliens) {
-    if (ranked.includes(a)) continue
-    if (a.flight) continue
-    const same = aliens.filter((other) => near(other, corner(a)))
-    if (same.length > ranked.length) [ranked, first] = [same, corner(a)]
-  }
-  if (ranked.length < 3 || ranked.length < aliens.length / 2) ranked = []
-  const strays = new Set(aliens.filter((a) => !ranked.includes(a)).map(alienName))
-  if (!ranked.length) return { edges: [], strays }
-  const [rows, cols] = [[...new Set(ranked.map((a) => a.row))], [...new Set(ranked.map((a) => a.col))]]
-  const left = first[0] + Math.min(...cols) * across
-  const right = first[0] + Math.max(...cols) * across + wide
-  const top = first[1] + Math.min(...rows) * down
-  const edges = [
-    ...rows.flatMap((row) =>
-      [left - 1.8, right + 1.8].map((x) => ({
-        text: String.fromCharCode(65 + row),
-        x,
-        y: first[1] + row * down + high / 2,
-      })),
-    ),
-    ...cols.map((col) => ({ text: `${col + 1}`, x: first[0] + col * across + wide / 2, y: top - 0.75 })),
-  ]
-  return { edges: edges.filter(({ x }) => x > 0.5 && x < state.config.width - 0.5), strays }
 }
 
 // ─── On a Screen ─────────────────────────────────────────────────────────────
@@ -248,6 +273,39 @@ export const few = (text: string) => {
 
 const BACKDROP = '.menu-heroes, [data-testid="menu-background-canvas"]:not(:has(~ .menu-stage .menu-heroes))'
 type Named = [select: string, name: string | ((el: Element) => string)]
+/** What the sheet has a picture of, by what it says. */
+const SAID: [RegExp, name: string, of: string][] = [
+  [/CAPTURED/, 'Teammate captured', 'message-captured'],
+  [/RESCUED/, 'Teammate rescued', 'message-rescued'],
+  [/FREED/, 'Pilot freed', 'message-freed'],
+  [/LOST/, 'Rescue failed', 'message-lost'],
+  [/COMMANDER/, 'Commander destroyed', 'message-commander'],
+  [/SAVED THE SQUAD/, 'Squad saved', 'message-squad'],
+  [/SAVED/, 'Teammate saved', 'message-saved'],
+  [/LAST STAND/, 'Last stand', 'message-last-stand'],
+  [/PERFECT/, 'Perfect wave', 'message-perfect'],
+  [/FREE P\d/, 'Rescue timer', 'message-captive'],
+]
+export function saidEntry(text: string): Entry | undefined {
+  const [, name, of] = SAID.find(([like]) => like.test(text)) ?? []
+  return name ? { name, of } : undefined
+}
+const LETTERED = ['Lobby', 'Get ready', 'Game over', 'Controls', 'Menu']
+/** The same thing on its own, in the sheet. */
+function sheetEntry(el: Element, name: string): Entry | undefined {
+  if (el.matches('[data-testid="chapter-banner"], [data-testid="wave-award"]')) return saidEntry(el.textContent ?? '')
+  if (name === 'Logo') return { name: 'Vaders logo', of: 'logo' }
+  if (el.matches('.menu-heroes')) {
+    const { scene } = (el as HTMLElement).dataset
+    if (scene === 'launch') return { name: 'Launch screen art', of: 'heroes-launch' }
+    if (scene === 'defeat') return { name: 'Results screen art', of: 'heroes-results' }
+  }
+  const heading =
+    el.matches('h1, h2') && el.querySelector('canvas') && LETTERED.find((word) => name.includes(`“${word}`))
+  if (heading) {
+    return { name: `“${titled(heading)}” heading`, of: `lettering-${heading.toLowerCase().replace(' ', '-')}` }
+  }
+}
 /** The first that fits names the element. A bare name gets a number when there are several. */
 const NAMES: Named[] = [
   [BACKDROP, 'Background art'],
@@ -418,7 +476,8 @@ export function screenParts(root: Element): Part[] {
     if (nth > 1 || /^(Seat|Scoreboard place)$/.test(name)) name = `${name} ${nth}`
     found.set(el, { name, inner })
     // The parts of a part would crowd the margin.
-    list.push({ el, name, box: seenBox(el), lean: card(el).lean, aside: !whole || whole === 'Forfeit box' })
+    const box = seenBox(el)
+    list.push({ el, name, ...sheetEntry(el, name), box, lean: card(el).lean, aside: !whole || whole === 'Forfeit box' })
   }
   return list.map(({ el: _, ...part }) => part)
 }

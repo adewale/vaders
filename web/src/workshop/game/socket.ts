@@ -3,7 +3,6 @@
 import type { ServerMessage } from '../../../../shared/protocol'
 import { type GameState, LEAVE_CLOSE_CODE } from '../../../../shared/types'
 import type { GameScreen } from './screens'
-import type { Moment } from './moment'
 import { LocalRoom, lobby, newMatch } from './room'
 import type { Knobs, Plan } from './talk'
 
@@ -55,7 +54,7 @@ function line(deliver: (data: string) => void) {
   }
 }
 
-export function localSocket(plan: Plan, screen: GameScreen | undefined, moment?: () => Moment | undefined) {
+export function localSocket(plan: Plan, screen: GameScreen | undefined) {
   let opened = 0
 
   return class LocalSocket {
@@ -90,8 +89,6 @@ export function localSocket(plan: Plan, screen: GameScreen | undefined, moment?:
             : lobby(plan.match?.crew ?? 1)
       this.room = new LocalRoom(state, plan.match, send)
       live.room = this.room
-      const again = first && moment?.()
-      if (again) this.room.open(again)
       if (trouble === 'silent') return
 
       setTimeout(() => {

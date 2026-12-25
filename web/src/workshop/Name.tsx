@@ -17,23 +17,21 @@ for (const graphic of SECTIONS.flatMap(({ list }) => list)) {
 /** The graphic an address names, and which of its pictures if it says. */
 export const pictureAt = (id: string) => PICTURES.get(id)
 
+/** Follow a link on this page without moving it. The browser would scroll even to what is already in view. */
+export function visit(e: React.MouseEvent, id: string) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+  try {
+    if (location.hash !== `#${id}`) history.pushState(null, '', `#${id}`)
+  } catch {
+    return // Some hosts keep the address to themselves, but still follow a link.
+  }
+  e.preventDefault()
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
+}
+
 export function Name({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <a
-      className="to"
-      href={`#${id}`}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-        try {
-          history.pushState(null, '', `#${id}`)
-        } catch {
-          return // Some hosts keep the address to themselves, but still follow a link.
-        }
-        // The browser would scroll even to what is already in view.
-        e.preventDefault()
-        window.dispatchEvent(new HashChangeEvent('hashchange'))
-      }}
-    >
+    <a className="to" href={`#${id}`} onClick={(e) => visit(e, id)}>
       {children}
     </a>
   )

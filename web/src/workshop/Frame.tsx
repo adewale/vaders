@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DEVICES } from './game/screens'
 import type { Beat } from './game/tricks'
-import { type FromFrame, type Knobs, type Names, type Plan, planToHash, type Report, type ToFrame } from './game/talk'
+import {
+  type FromFrame,
+  type Knobs,
+  type Names,
+  type Picked,
+  type Plan,
+  planToHash,
+  type Report,
+  type ToFrame,
+} from './game/talk'
 
 type Send = (message: ToFrame) => void
 
@@ -20,11 +29,9 @@ interface FrameProps {
   onPressed?: (what: 'pause' | 'step' | 'escape') => void
   onBeat?: (beat: Beat) => void
   /** Something was clicked while its name was showing. */
-  onMarked?: (mark: string | undefined) => void
+  onPicked?: (picked: Picked | undefined) => void
   /** What can be named, and what is pointed at. */
   onNames?: (names: Names) => void
-  /** The match stands still, at a moment that a link can open. */
-  onMoment?: (moment: string) => void
   /** Hands out a way to talk to the game. */
   onReady?: (send: Send) => void
 }
@@ -84,9 +91,8 @@ function Game({
   onTookOver,
   onPressed,
   onBeat,
-  onMarked,
+  onPicked,
   onNames,
-  onMoment,
   onReady,
 }: FrameProps & { room: [number, number]; onOpened?: (which: Opened, shown: boolean) => void }) {
   const frame = useRef<HTMLIFrameElement>(null)
@@ -95,8 +101,8 @@ function Game({
   const { width, height } = DEVICES[plan.device]
   // A change of mind about the plan is a new run, so this address never changes.
   const src = useMemo(() => `workshop-game.html${planToHash(plan)}`, [plan])
-  const on = useRef({ onOpened, onReport, onTookOver, onPressed, onBeat, onMarked, onNames, onMoment, onReady })
-  on.current = { onOpened, onReport, onTookOver, onPressed, onBeat, onMarked, onNames, onMoment, onReady }
+  const on = useRef({ onOpened, onReport, onTookOver, onPressed, onBeat, onPicked, onNames, onReady })
+  on.current = { onOpened, onReport, onTookOver, onPressed, onBeat, onPicked, onNames, onReady }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a game has one run and one plan for life
   useEffect(() => {
@@ -110,9 +116,8 @@ function Game({
       } else if ('focus' in data) setFocus(data.focus)
       else if ('report' in data) on.current.onReport?.(data.report)
       else if ('beat' in data) on.current.onBeat?.(data.beat)
-      else if ('marked' in data) on.current.onMarked?.(data.marked)
+      else if ('picked' in data) on.current.onPicked?.(data.picked)
       else if ('names' in data) on.current.onNames?.(data.names)
-      else if ('moment' in data) on.current.onMoment?.(data.moment)
       else if ('tookOver' in data) on.current.onTookOver?.()
       else if ('pressed' in data) on.current.onPressed?.(data.pressed)
     }

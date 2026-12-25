@@ -525,16 +525,20 @@ function celHudCommand(state: GameState, playerId: string | null, small: boolean
   return { type: 'cel', kind: 'hud', state, local: playerId, compact: !small, small, bump }
 }
 
-/**
- * Convert game state into an ordered list of draw commands.
- * This is a pure function with no side effects (except starfield memoization).
- */
 /** A third of a second. */
 const LOOK_BACK_TICKS = 10
 let lastDrawn: { state: GameState; prevState?: GameState | null; lerpT?: number } | undefined
 /** Exactly what the latest picture shows, so the workshop can draw hit areas over it. */
 export const drawnState = () => lastDrawn
 
+/** A bolt from the flagship's centre or its outer guns, which Cel draws heavier. */
+export const isCannonShot = (bullet: BulletEntity, wave: number) =>
+  bullet.ownerId === null && chapterWave(wave) === 8 && /^ab_\d+_e_\d+_(?:0|-?3)$/.test(bullet.id)
+
+/**
+ * Convert game state into an ordered list of draw commands.
+ * This is a pure function with no side effects (except starfield memoization).
+ */
 export function buildDrawCommands(
   state: GameState,
   playerId: string | null,
@@ -862,7 +866,7 @@ export function buildDrawCommands(
         tint: slotColor,
         // Only a battery shot has a muzzle offset after the alien ID.
         // Ordinary escorts fire in this wave too. Unknown IDs keep a dart.
-        heavy: !isPlayerBullet && chapterWave(visibleWave) === 8 && /^ab_\d+_e_\d+_(?:0|-?3)$/.test(bullet.id),
+        heavy: isCannonShot(bullet, visibleWave),
         small: smallScreen,
         tick: effectTick + bullet.x,
       })

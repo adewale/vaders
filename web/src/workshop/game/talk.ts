@@ -11,8 +11,6 @@ export interface Plan {
   calm: boolean
   screen?: string
   match?: Match
-  /** Open the match at this moment, from the text in a link. */
-  moment?: string
   /** The page keeps time, so two games stay together. */
   feel?: boolean
 }
@@ -28,7 +26,7 @@ export interface Knobs {
   /** How much that varies, as a fraction. */
   wobble: number
   boxes: boolean
-  /** Things can be picked out, and the fleet has letters and numbers along its edges. */
+  /** Things say what they are called, and can be picked. */
   names: boolean
   /** The page writes names beside the picture, so they need not be in it. */
   margins?: boolean
@@ -36,7 +34,7 @@ export interface Knobs {
   quiet?: boolean
   /** What the page points at in its margins. */
   point?: string
-  /** The one thing a link points to. */
+  /** The part of a screen a link points to. */
   mark?: string
   /** How large the page shows the game, so names stay readable. */
   scale?: number
@@ -101,8 +99,17 @@ type Box = [x: number, y: number, width: number, height: number]
 export interface Names {
   pointed?: string
   marked?: string
+  /** The entry in the sprite sheet of what is marked. */
+  of?: string
   /** What the margins of a screen can name, with places as fractions of the picture. */
-  aside: { name: string; box: Box }[]
+  aside: { name: string; of?: string; box: Box }[]
+}
+export interface Picked {
+  name: string
+  /** Which one of that name. */
+  id: string
+  /** Its entry in the sprite sheet, if it has one. */
+  of?: string
 }
 export type FromFrame =
   /** `shown` is false when a screen never said what it should. */
@@ -112,10 +119,8 @@ export type FromFrame =
   | { focus: [x: number, y: number, floor: number] }
   | { tookOver: true }
   | { names: Names }
-  /** What was clicked, by name. Nothing takes the mark away. */
-  | { marked: string | undefined }
-  /** This moment as text, whenever the match stands still. */
-  | { moment: string }
+  /** What was clicked. Nothing takes the mark away. */
+  | { picked: Picked | undefined }
   | { pressed: 'pause' | 'step' | 'escape' }
 
 export const planToHash = (plan: Plan) => `#${encodeURIComponent(JSON.stringify(plan))}`
