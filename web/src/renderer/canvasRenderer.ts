@@ -33,7 +33,7 @@ import { emitShipIndicators } from './shipIndicators'
 import { emitDiveLock, emitAlienSignals, emitRescue, emitTractorBeam, emitLastStand } from './chapterEffects'
 import { bulletGlow } from './bulletGlow'
 import { emitBarrierSurface } from './barrierSurface'
-import { applyCRTEffect } from './crtEffect'
+import { applyBloom, drawScanlines } from './crtEffect'
 import { NebulaSystem } from './nebula'
 import { ShootingStarSystem } from './shootingStars'
 import { getDistantPlanetImage, getDistantPlanetPosition, DISTANT_PLANET_ALPHA } from './distantPlanet'
@@ -1596,11 +1596,12 @@ export function buildDrawCommands(
             SPRITE_SIZE.alien.height,
             celHull(prevAlien),
             tick,
-            radius,
+            { celRadius: radius },
           )
         } else {
           const art = alienArt(prevAlien, previousAlienPose, since.tick)
-          explosionSystem.spawnAlien(prevAlien.x, y, art.pixels, art.gradientColors, state.tick)
+          const power = prevAlien.role === 'core' ? 2 : prevAlien.role === 'wing' ? 1.4 : 1
+          explosionSystem.spawnAlien(prevAlien.x, y, art.pixels, art.gradientColors, state.tick, power)
         }
       }
     }
@@ -1615,6 +1616,7 @@ export function buildDrawCommands(
           SPRITE_SIZE.ufo.height,
           getUFOColor(state.tick),
           state.tick,
+          { power: 1.2 },
         )
       }
     }
@@ -1636,6 +1638,7 @@ export function buildDrawCommands(
           SPRITE_SIZE.player.height,
           COLORS.player[prevPlayer.slot],
           state.tick,
+          { power: 1.5 },
         )
       }
     }
@@ -1942,12 +1945,16 @@ export function buildDrawCommands(
 /**
  * Paint draw commands onto a canvas 2D context.
  * This is the only side-effectful function in this module.
+ *
+ * Classic's scan lines go onto `screen` when there is one: `show` copies the
+ * finished picture there first.
  */
 export function executeDrawCommands(
   ctx: CanvasRenderingContext2D,
   commands: DrawCommand[],
   tick?: number,
   displayScale = 1,
+  screen?: { ctx: CanvasRenderingContext2D; row: number; show: () => void },
 ): void {
   // Screen shake: translate by a DETERMINISTIC offset driven off the server
   // tick (not Math.random, which re-rolls every rAF frame and caused visible
@@ -2219,7 +2226,11 @@ export function executeDrawCommands(
 
   // CRT scanlines + bloom on top of everything. Pass the current tick so the
   // scanline alpha "breathes" over time.
-  if (crt) applyCRTEffect(ctx, canvasW || 960, canvasH || 576, reduceMotion ? undefined : tick, displayScale)
+  if (crt) applyBloom(ctx, displayScale)
+  screen?.show()
+  const { ctx: out, row } = screen ?? { ctx, row: 1 }
+  const [width, height] = screen ? [out.canvas.width, out.canvas.height] : [canvasW || 960, canvasH || 576]
+  if (crt) drawScanlines(out, width, height, reduceMotion ? undefined : tick, displayScale, row)
 }
 
 function alienArt(alien: AlienEntity, pose: 'a' | 'b', tick: number, fleetWave = 0) {

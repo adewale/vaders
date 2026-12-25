@@ -63,7 +63,7 @@ export function celSaucer(tick: number): CelActor {
 
 type Sheet = HTMLImageElement | HTMLCanvasElement | OffscreenCanvas
 let sheet: Sheet | undefined
-/** The same drawings, `grain` times the size. Only the workshop asks for them. */
+/** The same drawings, `grain` times the size, for dense screens and the workshop's close-ups. */
 let large: { sheet: Sheet; bare: HTMLImageElement; grain: number } | undefined
 const joined = new Set([...flagship, ...reactor])
 const seamless = new Set([...joined].map((index) => tiles[index]))

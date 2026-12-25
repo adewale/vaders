@@ -26,6 +26,8 @@ export interface ExplosionOrigin {
   color: string
   tickCreated: number
   fragments?: AlienFragment[]
+  /** How much larger than a small alien's. */
+  power?: number
   celRadius?: number
 }
 
@@ -80,8 +82,11 @@ const SHOCKWAVE_PEAK_ALPHA = 0.35 // was 0.55 — reduced, 'lighter' stacks
 
 // Debris: coloured sprite fragments or discs drifting outward with gravity.
 const DEBRIS_MAX_AGE = 16
+const DEBRIS_FADE = 9 // ticks. Until then it is as bright as the ship it came from.
 const DEBRIS_MIN = 7
 const DEBRIS_MAX = 10
+const FRAGMENTS_MIN = 14 // An alien's pixels are smaller than the discs.
+const FRAGMENTS_MAX = 18
 const DEBRIS_RADIUS_PX = 3.5
 const DEBRIS_MAX_SPEED = 0.35 // cells/tick
 const DEBRIS_GRAVITY = 0.04
@@ -119,7 +124,9 @@ function sampleAlien(exp: ExplosionOrigin, pixels: number[][], gradient: Gradien
   }
 
   const rand = mulberry32(seedOf(exp))
-  const count = Math.min(lit.length, DEBRIS_MIN + Math.floor(rand() * (DEBRIS_MAX - DEBRIS_MIN + 1)))
+  const power = exp.power ?? 1
+  const wanted = FRAGMENTS_MIN + Math.floor(rand() * (FRAGMENTS_MAX - FRAGMENTS_MIN + 1))
+  const count = Math.min(lit.length, Math.round(wanted * power))
   const width = (exp.width * CELL_W) / cols
   const height = (exp.height * CELL_H) / rows
   const fragments: AlienFragment[] = []
@@ -132,7 +139,7 @@ function sampleAlien(exp: ExplosionOrigin, pixels: number[][], gradient: Gradien
     const row = Math.floor(index / cols)
     const dx = (col + 0.5 - cols / 2) * width
     const dy = (row + 0.5 - rows / 2) * height
-    const speed = (0.15 + rand() * DEBRIS_MAX_SPEED) * CELL_W
+    const speed = (0.15 + rand() * DEBRIS_MAX_SPEED) * CELL_W * power
     const scale = speed / Math.max(1, Math.hypot(dx, dy))
     fragments.push({
       x: exp.x * CELL_W + col * width,
@@ -151,12 +158,20 @@ export class ExplosionSystem {
   private explosions: ExplosionOrigin[] = []
   private readonly MAX = 30
 
-  spawn(x: number, y: number, width: number, height: number, color: string, tick: number, celRadius?: number): void {
-    this.add({ x, y, width, height, color, tickCreated: tick, celRadius })
+  spawn(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    color: string,
+    tick: number,
+    { celRadius, power }: Pick<ExplosionOrigin, 'celRadius' | 'power'> = {},
+  ): void {
+    this.add({ x, y, width, height, color, tickCreated: tick, celRadius, power })
   }
 
-  spawnAlien(x: number, y: number, pixels: number[][], gradient: GradientPair, tick: number): void {
-    const exp: ExplosionOrigin = { x, y, ...SPRITE_SIZE.alien, color: gradient.bright, tickCreated: tick }
+  spawnAlien(x: number, y: number, pixels: number[][], gradient: GradientPair, tick: number, power = 1): void {
+    const exp: ExplosionOrigin = { x, y, ...SPRITE_SIZE.alien, color: gradient.bright, tickCreated: tick, power }
     exp.fragments = sampleAlien(exp, pixels, gradient)
     this.add(exp)
   }
@@ -181,6 +196,7 @@ export class ExplosionSystem {
       const cx = (exp.x + exp.width / 2) * CELL_W
       const cy = (exp.y + exp.height / 2) * CELL_H
       const seed = seedOf(exp)
+      const reach = CELL_W * (exp.power ?? 1)
 
       // Reduced motion keeps just the fading hit light below, with no
       // travelling fragments.
@@ -206,7 +222,7 @@ export class ExplosionSystem {
       if (age <= GLOW_MAX_AGE) {
         const t = age / GLOW_MAX_AGE
         const alpha = GLOW_PEAK_ALPHA * (1 - t)
-        const radius = (GLOW_RADIUS_CELLS + (reduceMotion ? 0 : t * 1.5)) * CELL_W
+        const radius = (GLOW_RADIUS_CELLS + (reduceMotion ? 0 : t * 1.5)) * reach
         out.push({
           type: 'radial',
           cx,
@@ -225,8 +241,8 @@ export class ExplosionSystem {
       // ─── Stage 2: fireball (radial gradient from white-hot centre) ─────
       if (age <= FIREBALL_MAX_AGE) {
         const t = age / FIREBALL_MAX_AGE
-        const radius = FIREBALL_BASE_RADIUS_CELLS * CELL_W * (reduceMotion ? 0.8 : 0.6 + 0.9 * t)
-        const a = Math.max(0, 1 - t)
+        const radius = FIREBALL_BASE_RADIUS_CELLS * reach * (reduceMotion ? 0.8 : 0.6 + 0.9 * t)
+        const a = 1 - t * t // Hot for most of its life, then gone.
         out.push({
           type: 'radial',
           cx,
@@ -254,7 +270,7 @@ export class ExplosionSystem {
       // stacks, so instead we approximate with a very narrow gradient band.
       if (age <= SHOCKWAVE_MAX_AGE) {
         const t = age / SHOCKWAVE_MAX_AGE
-        const outerR = t * SHOCKWAVE_MAX_RADIUS_CELLS * CELL_W
+        const outerR = t * SHOCKWAVE_MAX_RADIUS_CELLS * reach
         const innerT = outerR > 0 ? Math.max(0, outerR - CELL_W * 0.8) / outerR : 0
         const a = SHOCKWAVE_PEAK_ALPHA * (1 - t)
         out.push({
@@ -276,7 +292,7 @@ export class ExplosionSystem {
       // Give each stage its own random stream so smoke and embers don't
       // jump to new positions when the debris stops consuming random values.
       if (age <= DEBRIS_MAX_AGE && exp.fragments) {
-        const alpha = 1 - age / (DEBRIS_MAX_AGE + 1)
+        const alpha = Math.min(1, (DEBRIS_MAX_AGE + 1 - age) / DEBRIS_FADE)
         const fall = 0.5 * DEBRIS_GRAVITY * CELL_W * age * age
         for (const f of exp.fragments) {
           out.push({
@@ -292,11 +308,12 @@ export class ExplosionSystem {
         }
       } else if (age <= DEBRIS_MAX_AGE) {
         const rand = mulberry32(seed)
-        const debrisCount = DEBRIS_MIN + Math.floor(rand() * (DEBRIS_MAX - DEBRIS_MIN + 1))
-        const alpha = Math.max(0, 0.85 * (1 - age / (DEBRIS_MAX_AGE + 1)))
+        const power = exp.power ?? 1
+        const debrisCount = Math.round((DEBRIS_MIN + Math.floor(rand() * (DEBRIS_MAX - DEBRIS_MIN + 1))) * power)
+        const alpha = Math.min(1, (DEBRIS_MAX_AGE + 1 - age) / DEBRIS_FADE)
         for (let i = 0; i < debrisCount; i++) {
           const angle = rand() * Math.PI * 2
-          const speed = 0.15 + rand() * DEBRIS_MAX_SPEED
+          const speed = (0.15 + rand() * DEBRIS_MAX_SPEED) * power
           const dx = Math.cos(angle) * speed * age
           const dy = Math.sin(angle) * speed * age + 0.5 * DEBRIS_GRAVITY * age * age
           const px = cx + dx * CELL_W
@@ -353,7 +370,7 @@ export class ExplosionSystem {
         for (let i = 0; i < emberCount; i++) {
           const spreadX = (rand() - 0.5) * 2 * exp.width
           const wobble = Math.sin(age * 0.2 + i) * 0.3
-          const dy = 0.18 * emberAge
+          const dy = (rand() - 0.5) * exp.height + (0.1 + rand() * 0.16) * emberAge
           const px = cx + (spreadX + wobble) * CELL_W
           const py = cy + dy * CELL_H
           const fill = i % 2 === 0 ? '#ffaa22' : '#ffdd55'

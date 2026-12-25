@@ -1,7 +1,7 @@
 // Run "node art/cel/actors.cjs" with @napi-rs/canvas (0.1.100) available
 // to Node. Add --check to verify the checked-in PNG without writing it.
-// Add --large for the same drawings at four times the size, as a WebP. The
-// workshop page uses it to show them larger than the game does.
+// Add --double or --large for the same drawings at two or four times the size,
+// as a WebP. The game uses the first on dense screens, the workshop the second.
 // Everything needed from the original film.cjs is here beside the sheet.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -14,8 +14,8 @@ const flagship = require('./actorsFlagship.cjs')
 const { bounds, liveries } = require('./actorsBounds.cjs')
 const layout = require('./actors.json')
 
-const large = process.argv.includes('--large')
-const grain = large ? 4 : 1
+const size = ['double', 'large'].find((name) => process.argv.includes(`--${name}`))
+const grain = { double: 2, large: 4 }[size] ?? 1
 const { columns, rows } = layout
 const [width, height] = [layout.tileWidth * grain, layout.tileHeight * grain]
 const sheet = createCanvas(width * columns, height * rows)
@@ -111,8 +111,8 @@ for (const [frame, index] of layout.reactor.entries()) {
 }
 
 assert.equal(used.size, columns * rows)
-const name = large ? 'actors-large.webp' : 'actors.png'
-const image = large ? sheet.toBuffer('image/webp', 90) : sheet.toBuffer('image/png')
+const name = size ? `actors-${size}.webp` : 'actors.png'
+const image = size ? sheet.toBuffer('image/webp', 90) : sheet.toBuffer('image/png')
 const file = path.join(__dirname, name)
 if (process.argv.includes('--check')) assert(image.equals(fs.readFileSync(file)), `Regenerate ${name}`)
 else fs.writeFileSync(file, image)

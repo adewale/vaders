@@ -56,19 +56,20 @@ if (process.env.VADERS_PROFILE) {
           await new Promise((resolve) => setTimeout(resolve, Math.max(0, start + i * interval - performance.now())))
           send(frames[i])
           if (i === 18) {
-            await board.evaluate((element) => {
+            await page.evaluate(() => {
               // Count actual game paints. The visibility loop still receives
               // every callback when the renderer falls back to 30 FPS.
-              const ctx = (element as HTMLCanvasElement).getContext('2d')!
-              const fillRect = ctx.fillRect.bind(ctx)
+              // Classic paints a canvas that is never on the page, so watch them all.
+              const { prototype } = CanvasRenderingContext2D
+              const { fillRect } = prototype
               const times: number[] = []
               Object.assign(window, { frameTimes: times })
-              ctx.fillRect = (x, y, w, h) => {
+              prototype.fillRect = function (x, y, w, h) {
                 if (x === 0 && y === 0 && w === 960 && h === 576) {
                   const t = document.timeline.currentTime
                   if (typeof t === 'number' && t !== times.at(-1)) times.push(t)
                 }
-                fillRect(x, y, w, h)
+                fillRect.call(this, x, y, w, h)
               }
             })
           }

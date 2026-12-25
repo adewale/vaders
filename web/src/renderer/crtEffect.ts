@@ -26,28 +26,39 @@ export function getScanlineAlpha(tick: number): number {
   return base + Math.sin(tick * 0.01) * amp
 }
 
+// How much of the pattern a board of this size can carry, 0 to 1. Two rows
+// collapse into one display pixel at half scale. Fade before that, or it bands.
+const detailAt = (displayScale: number) => Math.max(0, Math.min(1, displayScale * 2 - 1))
+
 /**
- * Draw CRT scanlines and a subtle bloom overlay.
- * Scanlines: every 2nd row painted with a breathing-alpha dark overlay.
- * Bloom: a blurred copy of the canvas drawn back on top at reduced alpha.
+ * Darken every other row. `row` is a grid row's height in screen pixels: the
+ * lines then repeat over a whole number of them, so all are equally thick.
  *
  * @param tick Optional game tick used to modulate scanline intensity. When
- *             omitted, a constant mid-intensity is used (matches legacy look
- *             for tests that call the function without a tick).
+ *             omitted, a constant mid-intensity is used.
  */
-export function applyCRTEffect(
+export function drawScanlines(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   tick?: number,
   displayScale = 1,
+  row = 1,
 ): void {
-  if (!crtEnabled) return
-  // A two-row pattern collapses into one display pixel at half scale.
-  // Fade it before that point to avoid banding. Keep the sprite glow.
-  const detail = Math.max(0, Math.min(1, displayScale * 2 - 1))
+  const detail = detailAt(displayScale)
+  if (!crtEnabled || detail === 0) return
+  const alpha = (tick !== undefined ? getScanlineAlpha(tick) : 0.15) * detail
+  ctx.fillStyle = `rgba(0, 0, 0, ${alpha.toFixed(3)})`
+  const period = Math.max(2, Math.round(2 * row))
+  for (let y = 0; y < height; y += period) {
+    ctx.fillRect(0, y, width, period / 2)
+  }
+}
 
-  // --- Bloom: blur a copy of the canvas and composite it back on top ---
+/** Soft glow: a blurred copy of the canvas drawn back on top at reduced alpha. */
+export function applyBloom(ctx: CanvasRenderingContext2D, displayScale = 1): void {
+  if (!crtEnabled) return
+  const detail = detailAt(displayScale)
   // Guard against environments without drawImage (most canvas contexts have it,
   // but we still ensure correctness).
   const canvas = (ctx as unknown as { canvas?: HTMLCanvasElement }).canvas
@@ -62,15 +73,19 @@ export function applyCRTEffect(
       ctx.restore()
     } catch {
       // Some environments (jsdom) don't fully support drawImage from the same
-      // canvas — fall through to scanlines only.
+      // canvas — go without the glow.
     }
   }
+}
 
-  // --- Scanlines: paint every 2nd row with a breathing-alpha overlay ---
-  if (detail === 0) return
-  const alpha = (tick !== undefined ? getScanlineAlpha(tick) : 0.15) * detail
-  ctx.fillStyle = `rgba(0, 0, 0, ${alpha.toFixed(3)})`
-  for (let y = 0; y < height; y += 2) {
-    ctx.fillRect(0, y, width, 1)
-  }
+/** Both, for a picture that is shown as it is painted. */
+export function applyCRTEffect(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  tick?: number,
+  displayScale = 1,
+): void {
+  applyBloom(ctx, displayScale)
+  drawScanlines(ctx, width, height, tick, displayScale)
 }
