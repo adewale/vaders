@@ -22,7 +22,7 @@ import { ALL_SCREENS } from './game/screens'
 import { TRICKS } from './game/tricks'
 import { PARADE, SECTIONS } from './graphics'
 import { type Filter, LOOKS } from './looks'
-import { pictureAt, pictureId } from './Name'
+import { pictureAt, pictureId, viewIn } from './Name'
 import { Pick } from './Pick'
 import { ArtReady, Picture } from './Picture'
 import { Play, SETUP, type Setup, waveName } from './PlayRoom'
@@ -30,7 +30,7 @@ import { FACTS, Rules } from './RulesRoom'
 import { FIRST_SCREEN, type ScreenChoice, Screens } from './ScreensRoom'
 import { Loudness, Sounds } from './SoundsRoom'
 import { search } from './search'
-import { type Open, Sprites, viewIn } from './SpritesRoom'
+import { type Open, Sprites } from './SpritesRoom'
 import { MUSIC, SOUNDS, type Tune } from './sounds'
 import { type Look, loadArt } from './stage'
 import { Words } from './WordsRoom'
@@ -332,7 +332,10 @@ export function Workshop() {
       const { hash } = location
       const to = roomAt(hash)
       setRoom(to)
-      setOpen(openAt(hash))
+      const picked = openAt(hash)
+      setOpen(picked)
+      // A link to one style's picture shows the sheet in that style.
+      if (picked?.view) setSheet(picked.view.look)
       if (hash.includes('?')) {
         if (to === 'play') setSetup((was) => playSetup(hash, was))
         if (to === 'screens') setScreen(screenChoice(hash))
@@ -370,7 +373,9 @@ export function Workshop() {
     if (room !== 'graphics' || searching) setFilter(to)
     if (to !== 'all') setSheet(to)
     // What is picked follows, unless it is the only picture of its kind.
-    if (open) openPicture({ graphic: open.graphic })
+    if (!open || to === 'all') return
+    const view = viewIn(open.graphic, to)
+    openPicture({ graphic: open.graphic, view: to !== 'cel' && view.look === to ? view : undefined })
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the new style is laid out
   useLayoutEffect(() => {

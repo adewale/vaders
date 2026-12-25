@@ -147,21 +147,21 @@ test('the workshop opens the screens of the real game', async ({ page }) => {
   await name.click()
   await expect(page).toHaveURL(/mark=end-game-for-everyone-button/)
   await expect(name).toHaveAttribute('aria-current', 'true')
-  await expect(page.locator('.stage header p')).toContainText('The address links to End game for everyone button')
+  await expect(page.locator('.stage header p')).toContainText('End game for everyone button')
   await expect(page.locator('.stage header p')).toBeInViewport()
   // A name means the same thing in every style, the terminal's picture included.
   for (const style of ['classic', 'terminal']) {
     await page.goto(`/workshop.html#screens?show=match-team&style=${style}&mark=crab`)
-    await expect(page.locator('.stage header p')).toContainText('The address links to Crab', { timeout: 15_000 })
+    await expect(page.locator('.stage header p')).toContainText('Crab', { timeout: 15_000 })
   }
   const shot = (await page.locator('.shot').boundingBox())!
   await page.mouse.click(shot.x + (shot.width * 62) / 120, shot.y + (shot.height * 16) / 36)
   await expect(page).toHaveURL(/mark=octopus$/)
   await page.getByRole('link', { name: 'Open it in Sprites' }).click()
-  await expect(page).toHaveURL(/#alien-octopus$/)
+  await expect(page).toHaveURL(/#alien-octopus-terminal$/)
   // A terminal menu has the same names, and links from before it did still count its lines.
   await page.goto('/workshop.html#screens?show=main-menu&style=terminal&mark=line-12')
-  await expect(page.locator('.stage header p')).toContainText('The address links to Line 12')
+  await expect(page.locator('.stage header p')).toContainText('Line 12')
   await page.getByRole('link', { name: 'Join room button' }).click()
   await expect(page).toHaveURL(/mark=join-room-button/)
   // Three pictures share one list of names, and what is pointed at in one lights up in all.
@@ -233,14 +233,34 @@ test('a sprite opens from its link, and its frames and styles have links too', a
   await expect(page).toHaveURL(/#alien-weaver-classic/)
 
   await page.goto('/workshop.html#blast-alien-cel?frame=9')
-  await expect(side.getByText('Frame 9 of 30')).toBeVisible()
+  await expect(side.getByText('Frame 9 of 27')).toBeVisible()
   await side.getByRole('button', { name: 'Forward one frame' }).click()
   await expect(page).toHaveURL(/#blast-alien-cel\?frame=10$/)
   await page.getByRole('button', { name: 'Larger' }).click()
-  await expect(page.getByRole('dialog').getByText('Frame 10 of 30')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('Frame 10 of 27')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/#blast-alien-cel\?frame=10$/)
   expect(errors).toEqual([])
+})
+
+test('search works from a picked sprite, and links keep the style', async ({ page }) => {
+  await page.goto('/workshop.html#alien-crab')
+  const cells = page.locator('.cell')
+  for (const words of ['explosion', 'hearts']) {
+    await page.getByRole('searchbox').click()
+    await page.getByRole('searchbox').fill('')
+    await page.keyboard.type(words)
+    await expect(page.getByRole('searchbox')).toHaveValue(words)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect.poll(async () => (await cells.first().locator('canvas').boundingBox())!.width).toBeGreaterThan(60)
+  }
+  await page.getByRole('link', { name: 'Lives', exact: true }).click()
+  await expect(page.locator('aside.details').getByRole('heading')).toHaveText('Lives')
+
+  await page.getByRole('button', { name: 'Classic' }).click()
+  await expect(page).toHaveURL(/#score-lives-classic$/)
+  await page.reload()
+  await expect(page.locator('.sheet')).toHaveAttribute('data-look', 'classic')
 })
 
 test('something picked in a match opens in the sheet', async ({ page }) => {

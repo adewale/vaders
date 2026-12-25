@@ -226,12 +226,19 @@ section > h2 { padding-bottom: 14px; }
 .cell[aria-current]::before, .film button[aria-pressed="true"]::before { --mark: var(--gold); }
 .cell[aria-current] .called { color: var(--gold); }
 
-.details { display: grid; gap: 14px; }
+.details { display: grid; gap: 12px; }
 aside.details { position: sticky; top: calc(var(--bar) + 14px); max-height: calc(100dvh - var(--bar) - 28px); overflow-y: auto; scrollbar-width: thin; padding: 3px; margin: -3px; }
-.details header { display: flex; gap: 12px; align-items: start; justify-content: space-between; }
-.details header button { flex: none; min-height: 36px; }
+.details header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: start; }
+.details header h2 { flex: 1 1 min-content; }
+.details .tools { display: flex; gap: 6px; margin-left: auto; }
+.details .tools button { min-height: 36px; }
+dialog .details header { position: sticky; top: 0; z-index: 1; margin: -20px -20px 0; padding: 16px 20px 10px; background: var(--ground); }
 .details .note { margin-top: -8px; color: var(--pale); }
-.big { width: 100%; max-width: min(100%, calc(var(--tall, 40dvh) * var(--shape))); margin-inline: auto; border-radius: 8px; overflow: hidden; }
+.big { width: 100%; max-width: min(100%, calc(var(--tall, max(200px, 27dvh)) * var(--shape))); margin-inline: auto; border-radius: 8px; overflow: hidden; }
+/* A score line, in three pieces. */
+.big.strip { display: grid; gap: 4px; max-width: none; }
+.big.strip span { display: block; overflow: hidden; }
+.big.strip canvas { width: 300%; max-width: none; margin-left: calc(var(--third) * -100%); }
 .steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .steps button { min-width: 44px; }
 .film { display: grid; grid-template-columns: repeat(max(3, var(--count)), minmax(0, 1fr)); gap: 4px; }
@@ -240,10 +247,14 @@ aside.details { position: sticky; top: calc(var(--bar) + 14px); max-height: calc
 :is(.film button, .art).cel { background: #2c2a63; }
 :is(.film button, .art).classic { background: #070914; }
 :is(.film button, .art).terminal { background: #080d19; }
+.film canvas { width: min(100%, 60px * var(--shape)); margin-inline: auto; }
 .film small { color: var(--pale); font-size: 12px; font-weight: 600; line-height: 1.2; }
 .versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 0 6px; }
 .versions a { display: grid; grid-row: span 2; grid-template-rows: subgrid; color: var(--pale); text-align: center; text-decoration: none; }
 .versions .art { display: block; align-self: center; border-radius: 4px; overflow: hidden; }
+.versions .art canvas, .versions .art .said { width: min(100%, 88px * var(--shape)); margin-inline: auto; }
+.versions.strip { grid-template-columns: 1fr; }
+.versions.strip a { padding-bottom: 8px; }
 .versions a:hover .art { outline: 2px solid var(--line); }
 .versions a[aria-current] { color: var(--gold); }
 .versions a[aria-current] .art { outline: 2px solid var(--gold); }
@@ -691,12 +702,10 @@ summary { min-height: 44px; font-weight: 700; cursor: pointer; }
   .top { grid-template-columns: 1fr; }
   .top > div { padding-bottom: 6px; }
   .top canvas { height: 54px; object-position: 100% 4%; mask-image: none; }
-  /* A score line is far wider than a phone, so it slides. */
-  .big.strip { overflow-x: auto; }
-  .big.strip canvas { width: 760px; max-width: none; }
   .sprites { padding-top: 14px; }
   .sheet { margin-inline: calc(8px - var(--gutter)); padding-inline: 8px; }
   dialog .details { padding: 14px; }
+  dialog .details header { margin: -14px -14px 0; padding: 14px 14px 8px; }
   .second fieldset > div { flex-wrap: nowrap; }
   .second fieldset, .second fieldset > div { width: 100%; }
   .second fieldset button { padding: 0 6px; }

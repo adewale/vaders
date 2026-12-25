@@ -125,7 +125,7 @@ export function Screens({ choice, onChoice }: ScreensProps) {
                 ))}
               </select>
             </div>
-            <p>{linked ? <Linked marked={found} of={spoken?.of} lost={choice.mark} /> : screen.note}</p>
+            <p>{linked ? <Linked marked={found} of={spoken?.of} lost={choice.mark} look={looks[0]} /> : screen.note}</p>
           </div>
           <span className="turn">
             <button type="button" disabled={!at} onClick={() => go(ALL[at - 1])}>

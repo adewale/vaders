@@ -4,7 +4,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { framesOf } from './frames'
 import type { Graphic, Section } from './graphics'
 import { caption, lookName } from './looks'
-import { Name, pictureId, visit } from './Name'
+import { Name, pictureId, spriteId, viewIn, visit } from './Name'
 import { ArtReady, Picture, reduced } from './Picture'
 import { cells, prizes } from './rules'
 import { slug } from './slug'
@@ -18,8 +18,6 @@ export interface Open {
   /** Held at this one of its frames, from 1. */
   frame?: number
 }
-/** A sprite that a style doesn't have is shown in one that does, so the sheet is always whole. */
-export const viewIn = ({ views }: Graphic, look: Look) => views.find((v) => v.look === look) ?? views[0]
 
 // ─── The Sheet ───────────────────────────────────────────────────────────────
 
@@ -38,7 +36,7 @@ interface CellProps {
   scale: number
 }
 function Cell({ graphic, look, on, units, scale }: CellProps) {
-  const { id, name, shape } = graphic
+  const { id, name, shape, row } = graphic
   const view = viewIn(graphic, look)
   // A whole screen says more than a sprite, but can't be shown at the same scale.
   const scene = !!shape || view.width > 400
@@ -50,23 +48,30 @@ function Cell({ graphic, look, on, units, scale }: CellProps) {
         : scene
           ? units / (units > 6 || shape ? 3 : 1)
           : Math.min(units, Math.ceil(view.width / UNIT))
+  const alone = row === 'alone' && units < 3 * span
+  // An effect is over in a blink, so it waits on the frame that shows it best.
+  const [pointed, setPointed] = useState(false)
+  const waits = view.pose !== undefined && !view.still && !pointed
+  const link = spriteId(id, look)
   return (
     <a
       id={id}
-      href={`#${id}`}
+      href={`#${link}`}
       className="cell"
       data-place={id}
       data-scene={scene || undefined}
       aria-current={on ? 'true' : undefined}
-      style={{ gridColumn: `span ${span}` }}
-      onClick={(e) => visit(e, id)}
+      style={{ gridColumn: `${row === 'new' ? '1 / ' : ''}span ${alone ? units : span}` }}
+      onClick={(e) => visit(e, link)}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setPointed(true)}
+      onPointerLeave={() => setPointed(false)}
     >
       <span
         className={`art ${view.look}`}
         data-other={view.look !== look || undefined}
         style={scene ? undefined : { width: view.width * scale }}
       >
-        <Picture view={view} label="" />
+        <Picture view={view} tick={waits ? view.pose : undefined} label="" />
       </span>
       <span className="called">
         {name}
@@ -90,13 +95,15 @@ const WIDE = window.matchMedia?.('(min-width: 1000px)')
 export function Sprites({ sections, look, open, onOpen, plain }: SpritesProps) {
   const sheet = useRef<HTMLDivElement>(null)
   const [{ units, scale }, setSize] = useState(() => layOut(840))
+  const none = !sections.length
+  // biome-ignore lint/correctness/useExhaustiveDependencies: there is nothing to measure without a sprite
   useLayoutEffect(() => {
     const element = sheet.current
     if (!element) return
-    const size = new ResizeObserver(() => setSize(layOut(element.clientWidth)))
+    const size = new ResizeObserver(([{ contentRect }]) => contentRect.width && setSize(layOut(contentRect.width)))
     size.observe(element)
     return () => size.disconnect()
-  }, [])
+  }, [none])
   const [wide, setWide] = useState(WIDE?.matches ?? true)
   useEffect(() => {
     const change = () => setWide(WIDE?.matches ?? true)
@@ -106,17 +113,33 @@ export function Sprites({ sections, look, open, onOpen, plain }: SpritesProps) {
   const [large, setLarge] = useState(false)
   const beside = wide && !plain
   const shown = open ?? (beside && sections.length ? { graphic: sections[0].list[0] } : undefined)
-  const details = shown && <Details open={shown} look={look} onOpen={onOpen} />
+  // From search results, a pick opens the sheet itself.
+  const dialog = !plain && (large || (!beside && !!open))
+  const close = useRef<HTMLDialogElement>(null)
+  const details = shown && (
+    <Details open={shown} look={look} onOpen={onOpen}>
+      {dialog ? (
+        <button type="button" id="viewer-close" onClick={() => close.current?.close()}>
+          Close
+        </button>
+      ) : (
+        <button type="button" onClick={() => setLarge(true)}>
+          Larger
+        </button>
+      )}
+    </Details>
+  )
 
+  if (none) return null
   return (
     <div className="sprites" data-beside={beside}>
-      <div className="sheet" data-look={look} style={{ '--units': units } as React.CSSProperties}>
-        {sections.map(({ id, title, list }, i) => (
+      <div className="sheet" ref={sheet} data-look={look} style={{ '--units': units } as React.CSSProperties}>
+        {sections.map(({ id, title, list }) => (
           <section key={id} id={id}>
             <h2>
               <Name id={id}>{title}</Name>
             </h2>
-            <div className="cells" ref={i ? undefined : sheet}>
+            <div className="cells">
               {list.map((graphic) => (
                 <Cell
                   key={graphic.id}
@@ -133,14 +156,12 @@ export function Sprites({ sections, look, open, onOpen, plain }: SpritesProps) {
       </div>
       {beside && shown && (
         <aside className="details" aria-label={shown.graphic.name}>
-          {!large && details}
-          <button type="button" className="larger" onClick={() => setLarge(true)}>
-            Larger
-          </button>
+          {!dialog && details}
         </aside>
       )}
-      {shown && (large || (!beside && open)) && (
+      {dialog && (
         <Large
+          dialog={close}
           onClose={() => {
             setLarge(false)
             if (!beside) onOpen(undefined)
@@ -153,9 +174,16 @@ export function Sprites({ sections, look, open, onOpen, plain }: SpritesProps) {
   )
 }
 
-function Large({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => dialog.current?.showModal(), [])
+interface LargeProps {
+  dialog: React.RefObject<HTMLDialogElement | null>
+  onClose: () => void
+  children: React.ReactNode
+}
+function Large({ dialog, onClose, children }: LargeProps) {
+  useEffect(() => {
+    dialog.current?.showModal()
+    dialog.current?.querySelector<HTMLElement>('#viewer-close')?.focus()
+  }, [dialog])
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape already closes a dialog
     <dialog
@@ -164,12 +192,7 @@ function Large({ onClose, children }: { onClose: () => void; children: React.Rea
       onClick={(e) => e.target === dialog.current && dialog.current?.close()}
       aria-labelledby="details-name"
     >
-      <div className="details">
-        {children}
-        <button type="button" id="viewer-close" className="larger" onClick={() => dialog.current?.close()}>
-          Close
-        </button>
-      </div>
+      <div className="details">{children}</div>
     </dialog>
   )
 }
@@ -190,12 +213,6 @@ function Facts({ graphic, frames }: { graphic: Graphic; frames: number }) {
         <div>
           <dt>Size</dt>
           <dd>{size}</dd>
-        </div>
-      )}
-      {frames > 1 && (
-        <div>
-          <dt>Frames</dt>
-          <dd>{frames}</dd>
         </div>
       )}
       {prize && (
@@ -226,6 +243,12 @@ function Facts({ graphic, frames }: { graphic: Graphic; frames: number }) {
           </dd>
         </div>
       )}
+      {frames > 1 && (
+        <div>
+          <dt>Frames</dt>
+          <dd>{frames}</dd>
+        </div>
+      )}
     </dl>
   )
 }
@@ -252,7 +275,14 @@ function CopyLink({ to }: { to: string }) {
 const spread = (all: number[], most: number) =>
   all.length <= most ? all : Array.from({ length: most }, (_, i) => all[Math.floor((i * all.length) / most)])
 
-function Details({ open, look, onOpen }: { open: Open; look: Look; onOpen: (open: Open) => void }) {
+interface DetailsProps {
+  open: Open
+  look: Look
+  onOpen: (open: Open) => void
+  /** Another button beside its name. */
+  children: React.ReactNode
+}
+function Details({ open, look, onOpen, children }: DetailsProps) {
   const { graphic, frame } = open
   const view = open.view ?? viewIn(graphic, look)
   const ready = useContext(ArtReady)
@@ -281,17 +311,29 @@ function Details({ open, look, onOpen }: { open: Open; look: Look; onOpen: (open
   // Someone who asked for less motion gets a still picture, and can press Play.
   const [play, setPlay] = useState(false)
   const still = view.still || (held === undefined && reduced() && !play)
-  const id = open.view || frame ? pictureId(graphic, view) : graphic.id
+  const id = open.view || frame ? pictureId(graphic, view) : spriteId(graphic.id, look)
   const shape = { '--shape': view.width / view.height } as React.CSSProperties
   return (
     <>
       <header>
         <h2 id="details-name">{graphic.name}</h2>
-        <CopyLink to={`#${id}${frame ? `?frame=${frame}` : ''}`} />
+        <span className="tools">
+          <CopyLink to={`#${id}${frame ? `?frame=${frame}` : ''}`} />
+          {children}
+        </span>
       </header>
       {graphic.note && <p className="note">{graphic.note}</p>}
       <div className={`big ${view.look} ${graphic.shape ?? ''}`} style={shape}>
-        <Picture view={view} tick={held} play={play} label={`${graphic.name}, ${caption(view)}`} />
+        {graphic.shape === 'strip' ? (
+          // Far too wide to read in one piece, so it goes on from line to line.
+          [0, 1, 2].map((third) => (
+            <span key={third} style={{ '--third': third } as React.CSSProperties}>
+              <Picture view={view} tick={held} play={play} label={third ? '' : `${graphic.name}, ${caption(view)}`} />
+            </span>
+          ))
+        ) : (
+          <Picture view={view} tick={held} play={play} label={`${graphic.name}, ${caption(view)}`} />
+        )}
       </div>
       {!view.still && (
         <div className="steps">
@@ -318,8 +360,30 @@ function Details({ open, look, onOpen }: { open: Open; look: Look; onOpen: (open
           )}
         </div>
       )}
+      {graphic.views.length > 1 && (
+        <div className={`versions ${graphic.shape ?? ''}`}>
+          {graphic.views.map((v) => (
+            <a
+              key={caption(v)}
+              id={pictureId(graphic, v)}
+              href={`#${pictureId(graphic, v)}`}
+              aria-current={v === view ? 'true' : undefined}
+              onClick={(e) => visit(e, pictureId(graphic, v))}
+            >
+              <span className={`art ${v.look}`} style={{ '--shape': v.width / v.height } as React.CSSProperties}>
+                <Picture view={v} label="" />
+              </span>
+              <span className="called">
+                {lookName(v.look)}
+                {v.label && <small>{v.label}</small>}
+              </span>
+            </a>
+          ))}
+        </div>
+      )}
+      <Facts graphic={graphic} frames={count ?? 0} />
       {all.length > 1 && (
-        <div className="film" style={{ '--count': Math.min(all.length, most / 2) } as React.CSSProperties}>
+        <div className="film" style={{ ...shape, '--count': Math.min(all.length, most / 2) } as React.CSSProperties}>
           {spread(all, most).map((tick) => (
             <button
               key={tick}
@@ -335,28 +399,6 @@ function Details({ open, look, onOpen }: { open: Open; look: Look; onOpen: (open
           ))}
         </div>
       )}
-      {graphic.views.length > 1 && (
-        <div className="versions">
-          {graphic.views.map((v) => (
-            <a
-              key={caption(v)}
-              id={pictureId(graphic, v)}
-              href={`#${pictureId(graphic, v)}`}
-              aria-current={v === view ? 'true' : undefined}
-              onClick={(e) => visit(e, pictureId(graphic, v))}
-            >
-              <span className={`art ${v.look}`}>
-                <Picture view={v} label="" />
-              </span>
-              <span className="called">
-                {lookName(v.look)}
-                {v.label && <small>{v.label}</small>}
-              </span>
-            </a>
-          ))}
-        </div>
-      )}
-      <Facts graphic={graphic} frames={count ?? 0} />
     </>
   )
 }

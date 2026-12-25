@@ -2,7 +2,7 @@
 import { type Graphic, SECTIONS } from './graphics'
 import { caption } from './looks'
 import { slug } from './slug'
-import type { View } from './stage'
+import type { Look, View } from './stage'
 
 export const pictureId = (graphic: Graphic, view: View) => `${graphic.id}-${slug(caption(view))}`
 interface Pictured {
@@ -16,6 +16,15 @@ for (const graphic of SECTIONS.flatMap(({ list }) => list)) {
 }
 /** The graphic an address names, and which of its pictures if it says. */
 export const pictureAt = (id: string) => PICTURES.get(id)
+
+/** A sprite that a style doesn't have is shown in one that does, so the sheet is always whole. */
+export const viewIn = ({ views }: Graphic, look: Look) => views.find((v) => v.look === look) ?? views[0]
+/** The link to a sprite as it is in one style. The sheet opens in Cel, so that needs no saying. */
+export function spriteId(id: string, look: Look = 'cel') {
+  const { graphic } = PICTURES.get(id) ?? {}
+  const view = graphic && viewIn(graphic, look)
+  return graphic && look !== 'cel' && view?.look === look ? pictureId(graphic, view) : id
+}
 
 /** Follow a link on this page without moving it. The browser would scroll even to what is already in view. */
 export function visit(e: React.MouseEvent, id: string) {

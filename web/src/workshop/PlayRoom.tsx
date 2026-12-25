@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { chapterWave, waveBrief, waveTitle } from '../../../shared/chapter'
+import { titled } from './game/parts'
 import { CHAPTER_WAVES } from '../../../shared/types'
 import { Frame } from './Frame'
 import { BOX_INKS } from './game/boxes'
@@ -52,7 +53,7 @@ export const FROM: [From, string][] = [
 ]
 const waves = Array.from({ length: CHAPTER_WAVES }, (_, i) => i + 1)
 const sentence = (text: string) => text[0] + text.slice(1).toLowerCase()
-export const waveName = (wave: number) => sentence(waveTitle(wave)).replace('flagship', 'Flagship')
+export const waveName = (wave: number) => titled(waveTitle(wave))
 
 const STATUS: Record<string, string> = {
   playing: 'Playing',
@@ -224,7 +225,7 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
             </button>
           )}
         </div>
-        {names && <Caption picked={picked} />}
+        {names && <Caption picked={picked} look={setup.look} />}
         <div className="deck">
           <Pick
             legend="Speed"

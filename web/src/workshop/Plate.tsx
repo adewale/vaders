@@ -2,6 +2,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Names, Picked } from './game/talk'
 import { leaders } from './leaders'
+import { spriteId } from './Name'
+import type { Look } from './stage'
 import { slug } from './slug'
 
 interface PlateProps {
@@ -155,29 +157,31 @@ export function Plate({ aside, href, pointed, marked, onPoint, onMark, onRoom, c
 
 const TOUCH = window.matchMedia?.('(hover: none)').matches
 /** The same thing on its own, in the sprite sheet. */
-export const InSheet = ({ of }: { of: string }) => <a href={`#${of}`}>Open it in Sprites</a>
+export const InSheet = ({ of, look }: { of: string; look?: Look }) => (
+  <a href={`#${spriteId(of, look)}`}>Open it in Sprites</a>
+)
 
 /** What the address links to. */
-export function Linked({ marked, of, lost }: { marked?: string; of?: string; lost?: string }) {
+export function Linked({ marked, of, lost, look }: { marked?: string; of?: string; lost?: string; look?: Look }) {
+  if (!marked)
+    return (
+      <>
+        There is nothing here called <strong>{lost?.replace(/-/g, ' ')}</strong>
+      </>
+    )
   return (
     <>
-      {marked ? 'The address links to ' : 'There is nothing here called '}
-      <strong>{marked ?? lost?.replace(/-/g, ' ')}</strong>
-      {marked && of && (
-        <>
-          . <InSheet of={of} />
-        </>
-      )}
+      <strong>{marked}</strong>. {of ? <InSheet of={of} look={look} /> : 'The address links to it.'}
     </>
   )
 }
 /** One line under a picture: how to name things in it, or what was picked. */
-export function Caption({ picked }: { picked?: Picked }) {
+export function Caption({ picked, look }: { picked?: Picked; look?: Look }) {
   return (
     <p className="caption">
       {picked ? (
         <>
-          <strong>{picked.name}</strong>. {picked.of && <InSheet of={picked.of} />}
+          <strong>{picked.name}</strong>. {picked.of && <InSheet of={picked.of} look={look} />}
         </>
       ) : TOUCH ? (
         'Tap anything for its name and a link.'

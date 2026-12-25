@@ -146,9 +146,20 @@ function Painted({ view, tick, play, label }: PictureProps) {
       }
       // A late sky, or a new size, needs another painting.
       const size = new ResizeObserver(hold)
-      size.observe(canvas)
-      const late = view.still ? 0 : window.setTimeout(hold, 1500)
+      let late = 0
+      // Nor is it painted before anyone can see it.
+      const near = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return
+          near.disconnect()
+          size.observe(canvas)
+          if (!view.still) late = window.setTimeout(hold, 1500)
+        },
+        { rootMargin: '300px' },
+      )
+      near.observe(canvas)
       return () => {
+        near.disconnect()
         size.disconnect()
         clearTimeout(late)
       }

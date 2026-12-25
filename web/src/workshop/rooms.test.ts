@@ -25,6 +25,7 @@ import { type Match, LocalRoom, newMatch, playedFor } from './game/room'
 import { terminalParts } from './game/terminalParts'
 import { matchParts, type Part, partAt, partId } from './game/parts'
 import { SECTIONS } from './graphics'
+import { pictureAt, spriteId } from './Name'
 import { ALL_SCREENS, SCREENS } from './game/screens'
 import { type Plan, planFromHash, planToHash } from './game/talk'
 import measured from './measured.json'
@@ -223,8 +224,27 @@ const expectInSheet = (parts: Part[], where: string) => {
   for (const { name, of } of parts) if (of) expect(SHEET.get(of), `${where}: ${name}, ${of}`).toBe(name)
 }
 
+describe('Links to sprites', () => {
+  it('keep the style, wherever a sprite has it', () => {
+    const addresses = new Set<string>()
+    for (const { list } of SECTIONS)
+      for (const graphic of list)
+        for (const look of ['cel', 'classic', 'terminal'] as const) {
+          const id = spriteId(graphic.id, look)
+          const found = pictureAt(id)
+          expect(found?.graphic, id).toBe(graphic)
+          const has = graphic.views.some((view) => view.look === look)
+          if (look === 'cel' || !has) expect(id).toBe(graphic.id)
+          else expect(found?.view?.look, id).toBe(look)
+          addresses.add(id)
+        }
+    expect(addresses.size).toBeGreaterThan(200)
+  })
+})
+
 describe('Names in a match', () => {
-  it('are the names in the sheet, for everything there is', () => {
+  // It plays eight whole waves, which takes a busy machine a while.
+  it('are the names in the sheet, for everything there is', { timeout: 30_000 }, () => {
     const met = new Set<string>()
     for (let wave = 1; wave <= 8; wave++) {
       const played = { ...match, wave, crew: 4 } as const

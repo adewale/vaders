@@ -45,7 +45,7 @@ function barrierEntry(healths: number[]): Entry {
     ? { name: `Barrier, ${BARRIERS[first]}`, of: `barrier-${first}` }
     : { name: 'Barrier, partly shot away', of: 'barrier-mixed' }
 }
-const titled = (words: string) => words.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
+export const titled = (words: string) => words.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
 
 export function titleEntry(wave: number): Entry {
   const stage = chapterWave(wave)
