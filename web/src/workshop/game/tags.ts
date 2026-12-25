@@ -1,5 +1,5 @@
 // Picks one thing out of the game by dimming the rest, and writes the few letters that stay on.
-import type { Box, Part } from './parts'
+import type { Part } from './parts'
 
 const GOLD = '#ffeb62'
 const INK = '#100e25'
@@ -34,7 +34,12 @@ export function drawMarks(ctx: CanvasRenderingContext2D, marks: Mark[], scale: n
 }
 
 /** Everything else steps back, as far as `depth`. The edge is soft, so it never reads as a box. */
-export function drawSpotlight(ctx: CanvasRenderingContext2D, [x, y, w, h]: Box, scale: number, depth: number) {
+export function drawSpotlight(
+  ctx: CanvasRenderingContext2D,
+  { box: [x, y, w, h], lean = 0 }: Pick<Part, 'box' | 'lean'>,
+  scale: number,
+  depth: number,
+) {
   const { innerWidth: wide, innerHeight: high } = window
   // The whole picture has no surroundings.
   if (w * h > wide * high * 0.85) return
@@ -45,9 +50,18 @@ export function drawSpotlight(ctx: CanvasRenderingContext2D, [x, y, w, h]: Box, 
   ctx.globalCompositeOperation = 'destination-out'
   ctx.fillStyle = '#000'
   ctx.shadowColor = '#000'
-  ctx.shadowBlur = (20 / scale) * (window.devicePixelRatio || 1)
+  ctx.shadowBlur = (12 / scale) * (window.devicePixelRatio || 1)
+  // The slant of the thing itself, with round corners from a wide outline.
+  const [top, bottom] = [2 * Math.max(0, lean), 2 * Math.max(0, -lean)]
   ctx.beginPath()
-  ctx.roundRect(x - room, y - room, w + 2 * room, h + 2 * room, Math.min(12 / scale, h / 2))
+  ctx.moveTo(x + top, y)
+  ctx.lineTo(x + w - bottom, y)
+  ctx.lineTo(x + w - top, y + h)
+  ctx.lineTo(x + bottom, y + h)
+  ctx.closePath()
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 2 * room
+  ctx.stroke()
   ctx.fill()
   ctx.restore()
 }

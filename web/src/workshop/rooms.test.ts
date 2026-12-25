@@ -232,7 +232,9 @@ describe('Names in a match', () => {
         room.tick()
         if (tick % 46) continue
         const ids = matchParts(room.state, { before: room.past.at(-12)?.state }).map(({ name }) => slug(name))
-        expect(ids.length).toBeGreaterThan(8)
+        // While its title is up, a wave shows nothing else.
+        if (room.state.status === 'wipe_hold') expect(ids).toEqual(['wave-title'])
+        else expect(ids.length).toBeGreaterThan(8)
         expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([])
       }
     }

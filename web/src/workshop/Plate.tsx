@@ -154,30 +154,33 @@ export function Plate({ aside, href, pointed, marked, onPoint, onMark, onRoom, c
 }
 
 const TOUCH = window.matchMedia?.('(hover: none)').matches
+/** What the address links to. */
+export function Linked({ marked, lost }: { marked?: string; lost?: string }) {
+  return (
+    <>
+      {marked ? 'The address links to ' : 'There is nothing here called '}
+      <strong>{marked ?? lost?.replace(/-/g, ' ')}</strong>
+    </>
+  )
+}
 /** One line under a picture: how to name things in it, or what the address now links to. */
 export function Caption({
   marked,
-  pointed,
   lost,
 }: {
   marked?: string
-  pointed?: string
   /** The id a link asked for, when nothing here goes by it. */
   lost?: string
 }) {
-  const wanted = lost?.replace(/-/g, ' ')
-  if (pointed && pointed !== marked) return <p className="caption">{pointed}</p>
-  if (marked || wanted) {
-    return (
-      <p className="caption">
-        {marked ? 'The address links to ' : 'There is nothing here called '}
-        <strong>{marked ?? wanted}</strong>
-      </p>
-    )
-  }
   return (
     <p className="caption">
-      {TOUCH ? 'Tap anything for its name and a link.' : 'Point at anything for its name. Click for a link.'}
+      {marked || lost ? (
+        <Linked marked={marked} lost={lost} />
+      ) : TOUCH ? (
+        'Tap anything for its name and a link.'
+      ) : (
+        'Point at anything for its name. Click for a link.'
+      )}
     </p>
   )
 }

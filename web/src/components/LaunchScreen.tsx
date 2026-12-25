@@ -523,7 +523,14 @@ export function LaunchScreen({
             {best}
           </p>
         )}
-        {error && <p style={{ color: COLORS.ui.error, textAlign: 'center', marginTop: 16, fontSize: 16 }}>{error}</p>}
+        {error && (
+          <p
+            className="launch-error"
+            style={{ color: COLORS.ui.error, textAlign: 'center', marginTop: 16, fontSize: 16 }}
+          >
+            {error}
+          </p>
+        )}
 
         {!touch && (
           <>

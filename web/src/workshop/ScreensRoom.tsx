@@ -6,7 +6,7 @@ import { lookName, LOOKS } from './looks'
 import { Pick, Tick } from './Pick'
 import { type Box, type Part, partAt } from './game/parts'
 import { type Board, terminalParts } from './game/terminalParts'
-import { Caption, NameLink, Plate, standIn, useLost } from './Plate'
+import { Caption, Linked, NameLink, Plate, standIn, useLost } from './Plate'
 import { screenAddress } from './address'
 import { slug } from './slug'
 import { drawCells, type Look } from './stage'
@@ -64,6 +64,8 @@ export function Screens({ choice, onChoice }: ScreensProps) {
   const [told, setTold] = useState<{ id: string; names: Partial<Record<Look, string[]>> }>()
   // biome-ignore lint/correctness/useExhaustiveDependencies: another screen has other things to point at
   useEffect(() => setPoint(undefined), [screen, choice.style, device])
+  /** A picture, not the running game. */
+  const still = choice.style === 'terminal'
   const looks = choice.style === 'all' ? LOOKS.map((l) => l.look) : [choice.style]
   const shared = `${screen.id} ${device}`
   /** One list for all three pictures. Each name lights up wherever there is such a thing. */
@@ -71,6 +73,11 @@ export function Screens({ choice, onChoice }: ScreensProps) {
     told?.id === shared ? [...new Map(looks.flatMap((l) => told.names[l] ?? []).map((n) => [slug(n), n]))] : []
   const ids = together.map(([id]) => id)
   const [pointed, marked] = [standIn(ids, point), standIn(ids, choice.mark)]
+  // Said above the picture, because under it can be past the end of the window.
+  const [said, setSaid] = useState<Said>()
+  const spoken = said?.mark === choice.mark ? said : undefined
+  const found = looks.length > 1 ? together.find(([id]) => id === choice.mark)?.[1] : spoken?.marked
+  const linked = !!choice.mark && !!(found || spoken?.lost)
   const marking: Omit<Marking, 'over' | 'onAside'> = {
     names: choice.names,
     mark: choice.mark,
@@ -79,6 +86,7 @@ export function Screens({ choice, onChoice }: ScreensProps) {
     onMark: (mark) => set({ mark }),
     point,
     onPoint: setPoint,
+    onSaid: setSaid,
   }
 
   return (
@@ -117,7 +125,7 @@ export function Screens({ choice, onChoice }: ScreensProps) {
                 ))}
               </select>
             </div>
-            <p>{screen.note}</p>
+            <p>{linked ? <Linked marked={found} lost={choice.mark} /> : screen.note}</p>
           </div>
           <span className="turn">
             <button type="button" disabled={!at} onClick={() => go(ALL[at - 1])}>
@@ -137,26 +145,20 @@ export function Screens({ choice, onChoice }: ScreensProps) {
             onPick={(style) => set({ style })}
           />
           <div className="settings">
-            {choice.style !== 'terminal' && (
-              <Pick
-                legend="Device"
-                shown={false}
-                value={device}
-                options={(Object.keys(DEVICES) as Device[]).map((id) => [id, DEVICES[id].name] as const)}
-                onPick={(value) =>
-                  screen.device ? setOther({ id: screen.id, device: value }) : set({ device: value })
-                }
-              />
-            )}
+            {/* The terminal has none of these, but nothing should move when it is chosen. */}
+            <Pick
+              legend="Device"
+              shown={false}
+              disabled={still}
+              value={device}
+              options={(Object.keys(DEVICES) as Device[]).map((id) => [id, DEVICES[id].name] as const)}
+              onPick={(value) => (screen.device ? setOther({ id: screen.id, device: value }) : set({ device: value }))}
+            />
             <Tick name="Show names" on={choice.names} onChange={(names) => set({ names, mark: undefined })} />
-            {choice.style !== 'terminal' && (
-              <>
-                <Tick name="Less motion" on={choice.calm} onChange={(calm) => set({ calm })} />
-                <button type="button" onClick={() => setAgain(again + 1)}>
-                  Show again
-                </button>
-              </>
-            )}
+            <Tick name="Less motion" disabled={still} on={choice.calm} onChange={(calm) => set({ calm })} />
+            <button type="button" disabled={still} onClick={() => setAgain(again + 1)}>
+              Show again
+            </button>
           </div>
         </div>
         <div className="frames" data-count={looks.length} data-device={device}>
@@ -217,7 +219,7 @@ export function Screens({ choice, onChoice }: ScreensProps) {
                   state={id === marked ? 'marked' : id === pointed ? 'pointed' : undefined}
                 />
               ))}
-              <Caption marked={together.find(([id]) => id === choice.mark)?.[1] ?? choice.mark?.replace(/-/g, ' ')} />
+              <Caption />
             </section>
           )}
         </div>
@@ -226,6 +228,12 @@ export function Screens({ choice, onChoice }: ScreensProps) {
   )
 }
 
+/** What a link asks for, with its name, or that it is not here. */
+interface Said {
+  mark: string
+  marked?: string
+  lost?: string
+}
 interface Marking {
   names: boolean
   mark?: string
@@ -235,6 +243,7 @@ interface Marking {
   onMark: (mark?: string) => void
   point?: string
   onPoint: (id?: string) => void
+  onSaid: (said?: Said) => void
   /** The mouse is over this picture. */
   over: boolean
   /** What would be in its margins, for a list it shares with others. */
@@ -243,13 +252,15 @@ interface Marking {
 type OpenedProps = Omit<Plan, 'match'> & Marking & { run: string; name: string }
 
 function Opened({ run, name, look, screen, device, calm, ...marking }: OpenedProps) {
-  const { names, mark, alone, href, onMark, point, onPoint, over, onAside } = marking
+  const { names, mark, alone, href, onMark, point, onPoint, onSaid, over, onAside } = marking
   const plan = useMemo((): Plan => ({ look, device, calm, screen }), [look, device, calm, screen])
   const [seen, setSeen] = useState<{ run: string; names: Names }>()
   const found = seen?.run === run ? seen.names : undefined
   const [beside, setBeside] = useState(true)
   const margins = names && alone && beside
-  const knobs = useMemo(() => ({ names, mark, point, margins }), [names, mark, point, margins])
+  // Three pictures share one list, so only the one under the mouse needs a name on it.
+  const quiet = !alone && !over
+  const knobs = useMemo(() => ({ names, mark, point, margins, quiet }), [names, mark, point, margins, quiet])
   const pointed = found?.pointed && slug(found.pointed)
   // Pointing in one of three pictures points in all of them.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only what is pointed at counts
@@ -269,7 +280,7 @@ function Opened({ run, name, look, screen, device, calm, ...marking }: OpenedPro
       label={`${name}, ${lookName(look)}`}
     />
   )
-  const lost = useLost(mark, found)
+  useSaid(mark, found?.marked, useLost(mark, found), onSaid)
   if (!names || !alone) return picture
   return (
     <>
@@ -284,9 +295,19 @@ function Opened({ run, name, look, screen, device, calm, ...marking }: OpenedPro
       >
         {picture}
       </Plate>
-      <Caption marked={found?.marked} lost={lost} />
+      <Caption />
     </>
   )
+}
+
+function useSaid(
+  mark: string | undefined,
+  marked: string | undefined,
+  lost: string | undefined,
+  tell: Marking['onSaid'],
+) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only news is worth telling
+  useEffect(() => tell(mark && (marked || lost) ? { mark, marked, lost } : undefined), [mark, marked, lost])
 }
 
 const NO_ROWS: string[] = []
@@ -304,6 +325,8 @@ function Terminal({
   onMark,
   point,
   onPoint,
+  onSaid,
+  over,
   onAside,
 }: Marking & { screen: GameScreen }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -347,8 +370,6 @@ function Terminal({
     ctx.scale(2, 2)
     drawCells(ctx, shot.rows, shot.runs, shot.palette)
   }, [shot, framed])
-  if (browserOnly || failed) return <p className="nowhere">{browserOnly ?? 'The picture did not load.'}</p>
-
   const [across, down] = [rows[0]?.length || 1, rows.length || 1]
   const find = (id?: string): Part | undefined => {
     if (!id) return undefined
@@ -358,6 +379,9 @@ function Terminal({
     return things.find((t) => slug(t.name) === id)
   }
   const [pointed, marked] = [find(point), find(mark)]
+  useSaid(mark, marked?.name, rows.length && !marked ? mark : undefined, onSaid)
+  if (browserOnly || failed) return <p className="nowhere">{browserOnly ?? 'The picture did not load.'}</p>
+
   const lit = pointed ?? marked
   if (lit) kept.current = lit.box
   const place = ([x, y, w, h]: Box) => ({
@@ -398,7 +422,7 @@ function Terminal({
           {text}
         </span>
       ))}
-      {lit && !inMargin && (
+      {lit && !inMargin && (alone || over) && (
         <b
           data-on={lit === marked ? 'marked' : 'pointed'}
           data-under={lit.box[1] < 3}
@@ -429,7 +453,7 @@ function Terminal({
       >
         {picture}
       </Plate>
-      <Caption marked={marked?.name} lost={mark && rows.length && !marked ? mark : undefined} />
+      <Caption />
     </>
   )
 }

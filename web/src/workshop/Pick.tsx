@@ -7,6 +7,7 @@ export function Pick<T extends string | number>({
   onPick,
   id,
   columns,
+  disabled,
 }: {
   legend: string
   /** Whether the legend is written out. It is always read out. */
@@ -17,9 +18,10 @@ export function Pick<T extends string | number>({
   id?: string
   /** Lines of this many, for longer names. */
   columns?: number
+  disabled?: boolean
 }) {
   return (
-    <fieldset className={shown ? 'pick named' : 'pick'}>
+    <fieldset disabled={disabled} className={shown ? 'pick named' : 'pick'}>
       <legend>{legend}</legend>
       <div style={columns ? { display: 'grid', gridTemplateColumns: `repeat(${columns}, 1fr)` } : undefined}>
         {options.map(([option, name]) => (
@@ -38,10 +40,20 @@ export function Pick<T extends string | number>({
   )
 }
 
-export function Tick({ name, on, onChange }: { name: string; on: boolean; onChange: (on: boolean) => void }) {
+export function Tick({
+  name,
+  on,
+  onChange,
+  disabled,
+}: {
+  name: string
+  on: boolean
+  onChange: (on: boolean) => void
+  disabled?: boolean
+}) {
   return (
     <label className="tick">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       {name}
     </label>
   )

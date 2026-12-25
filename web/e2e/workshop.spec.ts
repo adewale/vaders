@@ -149,18 +149,19 @@ test('the workshop opens the screens of the real game', async ({ page }) => {
   await name.click()
   await expect(page).toHaveURL(/mark=end-game-for-everyone-button/)
   await expect(name).toHaveAttribute('aria-current', 'true')
-  await expect(page.locator('.caption')).toHaveText('The address links to End game for everyone button')
+  await expect(page.locator('.stage header p')).toHaveText('The address links to End game for everyone button')
+  await expect(page.locator('.stage header p')).toBeInViewport()
   // A name means the same thing in every style, the terminal's picture included.
   for (const style of ['classic', 'terminal']) {
     await page.goto(`/workshop.html#screens?show=match-team&style=${style}&mark=crab-c5`)
-    await expect(page.locator('.caption')).toHaveText('The address links to Crab C5', { timeout: 15_000 })
+    await expect(page.locator('.stage header p')).toHaveText('The address links to Crab C5', { timeout: 15_000 })
   }
   const shot = (await page.locator('.shot').boundingBox())!
   await page.mouse.click(shot.x + (shot.width * 62) / 120, shot.y + (shot.height * 13) / 36)
   await expect(page).toHaveURL(/mark=crab-c7/)
   // A terminal menu has the same names, and links from before it did still count its lines.
   await page.goto('/workshop.html#screens?show=main-menu&style=terminal&mark=line-12')
-  await expect(page.locator('.caption')).toHaveText('The address links to Line 12')
+  await expect(page.locator('.stage header p')).toHaveText('The address links to Line 12')
   await page.getByRole('link', { name: 'Join room button' }).click()
   await expect(page).toHaveURL(/mark=join-room-button/)
   // Three pictures share one list of names, and what is pointed at in one lights up in all.

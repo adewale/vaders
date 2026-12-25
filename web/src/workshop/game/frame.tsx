@@ -324,7 +324,7 @@ function tellNames(pointed?: Part, marked?: Part) {
 const nextFrame = window.requestAnimationFrame.bind(window)
 /** How dark it is around the thing in the light, and how dark it is getting. */
 let depth = 0
-let light: Part['box'] | undefined
+let light: Part | undefined
 let easing = false
 function ease(to: number) {
   if (knobs.calm || Math.abs(to - depth) < 0.02) depth = to
@@ -383,11 +383,11 @@ function paintOver() {
   const lit = pointed ?? marked
   // A running match needs all of its light.
   const dim = !!lit && (!!screen || !knobs.speed)
-  if (dim) light = lit.box
+  if (dim) light = lit
   ease(dim ? (lit === marked ? 0.68 : 0.36) : 0)
   if (light && depth) drawSpotlight(ctx, light, scale, depth)
   if (knobs.names) drawMarks(ctx, marks, scale, dim)
-  if (lit && !(knobs.margins && lit.aside)) drawPlate(ctx, lit, scale, lit === marked)
+  if (lit && !(knobs.margins && lit.aside) && !(knobs.quiet && !pointer)) drawPlate(ctx, lit, scale, lit === marked)
   tellNames(pointed, marked)
 }
 /** A page changes without telling anyone, and more slowly than a match. */

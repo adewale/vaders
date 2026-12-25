@@ -108,7 +108,7 @@ button, select, .pick button {
   font-weight: 700;
 }
 button:hover, select:hover { background: var(--line); }
-button:disabled { opacity: 0.45; cursor: default; }
+button:disabled, .tick:has(:disabled) { opacity: 0.45; cursor: default; }
 button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 .pick > div { display: flex; flex-wrap: wrap; gap: 2px; border-radius: 6px; overflow: hidden; }
 .pick button { flex: 1 1 auto; border-radius: 0; }
@@ -362,6 +362,7 @@ dialog::backdrop { background: #0a0818d9; }
 .stage header { display: flex; gap: 8px 24px; align-items: center; justify-content: space-between; }
 .stage header > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 18px; min-width: 0; }
 .stage header p { color: var(--pale); }
+.stage header p strong { color: var(--gold); }
 .stage header .menu, .title select { display: none; }
 .stage .turn { display: flex; gap: 8px; }
 .settings { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
@@ -640,6 +641,12 @@ summary { min-height: 44px; font-weight: 700; cursor: pointer; }
   .title:focus-within { outline: 3px solid var(--aqua); }
   .title select { display: block; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 }
+/* Two rows of controls at most, so the picture starts high. */
+@media (min-width: 601px) and (max-width: 1420px) {
+  .screens-room:not(.feel-room) .deck, .screens-room:not(.feel-room) .settings { gap: 6px 10px; }
+  .screens-room:not(.feel-room) .deck button { padding-inline: 9px; font-size: 14px; }
+  .screens-room:not(.feel-room) .settings label { font-size: 14px; }
+}
 @media (max-width: 860px) {
   .feel-room { display: block; }
   .list { display: none; }
@@ -679,7 +686,8 @@ summary { min-height: 44px; font-weight: 700; cursor: pointer; }
   .settings { order: 1; padding-top: 14px; border-top: 1px solid var(--line); }
   .screens-room h2 { font-size: 24px; line-height: 1.1; }
   .screens-room:not(.feel-room) header { flex-wrap: nowrap; }
-  .screens-room .turn { flex: none; }
+  .screens-room .turn { flex: none; align-self: start; }
+  .screens-room:not(.feel-room) header p { min-height: 2.8em; line-height: 1.4; }
   .screens-room .turn button { width: 44px; padding: 0; }
   .screens-room .turn span { position: absolute; clip-path: inset(50%); }
   .screens-room .turn button::after { content: ""; display: inline-block; width: 8px; height: 8px; border: solid; border-width: 3px 3px 0 0; rotate: 45deg; margin-left: -4px; }

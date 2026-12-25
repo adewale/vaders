@@ -1,6 +1,6 @@
 // A name for everything inside a game or a screen, and where it is, so a link can point to it.
 import { LOCK_Y } from '../../../../client-core/src/animation/encounters'
-import { diveLock } from '../../../../shared/chapter'
+import { chapterComplete, clearTitle, diveLock, waveTitle } from '../../../../shared/chapter'
 import { type AlienEntity, type GameState, HITBOX, LAYOUT } from '../../../../shared/types'
 import type { Look } from '../stage'
 
@@ -8,6 +8,8 @@ export type Box = [x: number, y: number, width: number, height: number]
 export interface Part {
   name: string
   box: Box
+  /** How far a slanted thing leans to either side of upright. Its box holds all of it. */
+  lean?: number
   /** A few letters written beside it in a match. */
   tag?: string
   /** An alien. While it keeps its place in the ranks, the edges of the fleet say where that is. */
@@ -81,6 +83,14 @@ function scoreLine(state: GameState, look: Look, small: boolean): Part[] {
   return found
 }
 
+/** A title across the middle of the board, as wide as its words. */
+function bannerBox(text: string, look: Look, middle: number, reach: number): Box {
+  const [cell, row] = [8, 16]
+  // `drawCelTitle` paints a ribbon with torn ends behind the letters, at half its size here.
+  const wide = look === 'cel' ? Math.min(1120, text.length * 75) / 2 + 281 : text.length * 34
+  return [(480 - wide / 2) / cell, (middle - reach) / row, wide / cell, (2 * reach) / row]
+}
+
 export interface Seen {
   /** A moment ago, for what has just been destroyed. */
   before?: GameState
@@ -94,9 +104,21 @@ export function matchParts(state: GameState, { before, look = 'cel', small = fal
   const { ALIEN_HEIGHT: high, ALIEN_WIDTH: wide, PLAYER_Y: ground } = LAYOUT
   const crew = Object.values(state.players)
   // The terminal has a score line of its own.
-  if (look !== 'terminal') found.push(...scoreLine(state, look, small))
-  if (state.status === 'wipe_hold')
-    found.push({ name: 'Wave title', box: [width / 6, 9, (width * 2) / 3, 16], aside: true })
+  if (look !== 'terminal') {
+    if (state.status === 'wipe_hold') {
+      // Nothing else is drawn until the title has gone.
+      const box = look === 'cel' ? bannerBox(waveTitle(state.wave), look, 288, 112) : undefined
+      return [{ name: 'Wave title', box: box ?? [width / 6, 9, (width * 2) / 3, 16], aside: true }]
+    }
+    found.push(...scoreLine(state, look, small))
+    if (state.status === 'wipe_exit') {
+      const box = bannerBox(clearTitle(state.wave), look, look === 'cel' ? 270 : 288, look === 'cel' ? 62 : 34)
+      found.push(
+        { name: `${chapterComplete(state.wave) ? 'Chapter' : 'Wave'} cleared message`, box, aside: true },
+        { name: 'Fireworks', box: [0, 3, width, 22] },
+      )
+    }
+  }
 
   const alive = new Set<string>()
   for (const e of state.entities) {
@@ -224,10 +246,11 @@ export const few = (text: string) => {
   return list.length > 5 ? `${list.slice(0, 5).join(' ')}…` : list.join(' ')
 }
 
+const BACKDROP = '.menu-heroes, [data-testid="menu-background-canvas"]:not(:has(~ .menu-stage .menu-heroes))'
 type Named = [select: string, name: string | ((el: Element) => string)]
 /** The first that fits names the element. A bare name gets a number when there are several. */
 const NAMES: Named[] = [
-  ['.menu-heroes', 'Background art'],
+  [BACKDROP, 'Background art'],
   ['.vaders-logo, .cel-title, [aria-label="Vaders"]', 'Logo'],
   ['[data-testid="alien-parade"], .parade:not(:has([data-testid="alien-parade"]))', 'Alien parade'],
   ['.player-name', 'Name box'],
@@ -237,7 +260,8 @@ const NAMES: Named[] = [
   // The same button is "SOLO GAME" in one style and "Solo Game" in the other.
   ['button', (el) => `${capital(words(el).toLowerCase())} button`],
   ['.launch-hints, .menu-hints, .key-hints', 'Key hints'],
-  ['.launch-meta', 'Version and players'],
+  ['.launch-meta > span:first-child', 'Version'],
+  ['.launch-meta > span', 'Player limit'],
   ['.launch-credit', 'Credits'],
   ['.room-share > p', 'Room code'],
   ['.room-qr', 'Room QR code'],
@@ -264,6 +288,9 @@ const NAMES: Named[] = [
   ['[data-testid="error-boundary-commit"]', 'Build'],
   ['h1, h2', (el) => `“${plain(words(el))}” heading`],
   ['details', 'Error details'],
+  ['.launch-error', 'Error message'],
+  ['[role="alert"] p', 'Crash explanation'],
+  ['.connection-screen p', 'Connection message'],
   // Parts of a part, named after the whole.
   ['.choice-explainer, .forfeit-dialog p', 'explanation'],
   ['.choice-number', 'number'],
@@ -275,7 +302,7 @@ const NAMES: Named[] = [
   ['.kills', 'kills'],
   ['.seat > span:last-child', 'state'],
   ['.launch-hints > span, [data-testid="hint-item"]', (el) => `${few(plain(words(el)))} hint`],
-  ['.launch-meta > span, .launch-credit > a', (el) => `“${few(words(el))}”`],
+  ['.launch-credit > a', (el) => `“${few(words(el))}”`],
   ['p', (el) => `“${few(el.textContent ?? '')}”`],
 ]
 const ANY = NAMES.map(([select]) => select).join()
@@ -294,19 +321,62 @@ function shows(el: Element) {
   return filled || borderTopWidth !== '0px' || clipPath !== 'none' || el.matches(DRAWN)
 }
 /** A card in Cel leans, and can stop short of its own box. */
+function card(el: Element) {
+  const { content, transform, left, right } = getComputedStyle(el, '::before')
+  if (content === 'none' || !transform.startsWith('matrix(')) return { before: 0, after: 0, lean: 0 }
+  const lean = (-new DOMMatrix(transform).c * el.getBoundingClientRect().height) / 2
+  return { before: Number.parseFloat(left) || 0, after: Number.parseFloat(right) || 0, lean }
+}
 function wholeRect(el: Element) {
   const { left, top, width, height } = el.getBoundingClientRect()
-  const card = getComputedStyle(el, '::before')
-  if (card.content === 'none' || !card.transform.startsWith('matrix(')) return new DOMRect(left, top, width, height)
-  const [before, after] = [card.left, card.right].map((inset) => Number.parseFloat(inset) || 0)
-  const lean = (Math.abs(new DOMMatrix(card.transform).c) * height) / 2
-  return new DOMRect(left + before - lean, top, width - before - after + 2 * lean, height)
+  const { before, after, lean } = card(el)
+  const out = Math.abs(lean)
+  return new DOMRect(left + before - out, top, width - before - after + 2 * out, height)
 }
+
+const inks = new WeakMap<Element, { at: number; box: Box }>()
+let small: CanvasRenderingContext2D | null
+/** Which part of a drawing has anything in it, from 0 to 1. Lettering comes late, so look again now and then. */
+function inked(canvas: HTMLCanvasElement): Box {
+  const known = inks.get(canvas)
+  if (known && performance.now() - known.at < 2000) return known.box
+  const [w, h] = [160, 40]
+  small ??= Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', {
+    willReadFrequently: true,
+  })
+  let [left, top, right, bottom] = [w, h, 0, 0]
+  if (small) {
+    small.clearRect(0, 0, w, h)
+    small.drawImage(canvas, 0, 0, w, h)
+    const { data } = small.getImageData(0, 0, w, h)
+    for (let i = 0; i < w * h; i++) {
+      if (data[4 * i + 3] < 40) continue
+      const [x, y] = [i % w, Math.floor(i / w)]
+      ;[left, top, right, bottom] = [
+        Math.min(left, x),
+        Math.min(top, y),
+        Math.max(right, x + 1),
+        Math.max(bottom, y + 1),
+      ]
+    }
+  }
+  const box: Box = right > left ? [left / w, top / h, (right - left) / w, (bottom - top) / h] : [0, 0, 1, 1]
+  inks.set(canvas, { at: performance.now(), box })
+  return box
+}
+
 function seenBox(el: Element): Box {
+  // The rest of it still takes up room, though nobody can see it.
+  if (el instanceof HTMLDetailsElement && !el.open) return seenBox(el.querySelector('summary') ?? el)
+  if (el.matches(BACKDROP)) return [0, 0, window.innerWidth, window.innerHeight]
   const { left, top, width, height } = wholeRect(el)
-  // The lettering of a drawn title leaves room at both ends.
-  if (el.matches('h1, h2') && el.querySelector(DRAWN)) {
-    return [left + width * 0.13, top + height * 0.1, width * 0.74, height * 0.8]
+  const drawing = el.matches('[data-testid="alien-parade"]')
+    ? el
+    : el.matches('h1, h2, h3') && el.querySelector('.cel-heading canvas')
+  if (drawing instanceof HTMLCanvasElement && drawing.checkVisibility()) {
+    const at = drawing.getBoundingClientRect()
+    const [x, y, w, h] = inked(drawing)
+    return [at.left + x * at.width, at.top + y * at.height, w * at.width, h * at.height]
   }
   if (shows(el)) return [left, top, width, height]
   const rects = [...el.querySelectorAll('*')].filter(shows).map(wholeRect)
@@ -348,7 +418,7 @@ export function screenParts(root: Element): Part[] {
     if (nth > 1 || /^(Seat|Scoreboard place)$/.test(name)) name = `${name} ${nth}`
     found.set(el, { name, inner })
     // The parts of a part would crowd the margin.
-    list.push({ el, name, box: seenBox(el), aside: !whole || whole === 'Forfeit box' })
+    list.push({ el, name, box: seenBox(el), lean: card(el).lean, aside: !whole || whole === 'Forfeit box' })
   }
   return list.map(({ el: _, ...part }) => part)
 }

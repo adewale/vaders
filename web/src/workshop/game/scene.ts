@@ -11,6 +11,7 @@ const SEED = 7
 const SHOWN_MS = FEEL.shotShownMs
 
 type Hold = (key: string, down: boolean) => void
+const turnOf = ({ trick, turn }: { trick: string; turn: number }) => `${trick} ${turn}`
 
 /** `hold` presses a key of the game, or lets it go. */
 export function createScene(hold: Hold) {
@@ -87,6 +88,8 @@ export function createScene(hold: Hold) {
     for (const key of [...fingers]) finger(key, false)
     stale.clear()
     taken = false
+    // Said here, or a key pressed before the first beat of a trick would be let go at that beat.
+    playing = turnOf(knobs.feel)
     const trick = trickById(knobs.feel.trick)
     at = 0
     before = undefined
@@ -102,12 +105,9 @@ export function createScene(hold: Hold) {
     const { feel } = knobs
     if (!room || !feel) return
     const trick = trickById(feel.trick)
-    const now = `${feel.trick} ${feel.turn}`
     const demo = feel.demo && !taken
-    if (now !== playing) {
-      playing = now
-      begin()
-    } else if (at >= trick.lap) {
+    if (turnOf(feel) !== playing) begin()
+    else if (at >= trick.lap) {
       if (demo) begin()
       else at = 0
     }

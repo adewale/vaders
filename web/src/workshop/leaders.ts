@@ -36,13 +36,13 @@ const holds = (a: Thing, b: Thing) =>
   a !== b && a.left <= b.left + 2 && a.top <= b.top + 2 && a.right >= b.right - 2 && a.bottom >= b.bottom - 2
 
 /** Every way worth trying, cheapest first by its own shape. */
-function ways(t: Thing, width: number): Way[] {
+function ways(t: Thing, width: number, height: number): Way[] {
   const list: Way[] = []
   const middle = (t.left + t.right) / 2
   for (const side of ['left', 'right'] as const) {
     const out = side === 'left' ? -1 : 1
     const start = side === 'left' ? 0 : width
-    const far = (x: number) => (2.5 * Math.abs(x - start)) / width
+    const far = (x: number) => (6 * Math.abs(x - start)) / width
     if (t.all) {
       const level = 22 + (t.bottom - t.top) * 0.03
       list.push({ side, level, to: [start - out * 22, level], cost: 0 })
@@ -60,7 +60,8 @@ function ways(t: Thing, width: number): Way[] {
     if (t.group) continue
     for (const [level, end] of [
       [t.top - 9, t.top - 2],
-      [t.bottom + 9, t.bottom + 2],
+      // Between the last thing and the edge of the picture, if there is any room.
+      [Math.max(t.bottom + 4, Math.min(t.bottom + 9, height - 4)), t.bottom + 2],
       [t.top - 16, t.top - 2],
       [t.bottom + 16, t.bottom + 2],
     ]) {
@@ -80,11 +81,18 @@ function trouble(t: Thing, way: Way, things: Thing[], taken: Map<Thing, Way>, wi
     if (other === t || other.all || holds(other, t)) continue
     const meets = from < other.right && to > other.left && way.level > other.top - 2 && way.level < other.bottom + 2
     if (meets) sum += other.group ? 7 : 30
+    // The last bit, up or down to the thing.
+    const [high, low] = [Math.min(way.level, way.to[1]), Math.max(way.level, way.to[1])]
+    const falls =
+      low > high && way.to[0] > other.left && way.to[0] < other.right && low > other.top && high < other.bottom
+    if (falls && !other.group) sum += 30
   }
   let load = tall(t.name)
   for (const [other, w] of taken) {
     if (other === t) continue
     if (w.side === way.side) load += tall(other.name)
+    // Things in a column keep their names in one.
+    else if (Math.abs(other.left - t.left) < 12 && Math.abs(other.right - t.right) < 12) sum += 1
     const [a, b] = reach(w)
     if (a < to && b > from && Math.abs(w.level - way.level) < NEAR) sum += 12
     // Across the last bit of another line, or a bracket.
@@ -92,8 +100,8 @@ function trouble(t: Thing, way: Way, things: Thing[], taken: Map<Thing, Way>, wi
       const [top, bottom] = one.bracket ?? [Math.min(one.level, one.to[1]), Math.max(one.level, one.to[1])]
       return one.to[0] > near && one.to[0] < far && level > top - 2 && level < bottom + 2
     }
-    if (crosses(w, [from, to], way.level)) sum += w.bracket ? 3 : 8
-    if (crosses(way, [a, b], w.level)) sum += way.bracket ? 3 : 8
+    if (crosses(w, [from, to], way.level)) sum += w.bracket ? 1 : 8
+    if (crosses(way, [a, b], w.level)) sum += way.bracket ? 1 : 8
     if (Math.hypot(w.to[0] - way.to[0], w.to[1] - way.to[1]) < 16) sum += 8
   }
   return sum + Math.max(0, load - height) / 6 + load / height
@@ -102,7 +110,7 @@ function trouble(t: Thing, way: Way, things: Thing[], taken: Map<Thing, Way>, wi
 /** Each takes the best way past the others, until nobody wants to move. */
 function settle(things: Thing[], width: number, height: number) {
   const taken = new Map<Thing, Way>()
-  const choices = new Map(things.map((t) => [t, ways(t, width)]))
+  const choices = new Map(things.map((t) => [t, ways(t, width, height)]))
   for (let round = 0; round < 6; round++) {
     let moved = false
     for (const t of things) {
@@ -165,5 +173,6 @@ export function leaders(aside: Aside[], width: number, height: number): Leader[]
       ceiling = one.y - tall(one.name) / 2
     }
   }
-  return all
+  // From top to bottom, for whoever goes through them with a key.
+  return all.sort((a, b) => a.side.localeCompare(b.side) || a.y - b.y)
 }

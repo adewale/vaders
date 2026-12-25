@@ -32,6 +32,8 @@ export interface Knobs {
   names: boolean
   /** The page writes names beside the picture, so they need not be in it. */
   margins?: boolean
+  /** Leave names off the picture unless the mouse is over it. Three pictures share one list. */
+  quiet?: boolean
   /** What the page points at in its margins. */
   point?: string
   /** The one thing a link points to. */
