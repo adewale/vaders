@@ -36,7 +36,14 @@ export function framesOf(view: View): number[] {
     const seen: Uint8ClampedArray[] = []
     for (const tick of ctx ? all : []) {
       view.paint(ctx!, tick)
-      const { data } = ctx!.getImageData(0, 0, canvas.width, canvas.height)
+      let data: Uint8ClampedArray
+      try {
+        data = ctx!.getImageData(0, 0, canvas.width, canvas.height).data
+      } catch {
+        // Some hosts let nobody read a picture's pixels.
+        found = loop ? all : []
+        break
+      }
       if (seen.some((other) => !changed(data, other))) continue
       seen.push(data)
       found.push(tick)

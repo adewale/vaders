@@ -1,6 +1,7 @@
 import layout from '../../../art/cel/actors.json'
 import sheetUrl from '../../../art/cel/actors.png'
 import type { AlienEntity, PlayerSlot } from '../../../shared/types'
+import { decodeImage } from './decodeImage'
 
 const { tileWidth, tileHeight, columns, rows, aliens, capturing, pilots, flagship, reactor, saucer } = layout
 
@@ -94,9 +95,7 @@ export function preloadCelActors(): Promise<void> {
 
 /** A complete sheet, and how many times larger than the usual one it is. */
 async function decode(url: string): Promise<[image: HTMLImageElement, grain: number] | undefined> {
-  const image = new Image()
-  image.src = url
-  await image.decode()
+  const image = await decodeImage(url)
   const grain = image.naturalWidth / (columns * tileWidth)
   return grain >= 1 && image.naturalHeight === rows * tileHeight * grain ? [image, grain] : undefined
 }

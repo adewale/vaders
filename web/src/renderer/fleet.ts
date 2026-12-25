@@ -3,6 +3,7 @@
 import layout from '../../../art/fleet/fleet.json'
 import sheetUrl from '../../../art/fleet/fleet.png'
 import type { AlienEntity, PlayerSlot } from '../../../shared/types'
+import { decodeImage } from './decodeImage'
 
 export const [TILE_W, TILE_H] = layout.tile
 export const COLUMNS = layout.rows[0].length
@@ -60,9 +61,7 @@ export async function preloadFleet(): Promise<void> {
 
 async function decodeSheet() {
   try {
-    const img = new Image()
-    img.src = sheetUrl
-    await img.decode()
+    const img = await decodeImage(sheetUrl)
     if (img.naturalWidth === COLUMNS * TILE_W && img.naturalHeight === 2 * layout.rows.length * TILE_H) {
       fleetSheet = img
     }

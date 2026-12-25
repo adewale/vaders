@@ -2,6 +2,7 @@ import layout from '../../../art/cel/heroes.json'
 import sheetUrl from '../../../art/cel/heroes.webp'
 import type { PlayerSlot } from '../../../shared/types'
 import { CEL_CHIPS, INK, paint, WHITE } from './celHudArt'
+import { decodeImage } from './decodeImage'
 
 // The launch screen's face-off: four pilots climb on the left while the fleet
 // comes down on the right. Each flank is composed on a 420 x 900 card.
@@ -57,10 +58,7 @@ export function preloadCelHeroes(): Promise<void> {
   if (sheet || typeof Image === 'undefined') return Promise.resolve()
   loading ??= (async () => {
     try {
-      const image = new Image()
-      image.src = sheetUrl
-      await image.decode()
-      sheet = image
+      sheet = await decodeImage(sheetUrl)
     } catch {
       // The menu is complete without them. A later visit tries again.
     } finally {
