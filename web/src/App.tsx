@@ -557,14 +557,16 @@ function GameContainer({
 
   // A temporary socket loss keeps the last snapshot. Keep the same score
   // and decoded buffers until the match ends or the room actually changes.
+  // Leaving the match stops the music. Changing the style only changes it, so
+  // this has to be cleaned up before the style below.
+  useEffect(() => {
+    if (inMatch) return () => getAudio().stopMusic()
+  }, [inMatch, getAudio])
   useEffect(() => {
     if (!inMatch || artStyle !== 'cel') return
     const audio = getAudio()
     audio.setCelMode(true)
-    return () => {
-      audio.stopMusic()
-      audio.setCelMode(false)
-    }
+    return () => audio.setCelMode(false)
   }, [inMatch, artStyle, getAudio])
 
   // ── Audio triggers: play sounds based on game state changes ─────────

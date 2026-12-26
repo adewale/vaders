@@ -24,6 +24,8 @@ import type { GameState, Player, PlayerSlot } from '../../shared/types'
 const playSpy = vi.fn()
 const startMusicSpy = vi.fn()
 const setMusicRushSpy = vi.fn()
+const stopMusicSpy = vi.fn()
+const setCelModeSpy = vi.fn()
 const shootSpy = vi.fn()
 const showShotSpy = vi.fn()
 const sendSpy = vi.fn()
@@ -72,11 +74,11 @@ vi.mock('./adapters/WebAudioAdapter', () => {
   // Fake WebAudioAdapter — records play() calls via the shared spy, no-ops
   // everything else. Constructor accepts (ctx?) to match the real signature.
   class FakeWebAudioAdapter {
-    setCelMode = vi.fn()
+    setCelMode = setCelModeSpy
     play = playSpy
     startMusic = startMusicSpy
     setMusicRush = setMusicRushSpy
-    stopMusic = vi.fn()
+    stopMusic = stopMusicSpy
     setPaused = vi.fn()
     resume = vi.fn()
     setMuted = vi.fn()
@@ -200,6 +202,31 @@ describe('local shoot audio wiring', () => {
     view.rerender(<App />)
     expect(startMusicSpy).toHaveBeenLastCalledWith(8, 'normal')
     expect(playSpy).toHaveBeenCalledWith('rescue')
+  })
+
+  it('keeps the music when the style changes, and stops it first when the match ends', () => {
+    const playing = makeState({ players: { p1: makePlayer() } })
+    setConnection({ serverState: playing, playerId: 'p1' })
+    navigateToRoom()
+    localStorage.setItem('vaders.artStyle', 'cel')
+    const view = render(<App />)
+    const choose = (style: string) =>
+      act(() => {
+        localStorage.setItem('vaders.artStyle', style)
+        window.dispatchEvent(new StorageEvent('storage', { key: 'vaders.artStyle' }))
+      })
+    stopMusicSpy.mockClear()
+    choose('classic')
+    expect(setCelModeSpy).toHaveBeenLastCalledWith(false)
+    expect(stopMusicSpy).not.toHaveBeenCalled()
+
+    choose('cel')
+    setCelModeSpy.mockClear()
+    setConnection({ prevState: playing, serverState: { ...playing, status: 'game_over' }, playerId: 'p1' })
+    view.rerender(<App />)
+    expect(stopMusicSpy).toHaveBeenCalled()
+    // Leaving Cel starts Classic's music if any is still playing.
+    expect(stopMusicSpy.mock.invocationCallOrder[0]).toBeLessThan(setCelModeSpy.mock.invocationCallOrder[0])
   })
 
   it('passes the pace of a thinning fleet to the music', () => {
