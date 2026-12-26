@@ -4,11 +4,13 @@ import '../../cel.css'
 import { createRoot } from 'react-dom/client'
 import { compactSync, packSync } from '../../../../shared/sync'
 import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, type GameState, LAYOUT } from '../../../../shared/types'
+import { FEEL } from '../../../../shared/feel'
 import { chapterWave, fleetRush } from '../../../../shared/chapter'
 import { getScaledConfig } from '../../../../worker/src/game/scaling'
 import page from '../../../index.html?raw'
 import { drawnState } from '../../renderer/canvasRenderer'
 import { frameAt } from '../../router'
+import { swapBells } from './bells'
 import { board, clean, drawBoxes, gliding } from './boxes'
 import { findPart, matchParts, onTop, type Part, partAt, partId, screenParts } from './parts'
 import { drawPlate, drawSpotlight } from './tags'
@@ -165,6 +167,14 @@ window.addEventListener(
 // ─── A Scene from the Feel Room ──────────────────────────────────────────────
 
 const scene = createScene(hold)
+swapBells(
+  () => ({
+    bell: knobs.bell,
+    // Slow motion gives the player longer.
+    left: (FEEL.killStreakTicks * DEFAULT_CONFIG.tickIntervalMs) / 1000 / (knobs.speed || 0.25),
+  }),
+  scene.heard,
+)
 function beat() {
   const { room } = live
   if (!room || !running(room.state)) return

@@ -26,6 +26,8 @@ export interface Single extends Row {
 export interface Scale extends Row {
   id: string
   notes: Note[]
+  /** Somewhere to hear it differently. */
+  more: { at: string; text: string }
 }
 export type Sound = Single | Scale
 
@@ -79,6 +81,7 @@ export const SOUNDS: { title: string; list: Sound[] }[] = [
         when: 'You kill again within a second. A bell rings over the explosion, one note higher for each quick kill.',
         shared: true,
         notes: quickKills,
+        more: { at: '#feel?trick=rising-pitch&bell=run', text: 'Try other bells in the Feel room' },
       },
       {
         id: 'player_died',

@@ -47,7 +47,9 @@ export class CelAudio {
   private readonly files = new Map<Asset, Promise<AudioBuffer | null>>()
   private effects: AudioBuffer | null = null
   private musicBus: GainNode | null = null
-  private loop: { source: AudioBufferSourceNode; level: GainNode } | null = null
+  /** `from` is the place in the written music at the time `since`. */
+  private loop: { source: AudioBufferSourceNode; level: GainNode; theme: Theme; from: number; since: number } | null =
+    null
 
   private rate = 1
 
@@ -55,8 +57,23 @@ export class CelAudio {
 
   /** Applies to the current loop and to one that is still decoding. */
   setRate(rate: number): void {
+    if (this.loop) {
+      Object.assign(this.loop, { from: this.reached(), since: this.ctx.currentTime })
+      this.loop.source.playbackRate.value = rate
+    }
     this.rate = rate
-    if (this.loop) this.loop.source.playbackRate.value = rate
+  }
+
+  private reached(): number {
+    return this.loop ? this.loop.from + (this.ctx.currentTime - this.loop.since) * this.rate : 0
+  }
+
+  /** Where the music has got to, in seconds from its first beat as written. */
+  where(): { theme: Theme; seconds: number; rate: number } | undefined {
+    if (!this.loop) return
+    const { theme } = this.loop
+    const whole = SECONDS[theme]
+    return { theme, seconds: ((this.reached() % whole) + whole) % whole, rate: this.rate }
   }
 
   private async decode(asset: Asset): Promise<AudioBuffer | null> {
@@ -115,7 +132,7 @@ export class CelAudio {
     level.gain.setValueAtTime(0, now)
     level.gain.linearRampToValueAtTime(LEVEL, now + 0.012)
     source.start(now, LOOP_START)
-    this.loop = { source, level }
+    this.loop = { source, level, theme, from: -0.02, since: now }
   }
 
   /** Recreate the film's dips under the beam and rescue at actual event time. */

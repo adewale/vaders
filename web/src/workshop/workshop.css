@@ -473,6 +473,9 @@ section.beneath { display: flex; align-content: start; flex-wrap: wrap; gap: 0 2
 .pad button:active { background: var(--gold); color: var(--ink); }
 .by-touch { display: none; }
 .who { color: var(--pale); text-align: center; }
+.bells { display: grid; justify-items: start; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.bells p { color: var(--pale); min-height: 3em; max-width: 72ch; }
+.name p a { color: var(--gold); }
 .tuning { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: end; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .number { display: grid; grid-template-columns: 1fr auto; flex: 1 1 280px; max-width: 420px; gap: 2px 14px; align-items: center; }
 .number label { color: var(--pale); font-size: 14px; font-weight: 600; }

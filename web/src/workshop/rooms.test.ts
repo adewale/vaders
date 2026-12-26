@@ -197,7 +197,7 @@ describe('Addresses', () => {
     expect(playSetup(playAddress(setup), SETUP)).toEqual({ ...setup, turn: SETUP.turn + 1 })
     const choice: ScreenChoice = { id: 'crash', style: 'all', device: 'narrow', calm: true, names: false }
     expect(screenChoice(screenAddress(choice))).toEqual(choice)
-    const feel = { trick: 'shield', style: 'classic', amount: 45, speed: 0.25 } as const
+    const feel = { trick: 'shield', style: 'classic', amount: 45, speed: 0.25, bell: 'run' } as const
     expect(feelChoice(feelAddress(feel))).toEqual(feel)
     expect(spotAt(spotAddress({ crew: 3, wave: 23, skill: 'novice' }))).toEqual({ crew: 3, wave: 23, skill: 'novice' })
   })

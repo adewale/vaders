@@ -16,6 +16,7 @@ export const knobs: Knobs = {
   names: false,
   autopilot: false,
   sound: false,
+  bell: 'now',
   endless: false,
   repeat: false,
   wave: 1,

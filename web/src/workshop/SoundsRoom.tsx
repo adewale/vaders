@@ -87,6 +87,9 @@ function ScaleRow({ audio, looks, scale, onPlay }: ScaleRowProps) {
           <Name id={id}>{scale.name}</Name>
         </h3>
         <p>{scale.when}</p>
+        <p>
+          <a href={scale.more.at}>{scale.more.text}</a>
+        </p>
       </div>
       {looks.map(({ look }) => (
         <button

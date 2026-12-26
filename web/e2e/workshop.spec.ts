@@ -100,6 +100,30 @@ test('the workshop plays any wave in the real game', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
+test('another quick kill bell can be heard in the game, and has a link', async ({ page }) => {
+  const errors: Error[] = []
+  page.on('pageerror', (e) => errors.push(e))
+  // The rolled chord at the ninth kill is the only thing that rings for so long.
+  await page.addInitScript(() => {
+    const { start } = AudioBufferSourceNode.prototype
+    AudioBufferSourceNode.prototype.start = function (...when) {
+      if (this.buffer?.sampleRate === 22050 && this.buffer.duration === 0.8) document.body.dataset.rolled = 'true'
+      start.apply(this, when)
+    }
+  })
+  await page.goto('/workshop.html#sounds')
+  await page.getByRole('link', { name: 'Try other bells in the Feel room' }).click()
+  await expect(page).toHaveURL(/#feel\?trick=rising-pitch&bell=run/)
+  await expect(page.getByRole('button', { name: 'A run on every kill' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Big chord at nine' }).click()
+  await expect(page).toHaveURL(/bell=chord/)
+  await expect(page.frameLocator('[data-side="with"] iframe').locator('body[data-rolled]')).toBeAttached({
+    timeout: 25_000,
+  })
+  await expect(page.frameLocator('[data-side="without"] iframe').locator('body[data-rolled]')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 test('the workshop shows each trick with it and without it', async ({ page }) => {
   const errors: Error[] = []
   page.on('pageerror', (e) => errors.push(e))

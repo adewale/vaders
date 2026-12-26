@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { DEFAULT_CONFIG } from '../../../shared/types'
 import { Frame } from './Frame'
+import { type Bell, BELL_IDS, BELLS } from './game/bells'
 import type { Knobs, Plan, ToFrame } from './game/talk'
 import { type Beat, type Finger, type Lane, type Trick, trickById, TRICKS } from './game/tricks'
 import { Pick, Tick } from './Pick'
@@ -11,8 +12,9 @@ export interface FeelChoice {
   /** The trick's own number. Nothing means the one the game uses. */
   amount?: number
   speed: number
+  bell: Bell
 }
-export const FIRST_FEEL: FeelChoice = { trick: TRICKS[0].id, style: 'cel', speed: 1 }
+export const FIRST_FEEL: FeelChoice = { trick: TRICKS[0].id, style: 'cel', speed: 1, bell: 'now' }
 
 const SIDES = ['without', 'with'] as const
 type Side = (typeof SIDES)[number]
@@ -27,6 +29,7 @@ const FINGERS: [Finger, string][] = [
 export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choice: FeelChoice) => void }) {
   const trick = trickById(choice.trick)
   const { style, speed } = choice
+  const bell = trick.bells ? choice.bell : 'now'
   const [demo, setDemo] = useState(true)
   const [turn, setTurn] = useState(0)
   const [near, setNear] = useState(true)
@@ -67,6 +70,7 @@ export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choi
       names: false,
       autopilot: false,
       sound: heard === side,
+      bell,
       endless: true,
       repeat: true,
       skill: 'competent',
@@ -74,7 +78,7 @@ export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choi
       feel: { trick: trick.id, without: side === 'without', amount, demo, turn },
     })
     return { without: of('without'), with: of('with') }
-  }, [style, speed, trick, heard, amount, demo, turn])
+  }, [style, speed, trick, heard, bell, amount, demo, turn])
 
   const talk = useRef<Partial<Record<Side, (message: ToFrame) => void>>>({})
   const [ready, setReady] = useState({ without: false, with: false })
@@ -246,6 +250,20 @@ export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choi
           {trick.id === 'screen-shake' && calm && ' Your device asks for less motion, so neither screen shakes.'}
         </p>
 
+        {trick.bells && (
+          <div className="bells">
+            <Pick
+              legend="Bell"
+              value={bell}
+              options={BELL_IDS.map((id) => [id, BELLS[id][0]] as const)}
+              onPick={(id) => {
+                set({ bell: id })
+                setHeard('with')
+              }}
+            />
+            <p>{BELLS[bell][1]}</p>
+          </div>
+        )}
         <div className="tuning">
           {number && amount !== undefined && (
             <div className="number">
@@ -357,7 +375,7 @@ function Half({
 }
 
 /** Pixels. A line needs room to rise and fall. */
-const tall = (lane: Lane) => (lane.draw === 'line' || lane.draw === 'steps' ? 46 : 28)
+const tall = (lane: Lane) => (lane.draw === 'notes' ? 84 : lane.draw === 'line' || lane.draw === 'steps' ? 46 : 28)
 const lanesTall = ({ lanes }: Trick) => lanes.reduce((sum, lane) => sum + tall(lane), 0)
 const INKS = { good: '#5dffa0', bad: '#ff8638', plain: '#70f6fb', rule: '#443f86', now: '#fffef1' }
 
@@ -406,6 +424,20 @@ function drawLane(ctx: CanvasRenderingContext2D, lane: Lane, beats: Beat[], top:
       ctx.fillRect(from * step, top + high * 0.2, (beat.at - from + Number(lane.of(beat))) * step, high * 0.6)
       from = undefined
     })
+    return
+  }
+  if (lane.draw === 'notes') {
+    const kills = beats.filter((beat) => lane.of(beat).length)
+    for (const [i, beat] of kills.entries()) {
+      const next = kills[i + 1]?.at ?? Number.POSITIVE_INFINITY
+      for (const { key, after, main, stays } of lane.of(beat)) {
+        // The next kill cut this one off.
+        if (!stays && beat.at + after >= next) continue
+        const y = top + high * (1 - (key - lane.from) / (lane.to - lane.from))
+        ctx.fillStyle = main ? INKS.good : INKS.plain
+        ctx.fillRect((beat.at + after) * step - 1, y - 2, main ? 8 : 4, main ? 4 : 3)
+      }
+    }
     return
   }
   // A bigger number than the game's own needs more room, and so does a player who flies further than the demo.

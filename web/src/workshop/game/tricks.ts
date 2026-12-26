@@ -25,6 +25,8 @@ export interface Beat {
   shots: number
   lost: number
   streak: number
+  /** Bells rung since the last tick, and how many ticks from now each sounds. */
+  notes: { key: number; after: number; main?: boolean; stays?: boolean }[]
   /** An enemy shot level with the ship. */
   near: boolean
   /** Pixels. */
@@ -36,6 +38,8 @@ export interface Beat {
 export type Lane =
   | { name: string; draw: 'bar'; of: (beat: Beat) => boolean; ink?: 'good' | 'bad' }
   | { name: string; draw: 'mark'; of: (beat: Beat) => boolean; ink?: 'good' | 'bad' }
+  /** Every note at its own height. */
+  | { name: string; draw: 'notes'; of: (beat: Beat) => Beat['notes']; from: number; to: number }
   /** A line that rises and falls between two values, with a gap where there is none. */
   | { name: string; draw: 'line' | 'steps'; of: (beat: Beat) => number | undefined; from: number; to: number }
 
@@ -59,6 +63,8 @@ export interface Trick {
   boxes?: boolean
   /** Worth hearing. */
   sound?: boolean
+  /** Other bells can be tried in it. */
+  bells?: boolean
   lanes: Lane[]
   /** One figure for the lap so far. */
   result: { name: string; of: (lap: Beat[], over: boolean) => string }
@@ -293,7 +299,7 @@ export const TRICKS: Trick[] = [
     name: 'Rising pitch',
     title: 'Quick kills climb a scale',
     note: 'Each kill soon after the last rings one note higher. Wait too long and it starts again. Turn the sound on for this one.',
-    words: 'sound streak combo music reward',
+    words: 'sound streak combo music reward bell chord arpeggio notes',
     lap: 180,
     x: 59,
     fingers: [
@@ -306,7 +312,8 @@ export const TRICKS: Trick[] = [
     ],
     zoom: 1,
     sound: true,
-    lanes: [shots, { name: 'Kills, by pitch', draw: 'steps', of: (b) => b.streak || undefined, from: 1, to: 9 }],
+    bells: true,
+    lanes: [shots, { name: 'Notes', draw: 'notes', of: (b) => b.notes, from: 62, to: 91 }],
     result: { name: 'Notes climbed', of: (lap) => String(Math.max(1, ...lap.map((b) => b.streak)) - 1) },
     number: {
       name: 'Longest gap between kills',

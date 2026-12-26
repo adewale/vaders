@@ -1,5 +1,6 @@
 // What is set up in a room, as an address to share: #play?wave=16&crew=2
 import { FIRST_FEEL, type FeelChoice } from './FeelRoom'
+import { BELL_IDS } from './game/bells'
 import { trickById, TRICKS } from './game/tricks'
 import { FIRST_SPOT, type Spot } from './DifficultyRoom'
 import { ALL_SCREENS, DEVICES, type Device } from './game/screens'
@@ -36,7 +37,7 @@ function markIn(hash: string) {
   return MARK.test(mark) ? mark : undefined
 }
 
-const flat = ({ match, look, device, calm, speed, link, boxes, names, autopilot }: Setup) => ({
+const flat = ({ match, look, device, calm, speed, link, boxes, names, autopilot, bell }: Setup) => ({
   ...match,
   style: look,
   device,
@@ -46,6 +47,7 @@ const flat = ({ match, look, device, calm, speed, link, boxes, names, autopilot 
   boxes,
   names,
   autopilot,
+  bell,
 })
 const PLAY: Options<ReturnType<typeof flat>> = {
   wave: upTo(32),
@@ -62,6 +64,7 @@ const PLAY: Options<ReturnType<typeof flat>> = {
   boxes: TICKED,
   names: TICKED,
   autopilot: TICKED,
+  bell: BELL_IDS,
 }
 export const playAddress = (setup: Setup) => encode('play', flat(setup), flat(SETUP), PLAY)
 export function playSetup(hash: string, was: Setup): Setup {
@@ -74,12 +77,13 @@ export function playSetup(hash: string, was: Setup): Setup {
     boxes,
     names,
     autopilot,
+    bell,
     ...match
   } = {
     ...flat(SETUP),
     ...decode(hash, PLAY),
   }
-  const settings = { look, device, calm, speed, link, boxes, names, autopilot }
+  const settings = { look, device, calm, speed, link, boxes, names, autopilot, bell }
   return { ...was, turn: was.turn + 1, match, ...settings }
 }
 
@@ -106,6 +110,7 @@ const FEEL: Options<FeelChoice> = {
   trick: TRICKS.map((t) => t.id),
   style: ['cel', 'classic'],
   speed: [0, 0.25, 0.5, 1],
+  bell: BELL_IDS,
   amount: [...new Set(TRICKS.flatMap((t) => t.number?.options ?? []))],
 }
 export const feelAddress = (choice: FeelChoice) => encode('feel', choice, FIRST_FEEL, FEEL)
