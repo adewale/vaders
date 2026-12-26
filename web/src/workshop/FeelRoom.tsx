@@ -261,7 +261,10 @@ export function Feel({ choice, onChoice }: { choice: FeelChoice; onChoice: (choi
                 setHeard('with')
               }}
             />
-            <p>{BELLS[bell][1]}</p>
+            <p>
+              {BELLS[bell][1]}
+              {heard !== 'off' && style === 'cel' && ' The violet bars above are the music’s tune.'}
+            </p>
           </div>
         )}
         <div className="tuning">
@@ -377,7 +380,7 @@ function Half({
 /** Pixels. A line needs room to rise and fall. */
 const tall = (lane: Lane) => (lane.draw === 'notes' ? 84 : lane.draw === 'line' || lane.draw === 'steps' ? 46 : 28)
 const lanesTall = ({ lanes }: Trick) => lanes.reduce((sum, lane) => sum + tall(lane), 0)
-const INKS = { good: '#5dffa0', bad: '#ff8638', plain: '#70f6fb', rule: '#443f86', now: '#fffef1' }
+const INKS = { good: '#5dffa0', bad: '#ff8638', plain: '#70f6fb', rule: '#443f86', tune: '#6a63b8', now: '#fffef1' }
 
 /** One lap from left to right, a lane for each key and each thing that came of it. */
 function drawScore(canvas: HTMLCanvasElement | null, trick: Trick, beats: Beat[]) {
@@ -427,13 +430,22 @@ function drawLane(ctx: CanvasRenderingContext2D, lane: Lane, beats: Beat[], top:
     return
   }
   if (lane.draw === 'notes') {
-    const kills = beats.filter((beat) => lane.of(beat).length)
+    const yOf = (key: number) => top + high * (1 - (key - lane.from) / (lane.to - lane.from))
+    ctx.fillStyle = INKS.tune
+    for (const beat of beats) {
+      for (const { key, after, seconds, tune } of lane.of(beat)) {
+        if (tune) ctx.fillRect((beat.at + after) * step, yOf(key) - 3, seconds * step - 2, 6)
+      }
+    }
+    const kills = beats
+      .map((beat) => ({ at: beat.at, notes: lane.of(beat).filter((note) => !note.tune) }))
+      .filter(({ notes }) => notes.length)
     for (const [i, beat] of kills.entries()) {
       const next = kills[i + 1]?.at ?? Number.POSITIVE_INFINITY
-      for (const { key, after, main, stays } of lane.of(beat)) {
+      for (const { key, after, main, stays } of beat.notes) {
         // The next kill cut this one off.
         if (!stays && beat.at + after >= next) continue
-        const y = top + high * (1 - (key - lane.from) / (lane.to - lane.from))
+        const y = yOf(key)
         ctx.fillStyle = main ? INKS.good : INKS.plain
         ctx.fillRect((beat.at + after) * step - 1, y - 2, main ? 8 : 4, main ? 4 : 3)
       }

@@ -26,7 +26,7 @@ export interface Beat {
   lost: number
   streak: number
   /** Bells rung since the last tick, and how many ticks from now each sounds. */
-  notes: { key: number; after: number; main?: boolean; stays?: boolean }[]
+  notes: { key: number; after: number; seconds: number; main?: boolean; stays?: boolean; tune?: boolean }[]
   /** An enemy shot level with the ship. */
   near: boolean
   /** Pixels. */

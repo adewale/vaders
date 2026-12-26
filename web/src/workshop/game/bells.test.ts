@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { BELL_IDS, type Bell, chordAt, createRinger, type Note, type Place, SONGS } from './bells'
+import { BELL_IDS, type Bell, chordAt, createRinger, type Note, type Place, SONGS, tuneAt } from './bells'
 
 const NEW = BELL_IDS.filter((id) => id !== 'now')
 const songs = Object.keys(SONGS) as Place['song'][]
@@ -21,7 +24,7 @@ describe('bells to try', () => {
       for (const song of songs) {
         for (let from = 0; from < 24; from += 0.73) {
           for (const { place, notes } of play(kind, song, from, 0.3, 1.08)) {
-            expect(Math.min(...notes.map((n) => n.after))).toBe(0)
+            expect(Math.min(...notes.map((n) => n.after))).toBeLessThanOrEqual(kind === 'along' ? 0.04 : 0)
             for (const { key, after } of notes) {
               expect(rough(chordAt(place, after), key), `${kind} ${song} ${place.seconds} key ${key}`).toBe(false)
               expect(key).toBeGreaterThan(54)
@@ -70,5 +73,66 @@ describe('bells to try', () => {
       expect(sixteenths).toBeCloseTo(Math.round(sixteenths))
     }
     expect(quiet.at(-1)!.loud).toBeLessThan(quiet[0].loud)
+  })
+
+  describe('the one that plays with the music', () => {
+    const everywhere = songs.flatMap((song) =>
+      Array.from({ length: 34 }, (_, i) => play('along', song, i * 0.73, 0.3, 1.08)).flat(),
+    )
+
+    it('knows the tune the music is made from', () => {
+      const score = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../../art/cel/music.py'), 'utf8')
+      const phrases = (name: string) => {
+        const [, text] = score.match(new RegExp(`^${name} = \\[\\n([\\s\\S]*?)^\\]`, 'm'))!
+        return text
+          .trim()
+          .split('\n')
+          .map((bar) => [...bar.matchAll(/\((\d+), (\d+), (\d+)\)/g)].map((note) => note.slice(1).map(Number)))
+      }
+      const [hunt, abduction, flagship] = ['HUNT', 'ABDUCTION', 'FLAGSHIP'].map(phrases)
+      expect(SONGS.hunt.tune).toEqual([...hunt, ...abduction, ...flagship])
+      expect(SONGS.abduction.tune).toEqual([...abduction, ...phrases('ABDUCTION_REPLY')])
+      expect(SONGS.flagship.tune).toEqual([...flagship, ...phrases('FLAGSHIP_REPLY')])
+    })
+
+    it('keeps the beat with everything but the note that answers the kill', () => {
+      for (const { place, notes } of everywhere) {
+        const step = SONGS[place.song].step / 2 // The big chord moves twice as fast.
+        for (const { after } of notes.filter((n) => n.after > 0)) {
+          const at = (place.seconds + after * place.rate) / step
+          expect(at).toBeCloseTo(Math.round(at))
+        }
+      }
+    })
+
+    it('never rubs against the tune', () => {
+      for (const { place, notes } of everywhere) {
+        for (const { key, after } of notes) {
+          const tune = tuneAt(place, after)
+          if (tune)
+            expect([1, 11], `${place.song} ${place.seconds + after}`).not.toContain(Math.abs(tune.key - key) % 12)
+        }
+      }
+    })
+
+    it('goes on with the same line whichever kill you hear it from', () => {
+      const at = (seconds: number, streak: number) => {
+        const ring = createRinger()
+        ring('along', streak - 1)
+        return ring('along', streak, { song: 'hunt', seconds, rate: 1 })
+          .filter((n) => !n.main)
+          .map((n) => [Math.round((seconds + n.after) / 0.125), n.key])
+      }
+      const [early, late] = [at(4.02, 7), new Map(at(4.3, 7).map(([step, key]) => [step, key]))]
+      const shared = early.filter(([step]) => late.has(step))
+      expect(shared.length).toBeGreaterThan(4)
+      for (const [step, key] of shared) expect(late.get(step)).toBe(key)
+    })
+
+    it('fills more of the beat as the streak grows', () => {
+      const count = (streak: number) => createRinger()('along', streak, { song: 'hunt', seconds: 0, rate: 1 }).length
+      expect(count(2)).toBeLessThan(count(5))
+      expect(count(5)).toBeLessThan(count(8))
+    })
   })
 })

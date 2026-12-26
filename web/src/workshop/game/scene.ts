@@ -154,7 +154,9 @@ export function createScene(hold: Hold) {
 
   function heard(notes: Note[]) {
     const ticks = 30 * (knobs.speed || 0.25)
-    rung.push(...notes.map(({ after, ...note }) => ({ ...note, after: after * ticks })))
+    rung.push(
+      ...notes.map(({ after, seconds, ...note }) => ({ ...note, after: after * ticks, seconds: seconds * ticks })),
+    )
   }
 
   const flying = () => !!knobs.feel && (taken || !knobs.feel.demo)

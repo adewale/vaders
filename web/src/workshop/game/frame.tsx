@@ -167,7 +167,7 @@ window.addEventListener(
 // ─── A Scene from the Feel Room ──────────────────────────────────────────────
 
 const scene = createScene(hold)
-swapBells(
+const tunePlayed = swapBells(
   () => ({
     bell: knobs.bell,
     // Slow motion gives the player longer.
@@ -179,6 +179,7 @@ function beat() {
   const { room } = live
   if (!room || !running(room.state)) return
   aim()
+  if (trickById(knobs.feel?.trick ?? '').bells) scene.heard(tunePlayed())
   const now = scene.beat()
   // A key has to reach the room before the tick it was pressed in.
   setTimeout(() => {

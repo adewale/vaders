@@ -9,6 +9,7 @@ import {
   renderChapterAudio,
 } from '../../../client-core/src/audio/chapter'
 import { CelAudio, celTheme } from './celAudio'
+import { Playhead } from './playhead'
 
 /**
  * Extended sound event set covering both legacy adapter events and the newer
@@ -111,6 +112,8 @@ export class WebAudioAdapter implements AudioAdapter {
   private classicMusicLoad: Promise<void> | null = null
 
   // Music scheduler state
+  /** Where the recorded Classic music has got to. */
+  private musicPlayhead: Playhead | null = null
   private musicInterval: ReturnType<typeof setInterval> | null = null
   private musicTrack: MusicTrack = 'normal'
   private musicWave = 1
@@ -395,6 +398,7 @@ export class WebAudioAdapter implements AudioAdapter {
     if (rush === this.musicRush) return
     this.musicRush = rush
     if (this.musicSampleSource) this.musicSampleSource.playbackRate.value = this.loopRate
+    this.musicPlayhead?.setRate(this.loopRate)
     this.cel?.setRate(this.loopRate)
   }
 
@@ -445,6 +449,7 @@ export class WebAudioAdapter implements AudioAdapter {
       g.connect(this.musicGain)
       src.start()
       this.musicSampleSource = src
+      this.musicPlayhead = new Playhead(this.ctx, 0, this.loopRate)
       this.musicSampleGain = g
     }
   }
@@ -475,6 +480,7 @@ export class WebAudioAdapter implements AudioAdapter {
         // ignore
       }
       this.musicSampleSource = null
+      this.musicPlayhead = null
     }
     if (this.musicSampleGain) {
       try {
