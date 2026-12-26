@@ -59,8 +59,12 @@ test('the quick kill is one entry, and links to its single notes still work', as
   await page.goto('/workshop.html#loudness-kill-streak-9')
   await expect(page.locator('[data-found]')).toHaveAttribute('id', 'loudness-kill-streak')
 
+  // A note is lit for a third of a second, so look at every frame.
+  const top = page.waitForFunction(() => document.querySelector('#sound-kill-streak-9[data-on]'), null, {
+    timeout: 8000,
+  })
   await page.getByRole('button', { name: 'Play every note of Quick kill, Cel' }).click()
-  await expect(page.locator('.notes [data-on]')).toHaveAttribute('id', 'sound-kill-streak-9', { timeout: 8000 })
+  await top
   await expect(page.locator('.notes [data-on]')).toHaveCount(0)
 })
 
