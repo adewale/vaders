@@ -48,6 +48,22 @@ test('the workshop paints its pictures and plays its sounds', async ({ page }) =
   expect(errors).toEqual([])
 })
 
+test('the quick kill is one entry, and links to its single notes still work', async ({ page }) => {
+  await page.goto('/workshop.html#sound-kill-streak-9')
+  await expect(page.locator('#sound-kill-streak-9')).toBeInViewport()
+  await expect(page.locator('[data-found]')).toHaveAttribute('id', 'sound-kill-streak-9')
+  await expect(page.locator('.notes li')).toHaveCount(8)
+  // Pressing a note used to leave the style in the address.
+  await page.goto('/workshop.html#sound-kill-streak-2-cel')
+  await expect(page.locator('[data-found]')).toHaveAttribute('id', 'sound-kill-streak-2')
+  await page.goto('/workshop.html#loudness-kill-streak-9')
+  await expect(page.locator('[data-found]')).toHaveAttribute('id', 'loudness-kill-streak')
+
+  await page.getByRole('button', { name: 'Play every note of Quick kill, Cel' }).click()
+  await expect(page.locator('.notes [data-on]')).toHaveAttribute('id', 'sound-kill-streak-9', { timeout: 8000 })
+  await expect(page.locator('.notes [data-on]')).toHaveCount(0)
+})
+
 test('the workshop plays any wave in the real game', async ({ page }) => {
   const errors: Error[] = []
   page.on('pageerror', (e) => errors.push(e))

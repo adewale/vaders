@@ -1,14 +1,14 @@
 // Every sound the game can make, by its plain name. The test beside this file
 // fails if a sound event or a sound file has no row here.
-import type { MusicTrack, StreakSound } from '../../../client-core/src/audio/chapter'
+import { type MusicTrack, type StreakSound, streakSound } from '../../../client-core/src/audio/chapter'
+import { STREAK_TOP, streakHz } from '../../../client-core/src/audio/killStreak'
 import { peakRush } from '../../../shared/chapter'
 import { DEFAULT_DIFFICULTY } from '../../../shared/types'
 import type { WebSoundEvent } from '../adapters/WebAudioAdapter'
 
 export type SoundId = WebSoundEvent | StreakSound
 
-export interface Sound {
-  id: SoundId
+interface Row {
   name: string
   when: string
   /** Other words people might search for. */
@@ -18,6 +18,43 @@ export interface Sound {
   /** Only the browser can play it. */
   browserOnly?: boolean
 }
+export interface Single extends Row {
+  id: SoundId
+  notes?: undefined
+}
+/** One sound that the game plays at several pitches. */
+export interface Scale extends Row {
+  id: string
+  notes: Note[]
+}
+export type Sound = Single | Scale
+
+export interface Note {
+  id: StreakSound
+  /** The kill it rings for. */
+  kill: string
+  /** Its musical name, such as C5. */
+  pitch: string
+  hz: number
+}
+
+const KEYS = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
+const pitchName = (hz: number) => {
+  const key = Math.round(69 + 12 * Math.log2(hz / 440))
+  return `${KEYS[key % 12]}${Math.floor(key / 12) - 1}`
+}
+const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n] ?? 'th'}`
+
+const quickKills = Array.from({ length: STREAK_TOP }, (_, i): Note => {
+  const kill = i + 2
+  const hz = streakHz(kill)
+  return {
+    id: streakSound(kill),
+    kill: `${ordinal(kill)}${i === STREAK_TOP - 1 ? '+' : ''} kill`,
+    pitch: pitchName(hz),
+    hz,
+  }
+})
 
 export const SOUNDS: { title: string; list: Sound[] }[] = [
   {
@@ -36,18 +73,12 @@ export const SOUNDS: { title: string; list: Sound[] }[] = [
         when: 'A shot kills an alien. The pitch varies here too.',
       },
       {
-        id: 'kill_streak_2',
-        words: 'combo streak rising pitch bell',
-        name: 'Quick kill, lowest note',
-        when: 'Your second kill within a second. It rings over the explosion.',
+        id: 'kill_streak',
+        words: 'combo streak rising pitch bell scale notes lowest highest',
+        name: 'Quick kill',
+        when: 'You kill again within a second. A bell rings over the explosion, one note higher for each quick kill.',
         shared: true,
-      },
-      {
-        id: 'kill_streak_9',
-        words: 'combo streak rising pitch bell',
-        name: 'Quick kill, highest note',
-        when: 'The ninth quick kill and every one after it. The Feel room plays the whole climb.',
-        shared: true,
+        notes: quickKills,
       },
       {
         id: 'player_died',

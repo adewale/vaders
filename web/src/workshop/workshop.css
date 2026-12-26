@@ -304,6 +304,17 @@ dialog .details header { position: sticky; top: 0; z-index: 1; margin: -20px -20
 .same { padding-inline: 12px; color: var(--pale); font-size: 14px; }
 .same span { font-weight: 700; }
 
+/* One sound at several pitches. Each note stands as high as it sounds. */
+.notes { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.notes li { padding: 2px 2px 4px; border-radius: 6px; text-align: center; font-size: 14px; color: var(--pale); }
+.notes button { position: relative; display: block; width: 100%; height: 72px; min-height: 0; padding: 0; border: 0; border-radius: 4px; overflow: hidden; background: var(--panel); }
+.notes button:hover { background: var(--line); }
+.notes i { position: absolute; inset: auto 0 0; background: #5753a3; }
+.notes b { position: absolute; inset: auto 0 1px; color: var(--paper); font-size: 15px; line-height: 1.5; }
+.notes [data-on] i { background: var(--aqua); }
+.notes [data-on] b { color: var(--ink); }
+.notes [data-found], .notes li[data-found] { background: none; box-shadow: 0 0 0 2px var(--gold); animation: none; }
+
 /* One style: a name and its sound. */
 main:not([data-filter="all"]) .row.sounds { grid-template-columns: minmax(180px, 1fr) minmax(0, 1.4fr); }
 
@@ -667,7 +678,7 @@ summary { min-height: 44px; font-weight: 700; cursor: pointer; }
   .duel { gap: 20px 12px; }
   .score { grid-template-columns: 84px minmax(0, 1fr); }
   .row.sounds { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .row .name { grid-column: 1 / -1; }
+  .row .name, .notes { grid-column: 1 / -1; }
   main:not([data-filter="all"]) .row.sounds { grid-template-columns: 1fr; }
   .sound { grid-template-columns: 1fr; padding: 4px 8px 8px; min-height: 64px; }
   .sound .tag { padding: 4px 2px; }

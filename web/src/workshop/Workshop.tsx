@@ -121,9 +121,12 @@ function readdress(hash: string) {
 const forget = () => {
   for (const was of document.querySelectorAll('[data-found]')) was.removeAttribute('data-found')
 }
+/** What has this id. Where a part has gone since someone kept its link, the thing it was part of. */
+const nearest = (id: string): HTMLElement | null =>
+  document.getElementById(id) ?? (id.includes('-') ? nearest(id.slice(0, id.lastIndexOf('-'))) : null)
 const jump = (id: string, clicked: boolean) => {
   forget()
-  const found = document.getElementById(pictureAt(id)?.graphic.id ?? id)
+  const found = nearest(pictureAt(id)?.graphic.id ?? id)
   if (!found) return
   const section = found.tagName === 'SECTION'
   if (!section) found.setAttribute('data-found', 'true')
