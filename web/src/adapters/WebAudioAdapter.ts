@@ -8,7 +8,6 @@ import {
   isStreakSound,
   type RenderedSound,
   renderChapterAudio,
-  STREAK_LEVEL,
 } from '../../../client-core/src/audio/chapter'
 import { FEEL } from '../../../shared/feel'
 import { DEFAULT_CONFIG } from '../../../shared/types'
@@ -331,11 +330,6 @@ export class WebAudioAdapter implements AudioAdapter {
     }
   }
 
-  /** Classic's music is mixed lower than Cel's, so the same notes would stand out more. */
-  get quickKillLevel(): number {
-    return this.cel ? STREAK_LEVEL : STREAK_LEVEL / 2
-  }
-
   /** The audio clock, in seconds. */
   get now(): number {
     return this.ctx?.currentTime ?? 0
@@ -354,7 +348,7 @@ export class WebAudioAdapter implements AudioAdapter {
   }
 
   /** The music rises in pitch as it speeds up. At its `rate`, notes stay in tune with it. */
-  playNotes(notes: Note[], panX: number, rate = 1, level = this.quickKillLevel): void {
+  playNotes(notes: Note[], panX: number, rate = 1): void {
     if (!this.ctx) return
     this.dropWaiting()
     const { currentTime: now } = this.ctx
@@ -363,7 +357,7 @@ export class WebAudioAdapter implements AudioAdapter {
       source.buffer = this.rendered(`bell ${key} ${seconds}`, () => bell(keyHz(key), seconds))
       source.playbackRate.value = rate
       const gain = this.ctx.createGain()
-      gain.gain.value = SAMPLE_VOLUME * level * loud
+      gain.gain.value = SAMPLE_VOLUME * loud
       source.connect(gain)
       this.connectWithPan(gain, Math.max(-1, Math.min(1, panX + pan)))
       source.start(now + after)

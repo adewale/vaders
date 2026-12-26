@@ -350,7 +350,7 @@ export function createKillLine() {
         while (!fits(key)) key++
         if (key <= TOP) height = key
       }
-      notes.push({ after: wait, key: height, loud: 0.85, seconds: 0.24, pan: 0, main: true })
+      notes.push({ after: wait, key: height, loud: 1, seconds: 0.24, pan: 0, main: true })
     }
     return [...notes, ...line(place, streak, nextStep(quiet), left, step)]
   }

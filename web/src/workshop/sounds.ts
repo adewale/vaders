@@ -78,7 +78,7 @@ export const SOUNDS: { title: string; list: Sound[] }[] = [
         id: 'kill_streak',
         words: 'combo streak rising pitch bell scale notes lowest highest',
         name: 'Quick kill',
-        when: 'You kill again within a second. Quiet notes join the music, a step higher for each quick kill. In the terminal, or with the music off, each kill rings one of these notes instead.',
+        when: 'You kill again within a second. Notes join the music, a step higher for each quick kill. In the terminal, or with the music off, each kill rings one of these notes instead.',
         shared: true,
         notes: quickKills,
         more: { at: '#feel?trick=rising-pitch', text: 'Hear them with the music in the Feel room' },

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fc from 'fast-check'
 import { WebAudioAdapter, PITCH_VARIATION, BEEP_ATTACK_S, pitchFactor } from './WebAudioAdapter'
-import { STREAK_LEVEL } from '../../../client-core/src/audio/chapter'
 
 function createMockAudioContext() {
   const oscillators: any[] = []
@@ -725,7 +724,7 @@ describe('WebAudioAdapter', () => {
       const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
       adapter.play('kill_streak_4')
       expect(bufferSources).toHaveLength(1)
-      expect(gainNodes.at(-1).gain.value).toBeCloseTo((0.7 * STREAK_LEVEL) / 2)
+      expect(gainNodes.at(-1).gain.value).toBeCloseTo(0.7)
       const began = ctx.currentTime + 0.05
       adapter.startMusic(1)
       vi.advanceTimersByTime(1234)
