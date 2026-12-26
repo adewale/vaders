@@ -16,7 +16,6 @@ import { NoticeBar } from './components/NoticeBar'
 import { useGameConnection } from '../../client-core/src/connection/useGameConnection'
 import { detectAudioTriggers } from '../../client-core/src/audio/triggers'
 import { createKillStreak } from '../../client-core/src/audio/killStreak'
-import { streakSound } from '../../client-core/src/audio/chapter'
 import { useBest } from '../../client-core/src/best'
 import { didFormationStep } from '../../client-core/src/animation/formation'
 import { createHeldKeysTracker } from '../../client-core/src/input/heldKeys'
@@ -600,9 +599,9 @@ function GameContainer({
         audio.play(sound)
       }
     }
-    // Each quick kill in a row rings a note higher.
+    // Each quick kill in a row adds a little more to the music.
     const streak = streakRef.current.next(prevState, serverState, playerId)
-    if (streak > 1) audio.play(streakSound(streak), { panX: killedAlienPanX ?? 0 })
+    if (streak > 1) audio.play(`kill_streak_${streak}`, { panX: killedAlienPanX ?? 0 })
     if (triggers.startMusic) audio.startMusic(serverState.wave, triggers.musicTrack)
     audio.setMusicRush(fleetRush(serverState))
     if (triggers.stopMusic) audio.stopMusic()

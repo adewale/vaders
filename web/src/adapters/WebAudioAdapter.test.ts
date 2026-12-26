@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fc from 'fast-check'
 import { WebAudioAdapter, PITCH_VARIATION, BEEP_ATTACK_S, pitchFactor } from './WebAudioAdapter'
+import { STREAK_LEVEL } from '../../../client-core/src/audio/chapter'
 
 function createMockAudioContext() {
   const oscillators: any[] = []
@@ -645,27 +646,106 @@ describe('WebAudioAdapter', () => {
       adapter.stopMusic()
     })
 
-    it('holds its tempo for the three calm waves, then climbs to a ceiling', () => {
-      const { ctx } = createMockAudioContext()
-      const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
+    /** Classic's music, as a recording with a little silence before its first beat. */
+    const recorded = () => {
+      const data = new Float32Array(44100 * 83)
+      data.fill(0.3, 441)
+      return { numberOfChannels: 1, length: data.length, sampleRate: 44100, duration: 83, getChannelData: () => data }
+    }
+    const beat = 60 / 140
+    /** When each bass note was due, and the notes themselves. */
+    const bass = (oscillators: any[]) =>
+      oscillators
+        .filter((o) => o.type === 'triangle')
+        .map((o) => ({ at: o.start.mock.calls[0][0], hz: o.frequency.value }))
+    const music = (sources: any[]) => sources.find((s) => s.loop)
 
-      expect([1, 2, 3, 4, 5, 12, 40].map((wave) => adapter.bpmForWave(wave))).toEqual([
-        128, 128, 128, 136, 144, 200, 200,
-      ])
+    it.each([0, 700, 5000])('keeps time with the recording when it arrives after %i ms', async (late) => {
+      vi.useFakeTimers()
+      installFetchMock(true)
+      const { ctx, oscillators, bufferSources } = createMockAudioContext()
+      const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
+      ctx.decodeAudioData.mockResolvedValue(recorded())
+      if (!late) await adapter.loadSamples()
+      adapter.startMusic(9)
+      vi.advanceTimersByTime(late)
+      if (late) await adapter.loadSamples()
+      vi.advanceTimersByTime(6000)
+      const [when, offset] = music(bufferSources).start.mock.calls[0]
+      const beatOne = music(bufferSources).loopStart
+      expect(beatOne).toBeCloseTo(0.01)
+      expect(music(bufferSources).loopEnd - beatOne).toBeCloseTo(192 * beat)
+      const notes = bass(oscillators)
+      expect(notes.length).toBeGreaterThan(12)
+      for (const { at } of notes) {
+        const beats = (at - when + offset - beatOne) / beat
+        expect(beats).toBeCloseTo(Math.round(beats), 3)
+      }
+      adapter.stopMusic()
     })
 
-    it('schedules beats faster while the fleet quickens', () => {
+    it('quickens and rises with the recording as the fleet thins, and never drifts from it', () => {
       vi.useFakeTimers()
-      const beats = (rush: number) => {
-        const { ctx, oscillators } = createMockAudioContext()
-        const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
-        adapter.setMusicRush(rush)
-        adapter.startMusic(1)
-        vi.advanceTimersByTime(8000)
-        adapter.stopMusic()
-        return oscillators.length
+      const { ctx, oscillators } = createMockAudioContext()
+      const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
+      adapter.startMusic(9)
+      const began = ctx.currentTime + 0.05
+      vi.advanceTimersByTime(3000)
+      adapter.setMusicRush(1)
+      const turned = ctx.currentTime
+      vi.advanceTimersByTime(6000)
+      const notes = bass(oscillators)
+      expect(notes[0].hz).toBeCloseTo(82.4)
+      expect(notes.at(-1)!.hz / 1.08).toBeOneOf([82.4, 110, 92.5])
+      for (const { at } of notes.filter((n) => n.at > turned + 0.1)) {
+        const beats = (turned - began + (at - turned) * 1.08) / beat
+        expect(beats).toBeCloseTo(Math.round(beats), 3)
       }
-      expect(beats(1) / beats(0)).toBeCloseTo(1.25, 1)
+      adapter.stopMusic()
+    })
+
+    it('goes on from where it is after a pause, without the beats it missed', () => {
+      vi.useFakeTimers()
+      const { ctx, oscillators } = createMockAudioContext()
+      const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
+      adapter.startMusic(1)
+      vi.advanceTimersByTime(1000)
+      adapter.setPaused(true)
+      vi.advanceTimersByTime(8000)
+      const before = oscillators.length
+      adapter.setPaused(false)
+      vi.advanceTimersByTime(50)
+      expect(oscillators.length - before).toBeLessThanOrEqual(1)
+      adapter.stopMusic()
+    })
+
+    it('plays quick kills on the beat of the music, and as plain notes without it', () => {
+      vi.useFakeTimers()
+      const { ctx, bufferSources, gainNodes } = createMockAudioContext()
+      const adapter = new WebAudioAdapter(ctx as unknown as AudioContext)
+      adapter.play('kill_streak_4')
+      expect(bufferSources).toHaveLength(1)
+      expect(gainNodes.at(-1).gain.value).toBeCloseTo((0.7 * STREAK_LEVEL) / 2)
+      const began = ctx.currentTime + 0.05
+      adapter.startMusic(1)
+      vi.advanceTimersByTime(1234)
+      const rung = bufferSources.length
+      adapter.play('kill_streak_5')
+      const line = bufferSources.slice(rung)
+      expect(line.length).toBeGreaterThan(4)
+      for (const source of line.slice(1)) {
+        const steps = ((source.start.mock.calls[0][0] - began) / beat) * 4
+        expect(steps).toBeCloseTo(Math.round(steps), 3)
+      }
+      // A warning ends what is left of the line.
+      adapter.play('dive_warning')
+      expect(line.at(-1).stop).toHaveBeenCalled()
+      expect(line[0].stop).not.toHaveBeenCalled()
+      adapter.setMusicMuted(true)
+      const alone = bufferSources.length
+      adapter.play('kill_streak_6')
+      expect(bufferSources.length - alone).toBe(1)
+      adapter.stopMusic()
     })
 
     it('stopMusic stops all stems and clears the scheduler', () => {

@@ -297,8 +297,8 @@ export const TRICKS: Trick[] = [
   {
     id: 'rising-pitch',
     name: 'Rising pitch',
-    title: 'Quick kills climb a scale',
-    note: 'Each kill soon after the last rings one note higher. Wait too long and it starts again. Turn the sound on for this one.',
+    title: 'Quick kills join the music',
+    note: 'Each kill soon after the last adds quiet notes that fit the music, a step higher each time. Wait too long and they start again. Turn the sound on for this one.',
     words: 'sound streak combo music reward bell chord arpeggio notes',
     lap: 180,
     x: 59,

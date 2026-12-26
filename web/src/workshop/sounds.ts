@@ -78,10 +78,10 @@ export const SOUNDS: { title: string; list: Sound[] }[] = [
         id: 'kill_streak',
         words: 'combo streak rising pitch bell scale notes lowest highest',
         name: 'Quick kill',
-        when: 'You kill again within a second. A bell rings over the explosion, one note higher for each quick kill.',
+        when: 'You kill again within a second. Quiet notes join the music, a step higher for each quick kill. In the terminal, or with the music off, each kill rings one of these notes instead.',
         shared: true,
         notes: quickKills,
-        more: { at: '#feel?trick=rising-pitch&bell=run', text: 'Try other bells in the Feel room' },
+        more: { at: '#feel?trick=rising-pitch', text: 'Hear them with the music in the Feel room' },
       },
       {
         id: 'player_died',
@@ -175,7 +175,7 @@ export const MUSIC: Tune[] = [
   {
     id: 'wave-4',
     name: 'Wave 4 onwards',
-    when: 'Classic adds hi-hats, then speeds up a little each wave.',
+    when: 'Classic adds hi-hats.',
     wave: 4,
     track: 'normal',
     same: { cel: everyWave, terminal: everyWave },

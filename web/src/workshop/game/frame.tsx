@@ -4,7 +4,6 @@ import '../../cel.css'
 import { createRoot } from 'react-dom/client'
 import { compactSync, packSync } from '../../../../shared/sync'
 import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, type GameState, LAYOUT } from '../../../../shared/types'
-import { FEEL } from '../../../../shared/feel'
 import { chapterWave, fleetRush } from '../../../../shared/chapter'
 import { getScaledConfig } from '../../../../worker/src/game/scaling'
 import page from '../../../index.html?raw'
@@ -167,14 +166,7 @@ window.addEventListener(
 // ─── A Scene from the Feel Room ──────────────────────────────────────────────
 
 const scene = createScene(hold)
-const tunePlayed = swapBells(
-  () => ({
-    bell: knobs.bell,
-    // Slow motion gives the player longer.
-    left: (FEEL.killStreakTicks * DEFAULT_CONFIG.tickIntervalMs) / 1000 / (knobs.speed || 0.25),
-  }),
-  scene.heard,
-)
+const tunePlayed = swapBells(() => knobs.bell, scene.heard)
 function beat() {
   const { room } = live
   if (!room || !running(room.state)) return

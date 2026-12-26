@@ -104,7 +104,7 @@ test('the workshop plays any wave in the real game', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-test('another quick kill bell can be heard in the game, and has a link', async ({ page }) => {
+test('a quick kill plays with the music, and can be made louder', async ({ page }) => {
   const errors: Error[] = []
   page.on('pageerror', (e) => errors.push(e))
   // The rolled chord at the ninth kill is the only thing that rings for so long.
@@ -116,11 +116,11 @@ test('another quick kill bell can be heard in the game, and has a link', async (
     }
   })
   await page.goto('/workshop.html#sounds')
-  await page.getByRole('link', { name: 'Try other bells in the Feel room' }).click()
-  await expect(page).toHaveURL(/#feel\?trick=rising-pitch&bell=run/)
-  await expect(page.getByRole('button', { name: 'A run on every kill' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Big chord at nine' }).click()
-  await expect(page).toHaveURL(/bell=chord/)
+  await page.getByRole('link', { name: 'Hear them with the music in the Feel room' }).click()
+  await expect(page).toHaveURL(/#feel\?trick=rising-pitch$/)
+  await expect(page.getByRole('button', { name: 'As in the game' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Twice as loud' }).click()
+  await expect(page).toHaveURL(/bell=soft/)
   await expect(page.frameLocator('[data-side="with"] iframe').locator('body[data-rolled]')).toBeAttached({
     timeout: 25_000,
   })

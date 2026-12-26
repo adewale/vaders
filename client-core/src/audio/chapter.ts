@@ -97,8 +97,15 @@ export function streakSound(streak: number): StreakSound {
   return `kill_streak_${Math.min(streak, STREAK_TOP + 1)}`
 }
 
-// A plucked bell over the usual kill. The explosion keeps its weight and only
-// the bell climbs.
+/**
+ * How loud a quick kill's notes are. They come with nearly every kill, so they
+ * should only just be noticed under the music. Measured against the real mix:
+ * in the band around it, a kill's note is about as strong as everything else
+ * there. A note stops being heard at about 5 dB less.
+ */
+export const STREAK_LEVEL = 0.14
+
+/** A plucked bell over the usual kill. */
 export function bell(hz: number, seconds = 0.24): Float32Array {
   const { samples, note } = synth(seconds)
   note(0, seconds, hz, 0.42, hz, 'sine')
@@ -117,7 +124,9 @@ export function renderChapterAudio(sound: RenderedSound): Float32Array {
     note(0, 0.09, 156, 0.5, 70)
     return samples
   }
-  if (isStreakSound(sound)) return bell(streakHz(Number(sound.slice('kill_streak_'.length))))
+  if (isStreakSound(sound)) {
+    return bell(streakHz(Number(sound.slice('kill_streak_'.length)))).map((sample) => sample * STREAK_LEVEL)
+  }
   if (sound !== 'last_stand') return effects[sound]()
 
   // Eight bars at 160 BPM. A double heartbeat under a minor-key bass line,

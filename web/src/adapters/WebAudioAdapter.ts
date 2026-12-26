@@ -1,5 +1,6 @@
 import type { AudioAdapter } from '../../../client-core/src/adapters'
 import {
+  bell,
   type ChapterEffect,
   type MusicTrack,
   SAMPLE_RATE,
@@ -7,8 +8,12 @@ import {
   isStreakSound,
   type RenderedSound,
   renderChapterAudio,
+  STREAK_LEVEL,
 } from '../../../client-core/src/audio/chapter'
+import { FEEL } from '../../../shared/feel'
+import { DEFAULT_CONFIG } from '../../../shared/types'
 import { CelAudio, celTheme } from './celAudio'
+import { CLASSIC_BEAT, CLASSIC_LOOP, createKillLine, keyHz, type Note, type Place, streakKey } from './killLine'
 import { Playhead } from './playhead'
 
 /**
@@ -112,18 +117,21 @@ export class WebAudioAdapter implements AudioAdapter {
   private classicMusicLoad: Promise<void> | null = null
 
   // Music scheduler state
-  /** Where the recorded Classic music has got to. */
+  /** How far Classic's music is past its first beat, in seconds as recorded. The recording and the synth both follow it. */
   private musicPlayhead: Playhead | null = null
   private musicInterval: ReturnType<typeof setInterval> | null = null
   private musicTrack: MusicTrack = 'normal'
   private musicWave = 1
   private musicRush = 0
-  private nextBeatTime = 0
   private beatIndex = 0
   private musicGain: GainNode | null = null
   private musicSampleSource: AudioBufferSourceNode | null = null
   private musicSampleGain: GainNode | null = null
   private cel: CelAudio | null = null
+
+  private readonly killLine = createKillLine()
+  /** Notes of the last quick kill that haven't sounded yet. */
+  private waiting: { source: AudioBufferSourceNode; at: number }[] = []
 
   /**
    * @param rng - random source for pitch variation. Presentation-only, so it
@@ -247,6 +255,12 @@ export class WebAudioAdapter implements AudioAdapter {
     if (this.muted) return
 
     const panX = opts?.panX ?? 0
+    if (isStreakSound(sound)) {
+      this.playQuickKill(Number(sound.slice('kill_streak_'.length)), panX)
+      return
+    }
+    // Nothing may cover a warning.
+    if (sound === 'dive_warning' || sound === 'beam_warning') this.dropWaiting()
     // One pitch per play, shared by the sample and synth layers so they stay in tune.
     const pitch = pitchFactor(PITCH_VARIATION[sound] ?? 0, this.rng)
     this.cel?.duck(sound)
@@ -305,21 +319,81 @@ export class WebAudioAdapter implements AudioAdapter {
     }
   }
 
+  // ─── Quick kills ──────────────────────────────────────────────────────────
+
+  private playQuickKill(streak: number, panX: number): void {
+    const place = this.place()
+    if (place) {
+      const left = (FEEL.killStreakTicks * DEFAULT_CONFIG.tickIntervalMs) / 1000
+      this.playNotes(this.killLine(streak, place, left), panX, place.rate)
+    } else {
+      this.playNotes([{ after: 0, key: streakKey(streak), loud: 1, seconds: 0.24, pan: 0, main: true }], panX)
+    }
+  }
+
+  /** Classic's music is mixed lower than Cel's, so the same notes would stand out more. */
+  get quickKillLevel(): number {
+    return this.cel ? STREAK_LEVEL : STREAK_LEVEL / 2
+  }
+
+  /** The audio clock, in seconds. */
+  get now(): number {
+    return this.ctx?.currentTime ?? 0
+  }
+
+  /** What the music is playing, if anyone can hear it. */
+  place(): Place | undefined {
+    if (this.musicMuted || !this.musicGain) return
+    const at = this.cel?.where()
+    if (at) return { song: at.theme, seconds: at.seconds, rate: at.rate }
+    const head = this.musicPlayhead
+    if (!head) return
+    const stand = this.musicTrack === 'last_stand'
+    const loop = stand ? this.musicSampleSource?.buffer?.duration : CLASSIC_LOOP
+    return loop ? { song: stand ? 'stand' : 'classic', seconds: head.within(loop), rate: head.rate } : undefined
+  }
+
+  /** The music rises in pitch as it speeds up. At its `rate`, notes stay in tune with it. */
+  playNotes(notes: Note[], panX: number, rate = 1, level = this.quickKillLevel): void {
+    if (!this.ctx) return
+    this.dropWaiting()
+    const { currentTime: now } = this.ctx
+    for (const { after, key, loud, seconds, pan, stays } of notes) {
+      const source = this.ctx.createBufferSource()
+      source.buffer = this.rendered(`bell ${key} ${seconds}`, () => bell(keyHz(key), seconds))
+      source.playbackRate.value = rate
+      const gain = this.ctx.createGain()
+      gain.gain.value = SAMPLE_VOLUME * level * loud
+      source.connect(gain)
+      this.connectWithPan(gain, Math.max(-1, Math.min(1, panX + pan)))
+      source.start(now + after)
+      if (!stays) this.waiting.push({ source, at: now + after })
+    }
+  }
+
+  private dropWaiting(): void {
+    for (const { source, at } of this.waiting) if (at > this.now) source.stop()
+    this.waiting = []
+  }
+
   // Chapter sounds are available even before the network samples finish loading.
   private chapterBuffer(sound: RenderedSound): AudioBuffer {
-    const cached = this.samples.get(sound)
+    return this.rendered(sound, () => renderChapterAudio(sound))
+  }
+
+  private rendered(name: string, render: () => Float32Array): AudioBuffer {
+    const cached = this.samples.get(name)
     if (cached) return cached
-    const samples = renderChapterAudio(sound)
+    const samples = render()
     const buffer = this.ctx!.createBuffer(1, samples.length, SAMPLE_RATE)
     buffer.getChannelData(0).set(samples)
-    this.samples.set(sound, buffer)
+    this.samples.set(name, buffer)
     return buffer
   }
 
   private playSample(sound: string, panX: number, pitch = 1): boolean {
     if (!this.ctx || !this.masterGain) return false
-    const buffer =
-      isChapterEffect(sound) || isStreakSound(sound) ? this.chapterBuffer(sound) : this.samples.get(SAMPLE_FILES[sound])
+    const buffer = isChapterEffect(sound) ? this.chapterBuffer(sound) : this.samples.get(SAMPLE_FILES[sound])
     if (!buffer) return false
     this.playBuffer(buffer, panX, pitch)
     return true
@@ -385,14 +459,9 @@ export class WebAudioAdapter implements AudioAdapter {
     await Promise.all([this.loadSamples({ includeMusic: false }), this.cel?.preload('effects')])
   }
 
-  /** Steady for the three calm waves, then a little faster each wave to 200. */
-  bpmForWave(wave: number): number {
-    return 120 + 8 * Math.max(1, Math.min(10, wave - 2))
-  }
-
   /**
    * Quicken the current score with the fleet (see fleetRush). Recorded music
-   * rises in pitch as it speeds up, so it moves less than the synth stems.
+   * rises in pitch as it speeds up, so it can't move far.
    */
   setMusicRush(rush: number): void {
     if (rush === this.musicRush) return
@@ -425,9 +494,11 @@ export class WebAudioAdapter implements AudioAdapter {
   private startClassicMusic(): void {
     if (!this.ctx) return
     this.beatIndex = 0
-    this.nextBeatTime = this.ctx.currentTime
+    const normal = this.musicTrack === 'normal'
+    // A moment before the first beat, so that the scheduler is in time for it.
+    this.musicPlayhead = new Playhead(this.ctx, normal ? -0.05 : 0, this.loopRate)
     this.startSampleLoop()
-    if (this.musicTrack === 'normal') {
+    if (normal) {
       this.musicInterval = setInterval(() => this.schedulerTick(), 25)
       void this.loadClassicMusic()
     }
@@ -447,11 +518,28 @@ export class WebAudioAdapter implements AudioAdapter {
       g.gain.value = this.musicTrack === 'last_stand' ? 1 : MUSIC_SAMPLE_VOLUME / MUSIC_BUS_GAIN
       src.connect(g)
       g.connect(this.musicGain)
-      src.start()
+      if (this.musicTrack === 'last_stand') src.start()
+      else this.joinRecording(src, musicBuffer)
       this.musicSampleSource = src
-      this.musicPlayhead = new Playhead(this.ctx, 0, this.loopRate)
       this.musicSampleGain = g
     }
+  }
+
+  /** The recording can arrive late. Bring it in at the beat the synth has got to. */
+  private joinRecording(src: AudioBufferSourceNode, buffer: AudioBuffer): void {
+    const head = this.musicPlayhead
+    if (!head) return
+    // Decoders leave a different length of silence before the first beat.
+    const beatOne =
+      Math.max(
+        0,
+        buffer.getChannelData(0).findIndex((v) => Math.abs(v) > 0.02),
+      ) / buffer.sampleRate
+    src.loopStart = beatOne
+    src.loopEnd = beatOne + CLASSIC_LOOP
+    const at = head.reached()
+    if (at < 0) src.start(this.now - at / head.rate, beatOne)
+    else src.start(this.now, beatOne + head.within(CLASSIC_LOOP))
   }
 
   stopMusic(): void {
@@ -459,6 +547,7 @@ export class WebAudioAdapter implements AudioAdapter {
       clearInterval(this.musicInterval)
       this.musicInterval = null
     }
+    this.musicPlayhead = null
     if (this.musicGain) {
       try {
         if (this.cel) this.cel.stopMusic(this.musicGain)
@@ -480,7 +569,6 @@ export class WebAudioAdapter implements AudioAdapter {
         // ignore
       }
       this.musicSampleSource = null
-      this.musicPlayhead = null
     }
     if (this.musicSampleGain) {
       try {
@@ -498,26 +586,27 @@ export class WebAudioAdapter implements AudioAdapter {
    * precise currentTime. This yields tight timing even if setInterval jitters.
    */
   private schedulerTick(): void {
-    if (!this.ctx || !this.musicGain || this.silenced) return
-    if (this.cel && this.nextBeatTime < this.ctx.currentTime - 0.1) this.nextBeatTime = this.ctx.currentTime
+    const head = this.musicPlayhead
+    if (!this.ctx || !this.musicGain || !head || this.silenced) return
     const lookahead = 0.1 // seconds
-    const bpm = this.bpmForWave(this.musicWave) * (1 + 0.25 * Math.min(1.5, this.musicRush))
-    const beatDuration = 60 / bpm
-
-    while (this.nextBeatTime < this.ctx.currentTime + lookahead) {
-      this.scheduleBeat(this.beatIndex, this.nextBeatTime, beatDuration)
-      this.beatIndex++
-      this.nextBeatTime += beatDuration
+    const at = head.reached()
+    // After a pause, or in a tab that was hidden, go on from here.
+    this.beatIndex = Math.max(this.beatIndex, Math.ceil(at / CLASSIC_BEAT))
+    for (; ; this.beatIndex++) {
+      const wait = (this.beatIndex * CLASSIC_BEAT - at) / head.rate
+      if (wait >= lookahead) return
+      this.scheduleBeat(this.beatIndex, this.now + wait, CLASSIC_BEAT / head.rate, head.rate)
     }
   }
 
-  private scheduleBeat(beatIndex: number, when: number, beatDuration: number): void {
+  /** `pitch` keeps the synth in tune with a recording that has sped up. */
+  private scheduleBeat(beatIndex: number, when: number, beatDuration: number, pitch: number): void {
     const wave = this.musicWave
 
     // Bass: always on — pattern of 4 beats (E2, E2, A2, E2) then (F#2, E2, A2, E2)
     const bassPattern = [82.4, 82.4, 110, 82.4, 92.5, 82.4, 110, 82.4]
     const bassNote = bassPattern[beatIndex % bassPattern.length]
-    this.scheduleSynthNote('triangle', bassNote, when, beatDuration * 0.9, 0.4)
+    this.scheduleSynthNote('triangle', bassNote * pitch, when, beatDuration * 0.9, 0.4)
 
     // Kick: wave ≥ 2, every beat
     if (wave >= 2) {
@@ -529,8 +618,8 @@ export class WebAudioAdapter implements AudioAdapter {
       const arpPattern = [329.6, 392.0, 440.0, 493.9, 587.3]
       const n1 = arpPattern[(beatIndex * 2) % arpPattern.length]
       const n2 = arpPattern[(beatIndex * 2 + 1) % arpPattern.length]
-      this.scheduleSynthNote('sawtooth', n1, when, beatDuration * 0.4, 0.15)
-      this.scheduleSynthNote('sawtooth', n2, when + beatDuration * 0.5, beatDuration * 0.4, 0.15)
+      this.scheduleSynthNote('sawtooth', n1 * pitch, when, beatDuration * 0.4, 0.15)
+      this.scheduleSynthNote('sawtooth', n2 * pitch, when + beatDuration * 0.5, beatDuration * 0.4, 0.15)
     }
 
     // Hat: wave ≥ 4, on off-beats
