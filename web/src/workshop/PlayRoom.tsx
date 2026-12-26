@@ -3,6 +3,7 @@ import { chapterWave, waveBrief, waveTitle } from '../../../shared/chapter'
 import { titled } from './game/parts'
 import { CHAPTER_WAVES } from '../../../shared/types'
 import { Frame } from './Frame'
+import { type Bell, BELL_IDS, BELLS } from './game/bells'
 import { BOX_INKS } from './game/boxes'
 import type { From, Match } from './game/room'
 import { type Knobs, type Picked, type Plan, type Report, STRIKES, type Strike, type ToFrame } from './game/talk'
@@ -24,6 +25,7 @@ export interface Setup {
   names: boolean
   autopilot: boolean
   sound: boolean
+  bell: Bell
 }
 
 export const SETUP: Setup = {
@@ -37,6 +39,7 @@ export const SETUP: Setup = {
   names: false,
   autopilot: true,
   sound: false,
+  bell: 'now',
 }
 
 export const LINKS = {
@@ -118,7 +121,7 @@ function allowed(strike: Strike, report?: Report) {
 const typing = (at: EventTarget | null) => at instanceof Element && at.matches('input:not([type="checkbox"]), select')
 
 export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup) => void }) {
-  const { match, look, calm, speed, link, boxes, names, autopilot, sound } = setup
+  const { match, look, calm, speed, link, boxes, names, autopilot, sound, bell } = setup
   const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches)
   const device = setup.device ?? (touch ? 'sideways' : 'desktop')
   const [full, setFull] = useState(false)
@@ -150,12 +153,13 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
       mark,
       autopilot,
       sound,
+      bell,
       endless,
       repeat,
       skill,
       wave,
     }),
-    [look, calm, speed, lag, wobble, boxes, names, mark, autopilot, sound, endless, repeat, skill, wave],
+    [look, calm, speed, lag, wobble, boxes, names, mark, autopilot, sound, bell, endless, repeat, skill, wave],
   )
   const report = latest?.of === opening ? latest.report : undefined
 
@@ -376,6 +380,16 @@ export function Play({ setup, onSetup }: { setup: Setup; onSetup: (setup: Setup)
           ]}
           onPick={(value) => set({ match: { ...match, skill: value } })}
         />
+        <label className="menu">
+          <span>Quick kill bell</span>
+          <select value={bell} onChange={(e) => set({ bell: e.target.value as Bell, sound: true })}>
+            {BELL_IDS.map((id) => (
+              <option key={id} value={id}>
+                {BELLS[id][0]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="menu">
           <span>Connection</span>
           <select value={link} onChange={(e) => set({ link: e.target.value as Setup['link'] })}>

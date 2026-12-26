@@ -4,7 +4,7 @@ import { type Filter, LOOKS, lookName } from './looks'
 import { loudness } from './loudness'
 import { Name } from './Name'
 import { slug } from './slug'
-import { type Sound, type SoundId, SOUNDS, type Tune } from './sounds'
+import { type Scale, type Single, type Sound, type SoundId, SOUNDS, type Tune } from './sounds'
 import type { Look } from './stage'
 
 function Wave({ clip }: { clip?: Clip }) {
@@ -22,7 +22,7 @@ const length = (seconds: number) =>
 interface SoundButtonProps {
   audio: WorkshopAudio
   look: Look
-  sound: Sound
+  sound: Single
   onPlay: (id: string) => void
 }
 export const soundId = (sound: Sound) => `sound-${slug(sound.id)}`
@@ -58,6 +58,89 @@ function SoundButton({ audio, look, sound, onPlay }: SoundButtonProps) {
   )
 }
 
+/** The height of each note. The lowest is still tall enough to hold its name. */
+const heights = ({ notes }: Scale) => {
+  const [low, high] = [notes[0].hz, notes[notes.length - 1].hz].map(Math.log2)
+  return notes.map(({ hz }) => 0.36 + (0.64 * (Math.log2(hz) - low)) / (high - low))
+}
+
+interface ScaleRowProps {
+  audio: WorkshopAudio
+  looks: typeof LOOKS
+  scale: Scale
+  onPlay: (id: string) => void
+}
+/** One sound at several pitches: the whole climb in each style, and every note with its own link. */
+function ScaleRow({ audio, looks, scale, onPlay }: ScaleRowProps) {
+  const [on, setOn] = useState<SoundId>()
+  const [failed, setFailed] = useState(false)
+  const id = soundId(scale)
+  const tall = heights(scale)
+  const play = (look: Look, notes: SoundId[], from: string) => {
+    onPlay(from)
+    audio.climb(look, notes, setOn).catch(() => setFailed(true))
+  }
+  return (
+    <article id={id} className="row sounds" data-place={id}>
+      <div className="name">
+        <h3>
+          <Name id={id}>{scale.name}</Name>
+        </h3>
+        <p>{scale.when}</p>
+        <p>
+          <a href={scale.more.at}>{scale.more.text}</a>
+        </p>
+      </div>
+      {looks.map(({ look }) => (
+        <button
+          key={look}
+          id={`${id}-${look}`}
+          type="button"
+          className="sound"
+          aria-label={`Play every note of ${scale.name}, ${lookName(look)}`}
+          onClick={() =>
+            play(
+              look,
+              scale.notes.map((n) => n.id),
+              `${id}-${look}`,
+            )
+          }
+        >
+          <span className="tag">
+            <i className="play" />
+            {lookName(look)}
+            <small>
+              {failed ? 'Could not load' : look === 'cel' && scale.shared ? 'same as Classic' : `${tall.length} notes`}
+            </small>
+          </span>
+          <svg viewBox={`0 0 ${tall.length} 1`} preserveAspectRatio="none" aria-hidden="true">
+            {tall.map((h, i) => (
+              <rect key={h} x={i + 0.1} y={1 - h} width="0.8" height={h} stroke="none" />
+            ))}
+          </svg>
+        </button>
+      ))}
+      <ol className="notes">
+        {scale.notes.map((note, i) => (
+          <li key={note.id} id={`sound-${slug(note.id)}`} data-on={on === note.id || undefined}>
+            <button
+              type="button"
+              aria-label={`Play ${note.pitch}, ${note.kill}`}
+              onClick={() => play(looks[0].look, [note.id], `sound-${slug(note.id)}`)}
+            >
+              <i style={{ height: `${tall[i] * 100}%` }} />
+              <b>{note.pitch}</b>
+            </button>
+            <span>
+              <Name id={`sound-${slug(note.id)}`}>{note.kill}</Name>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </article>
+  )
+}
+
 interface SoundsProps {
   audio: WorkshopAudio
   groups: typeof SOUNDS
@@ -83,25 +166,29 @@ export function Sounds({ audio, groups, music, filter, playing, onToggle, onPlay
               <h3 className="kind">
                 <Name id={`sound-group-${slug(group.title)}`}>{group.title}</Name>
               </h3>
-              {group.list.map((sound) => (
-                <article key={sound.id} id={soundId(sound)} className="row sounds" data-place={soundId(sound)}>
-                  <div className="name">
-                    <h3>
-                      <Name id={soundId(sound)}>{sound.name}</Name>
-                    </h3>
-                    <p>{sound.when}</p>
-                  </div>
-                  {looks.map(({ look }) =>
-                    look === 'terminal' && sound.browserOnly ? (
-                      <p key={look} className="same">
-                        Not in the terminal
-                      </p>
-                    ) : (
-                      <SoundButton key={look} audio={audio} look={look} sound={sound} onPlay={onPlay} />
-                    ),
-                  )}
-                </article>
-              ))}
+              {group.list.map((sound) =>
+                sound.notes ? (
+                  <ScaleRow key={sound.id} audio={audio} looks={looks} scale={sound} onPlay={onPlay} />
+                ) : (
+                  <article key={sound.id} id={soundId(sound)} className="row sounds" data-place={soundId(sound)}>
+                    <div className="name">
+                      <h3>
+                        <Name id={soundId(sound)}>{sound.name}</Name>
+                      </h3>
+                      <p>{sound.when}</p>
+                    </div>
+                    {looks.map(({ look }) =>
+                      look === 'terminal' && sound.browserOnly ? (
+                        <p key={look} className="same">
+                          Not in the terminal
+                        </p>
+                      ) : (
+                        <SoundButton key={look} audio={audio} look={look} sound={sound} onPlay={onPlay} />
+                      ),
+                    )}
+                  </article>
+                ),
+              )}
             </div>
           ))}
         </section>
@@ -170,7 +257,11 @@ export function Loudness({ audio, filter }: { audio: WorkshopAudio; filter: Filt
   const [levels, setLevels] = useState<Partial<Record<Look, Map<SoundId, number>>>>({})
   const [failed, setFailed] = useState(false)
   const section = useRef<HTMLElement>(null)
-  const list = useMemo(() => SOUNDS.flatMap((group) => group.list), [])
+  const list = useMemo(
+    () =>
+      SOUNDS.flatMap((group) => group.list).map((s) => ({ ...s, row: slug(s.id), id: s.notes ? s.notes[0].id : s.id })),
+    [],
+  )
   const looks = LOOKS.filter(({ look }) => filter === 'all' || look === filter)
 
   useEffect(() => {
@@ -220,9 +311,9 @@ export function Loudness({ audio, filter }: { audio: WorkshopAudio; filter: Filt
           ))}
         </div>
         {list.map((sound) => (
-          <div key={sound.id} id={`loudness-${slug(sound.id)}`} className="level">
+          <div key={sound.id} id={`loudness-${sound.row}`} className="level">
             <h3>
-              <Name id={`loudness-${slug(sound.id)}`}>{sound.name}</Name>
+              <Name id={`loudness-${sound.row}`}>{sound.name}</Name>
             </h3>
             <div className="track">
               <u style={{ left: across(0) }} />

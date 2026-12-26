@@ -8,7 +8,7 @@ import { Name, pictureId, spriteId, viewIn, visit } from './Name'
 import { ArtReady, Picture, reduced } from './Picture'
 import { cells, prizes } from './rules'
 import { slug } from './slug'
-import { SOUNDS } from './sounds'
+import { type Sound, SOUNDS } from './sounds'
 import type { Look, View } from './stage'
 
 export interface Open {
@@ -200,7 +200,7 @@ function Large({ dialog, onClose, children }: LargeProps) {
 // ─── One Sprite, Taken Apart ─────────────────────────────────────────────────
 
 const PRIZES = new Map(prizes().map((prize) => [prize.picture, prize]))
-const HEARD = new Map(SOUNDS.flatMap((group) => group.list).map((sound) => [sound.id, sound]))
+const HEARD = new Map<string, Sound>(SOUNDS.flatMap((group) => group.list).map((sound) => [sound.id, sound]))
 
 /** What else the workshop knows about it. */
 function Facts({ graphic, frames }: { graphic: Graphic; frames: number }) {

@@ -25,6 +25,9 @@ export interface Clip {
   seconds: number
 }
 
+/** Seconds between the notes of a scale, about as fast as a good player kills. */
+export const CLIMB_STEP = 0.3
+
 export class WorkshopAudio {
   private readonly ctx = new AudioContext()
   private readonly cel = new WebAudioAdapter(this.ctx)
@@ -34,6 +37,7 @@ export class WorkshopAudio {
   private readonly terminalOut = this.ctx.createGain()
   private source: AudioBufferSourceNode | null = null
   private turn = 0
+  private climbing = 0
 
   constructor() {
     this.terminalOut.gain.value = TERMINAL_LEVEL
@@ -89,6 +93,18 @@ export class WorkshopAudio {
     await Promise.all([this.ctx.resume(), this.ready])
     if (look === 'terminal') this.startFile(await this.terminalSound(id))
     else this[look].play(id)
+  }
+
+  /** Play a scale from the bottom, saying which note has started. Playing another one stops it. */
+  async climb(look: Look, ids: SoundId[], onNote: (id?: SoundId) => void): Promise<void> {
+    const turn = ++this.climbing
+    for (const id of ids) {
+      if (turn !== this.climbing) return
+      await this.effect(look, id)
+      onNote(id)
+      await new Promise((done) => setTimeout(done, CLIMB_STEP * 1000))
+    }
+    if (turn === this.climbing) onNote()
   }
 
   async music(look: Look, tune: Tune): Promise<void> {

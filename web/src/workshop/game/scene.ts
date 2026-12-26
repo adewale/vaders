@@ -3,6 +3,7 @@ import { createKillStreak } from '../../../../client-core/src/audio/killStreak'
 import { FEEL } from '../../../../shared/feel'
 import { type GameState, LAYOUT } from '../../../../shared/types'
 import { drawnState, resetEffects, shakeNow } from '../../renderer/canvasRenderer'
+import type { Note } from '../../adapters/killLine'
 import { ME, newMatch } from './room'
 import { knobs, live } from './socket'
 import { type Beat, drop, type Finger, stage, trickById, TRICKS } from './tricks'
@@ -25,6 +26,7 @@ export function createScene(hold: Hold) {
   let tapped = false
   let before: GameState | undefined
   let streak = createKillStreak()
+  let rung: Beat['notes'] = []
   const picture = watchShots()
 
   const without = (id: string) => !!knobs.feel?.without && knobs.feel.trick === id
@@ -94,6 +96,7 @@ export function createScene(hold: Hold) {
     at = 0
     before = undefined
     streak = createKillStreak()
+    rung = []
     resetEffects()
     // A jump in time tells the game that this is a new match, not the next moment of the last.
     room.restage(stage(newMatch({ wave: 1, crew: 1, from: 'start' }, SEED), trick, room.state.tick + 60))
@@ -138,17 +141,26 @@ export function createScene(hold: Hold) {
       shots: was ? (me.shots ?? 0) - (was.shots ?? 0) : 0,
       lost: was?.alive && !me.alive ? 1 : 0,
       streak: streak.next(before ?? null, state, ME),
+      notes: rung,
       near: state.entities.some((e) => e.kind === 'bullet' && e.dy === 1 && e.y === LAYOUT.PLAYER_Y - 1),
       shake: shake.ticks > 0 ? (shake.intensity * (shake.ticks + 1)) / FEEL.shakeTicks : 0,
       shown: picture.took(),
     }
     tapped = false
+    rung = []
     before = state
     return seen
   }
 
+  function heard(notes: Note[]) {
+    const ticks = 30 * (knobs.speed || 0.25)
+    rung.push(
+      ...notes.map(({ after, seconds, ...note }) => ({ ...note, after: after * ticks, seconds: seconds * ticks })),
+    )
+  }
+
   const flying = () => !!knobs.feel && (taken || !knobs.feel.demo)
-  return { beat, take, tune, flying }
+  return { beat, take, tune, flying, heard }
 }
 
 /** Times a press to the first picture with its shot in it. */

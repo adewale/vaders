@@ -1,4 +1,5 @@
 // What the workshop page and the game in its frame say to each other.
+import type { Bell } from './bells'
 import type { Device } from './screens'
 import type { Match } from './room'
 import type { Beat } from './tricks'
@@ -40,6 +41,8 @@ export interface Knobs {
   scale?: number
   autopilot: boolean
   sound: boolean
+  /** What a quick kill rings. */
+  bell: Bell
   /** Lost ships always come back. */
   endless: boolean
   /** The same wave comes round again. */

@@ -48,6 +48,26 @@ test('the workshop paints its pictures and plays its sounds', async ({ page }) =
   expect(errors).toEqual([])
 })
 
+test('the quick kill is one entry, and links to its single notes still work', async ({ page }) => {
+  await page.goto('/workshop.html#sound-kill-streak-9')
+  await expect(page.locator('#sound-kill-streak-9')).toBeInViewport()
+  await expect(page.locator('[data-found]')).toHaveAttribute('id', 'sound-kill-streak-9')
+  await expect(page.locator('.notes li')).toHaveCount(8)
+  // Pressing a note used to leave the style in the address.
+  await page.goto('/workshop.html#sound-kill-streak-2-cel')
+  await expect(page.locator('[data-found]')).toHaveAttribute('id', 'sound-kill-streak-2')
+  await page.goto('/workshop.html#loudness-kill-streak-9')
+  await expect(page.locator('[data-found]')).toHaveAttribute('id', 'loudness-kill-streak')
+
+  // A note is lit for a third of a second, so look at every frame.
+  const top = page.waitForFunction(() => document.querySelector('#sound-kill-streak-9[data-on]'), null, {
+    timeout: 8000,
+  })
+  await page.getByRole('button', { name: 'Play every note of Quick kill, Cel' }).click()
+  await top
+  await expect(page.locator('.notes [data-on]')).toHaveCount(0)
+})
+
 test('the workshop plays any wave in the real game', async ({ page }) => {
   const errors: Error[] = []
   page.on('pageerror', (e) => errors.push(e))
@@ -81,6 +101,32 @@ test('the workshop plays any wave in the real game', async ({ page }) => {
   await expect(reads('Right now')).toHaveText('Title card')
   await page.keyboard.press('x')
   await expect(page.frameLocator('iframe').getByText('GAME OVER')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('a quick kill plays with the music, and the old bell is there to compare', async ({ page }) => {
+  const errors: Error[] = []
+  page.on('pageerror', (e) => errors.push(e))
+  // The rolled chord at the ninth kill is the only thing that rings for so long.
+  await page.addInitScript(() => {
+    const { start } = AudioBufferSourceNode.prototype
+    AudioBufferSourceNode.prototype.start = function (...when) {
+      if (this.buffer?.sampleRate === 22050 && this.buffer.duration === 0.8) document.body.dataset.rolled = 'true'
+      start.apply(this, when)
+    }
+  })
+  await page.goto('/workshop.html#sounds')
+  await page.getByRole('link', { name: 'Hear them with the music in the Feel room' }).click()
+  await expect(page).toHaveURL(/#feel\?trick=rising-pitch$/)
+  await expect(page.getByRole('button', { name: 'As in the game' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'The old bell' }).click()
+  await expect(page).toHaveURL(/bell=before/)
+  await page.getByRole('button', { name: 'As in the game' }).click()
+  await expect(page).toHaveURL(/#feel\?trick=rising-pitch$/)
+  await expect(page.frameLocator('[data-side="with"] iframe').locator('body[data-rolled]')).toBeAttached({
+    timeout: 25_000,
+  })
+  await expect(page.frameLocator('[data-side="without"] iframe').locator('body[data-rolled]')).toHaveCount(0)
   expect(errors).toEqual([])
 })
 

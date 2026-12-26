@@ -4,6 +4,7 @@ import { readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
+import { streakSound } from '../../../client-core/src/audio/chapter'
 import actors from '../../../art/cel/actors.json'
 import cues from '../adapters/celAudioCues.json'
 import { MUSIC_FILE, SAMPLE_FILES } from '../adapters/WebAudioAdapter'
@@ -12,13 +13,24 @@ import { ALIASES, MUSIC, SOUNDS } from './sounds'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../../..')
 const sounds = SOUNDS.flatMap((group) => group.list)
-const named = new Set<string>([...sounds.map((s) => s.id), ...Object.keys(ALIASES)])
+const named = new Set<string>([
+  ...sounds.flatMap((s) => [s.id, ...(s.notes ?? []).map((n) => n.id)]),
+  ...Object.keys(ALIASES),
+])
 const pictures = SECTIONS.flatMap((section) => section.list)
 const ids = new Set(pictures.map((p) => p.id))
 
 describe('Sounds and Graphics', () => {
   it('names every sound the browser can play', () => {
     for (const id of [...Object.keys(SAMPLE_FILES), ...Object.keys(cues)]) expect(named).toContain(id)
+  })
+
+  it('shows each note of the quick kill, up to the one it holds', () => {
+    const notes = sounds.flatMap((s) => s.notes ?? [])
+    const rung = new Set(Array.from({ length: 40 }, (_, i) => streakSound(i + 2)))
+    expect(notes.map((n) => n.id)).toEqual([...rung])
+    expect(notes.map((n) => n.kill).slice(0, 3)).toEqual(['2nd kill', '3rd kill', '4th kill'])
+    expect(notes[0].pitch).toBe('C5')
   })
 
   it('reaches every sound file', () => {

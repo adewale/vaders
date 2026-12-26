@@ -291,4 +291,25 @@ describe('cel gameplay audio', () => {
     audio.stopMusic()
     audio.setCelMode(false)
   })
+
+  it('knows its place in the tune, through a change of pace and round the loop', async () => {
+    const { audio, ctx } = setup()
+    const clock = ctx as unknown as { currentTime: number }
+    clock.currentTime = 5
+    audio.setCelMode(true)
+    expect(audio['cel']?.where()).toBeUndefined()
+    audio.startMusic(5)
+    await vi.advanceTimersByTimeAsync(0)
+    clock.currentTime = 15.02
+    expect(audio['cel']?.where()).toMatchObject({ theme: 'hunt', rate: 1 })
+    expect(audio['cel']?.where()?.seconds).toBeCloseTo(10)
+    audio.setMusicRush(1)
+    clock.currentTime = 25.02
+    expect(audio['cel']?.where()?.seconds).toBeCloseTo(20.8)
+    clock.currentTime = 30.02
+    expect(audio['cel']?.where()?.seconds).toBeCloseTo(2.2)
+    audio.stopMusic()
+    expect(audio['cel']?.where()).toBeUndefined()
+    audio.setCelMode(false)
+  })
 })
