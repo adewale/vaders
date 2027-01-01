@@ -179,6 +179,32 @@ test('a team match never stops', async () => {
   expect(live.room!.state.tick).toBe(tick + 3)
 })
 
+test('the last shot keeps the quick-kill note and gives the impact six ticks before the salute', async () => {
+  const { run, frame, me } = await play({}, (state) => {
+    const [left, right] = state.entities.filter((e) => e.kind === 'alien')
+    state.alienShootingDisabled = true
+    state.entities = [
+      { ...left, x: 30, y: 10 },
+      { ...right, x: 80, y: 10 },
+      { kind: 'bullet', id: 'first', x: 33, y: 11, dy: -1, ownerId: ME },
+      { kind: 'bullet', id: 'last', x: 83, y: 15, dy: -1, ownerId: ME },
+    ]
+    return state
+  })
+  for (let i = 0; i < 7 && !live.room!.state.finalHit; i++) await run(1)
+  expect(me().kills).toBe(2)
+  expect(await frame()).toContain('-=*#*=-')
+  expect(heard.filter((s) => s !== 'alien_step')).toEqual(['alien_killed', 'final_hit', 'kill_streak_2'])
+  await run(5)
+  expect(await frame()).not.toContain('WAVE CLEARED')
+  expect(heard).not.toContain('wave_complete')
+  await run(1)
+  const clear = await frame()
+  expect(clear).toContain('WAVE CLEARED')
+  expect(clear).toContain('WAVE:1')
+  expect(heard.filter((s) => s === 'wave_complete')).toHaveLength(1)
+})
+
 test('the results say what hit you and keep the best score', async () => {
   const { run, frame } = await play({}, (state) => ({
     ...state,

@@ -170,8 +170,24 @@ export class ExplosionSystem {
     this.add({ x, y, width, height, color, tickCreated: tick, celRadius, power })
   }
 
-  spawnAlien(x: number, y: number, pixels: number[][], gradient: GradientPair, tick: number, power = 1): void {
-    const exp: ExplosionOrigin = { x, y, ...SPRITE_SIZE.alien, color: gradient.bright, tickCreated: tick, power }
+  spawnAlien(
+    x: number,
+    y: number,
+    pixels: number[][],
+    gradient: GradientPair,
+    tick: number,
+    power = 1,
+    cel?: { celRadius: number; tint: string },
+  ): void {
+    const exp: ExplosionOrigin = {
+      x,
+      y,
+      ...SPRITE_SIZE.alien,
+      color: cel?.tint ?? gradient.bright,
+      tickCreated: tick,
+      power,
+      celRadius: cel?.celRadius,
+    }
     exp.fragments = sampleAlien(exp, pixels, gradient)
     this.add(exp)
   }

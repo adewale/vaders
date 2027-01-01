@@ -824,6 +824,10 @@ describe('co-op team achievements', () => {
     expect(teamSummary(decoded)).toBe('')
     expect(waveAward({ ...decoded, wave: 3 })).toBe('')
     const hold = tick({ ...decoded, wipeTicksRemaining: 1 })
+    expect(decoded.finalHit).toMatchObject({ id: 'last', tick: clear.tick })
+    expect(decodeCompactSync(JSON.parse(JSON.stringify(compactSync(clear))), state)).toStrictEqual(clear)
+    expect(hold.finalHit).toBeUndefined()
+    expect(decodeCompactSync(JSON.parse(JSON.stringify(packSync(compactSync(hold)))), decoded)).toStrictEqual(hold)
     expect(waveAward(hold)).toBe('')
     expect(hold.teamStats?.lastAward).toBeNull()
     expect(hold.teamStats?.perfectWaves).toBe(1)
@@ -855,6 +859,7 @@ describe('co-op team achievements', () => {
     state.entities.push(incoming(state.players['player-2']))
     const defeat = tick(state)
     expect(defeat.status).toBe('game_over')
+    expect(defeat.finalHit).toBeUndefined()
     expect(defeat.teamStats).toMatchObject({ hits: 1, perfectWaves: 0, lastPlayerSaves: 0 })
   })
 
@@ -2449,6 +2454,7 @@ describe('4-player game scenarios', () => {
 
     // Total score should be 10+20+30+10 = 70
     expect(result.state.score).toBe(70)
+    expect(result.state.finalHit).toEqual({ id: 'alien4', x: 80, y: 10, tick: result.state.tick })
 
     // Each player should have 1 kill
     expect(result.state.players[p1.id].kills).toBe(1)
@@ -5462,6 +5468,7 @@ describe('Tick ordering: aliens move before collision checks', () => {
 
     // With fix: alien moves to x=52 first, then collision checks against [52,57) → HIT
     expect(alienAfter).toBeUndefined()
+    expect(result.state.finalHit).toEqual({ id: alien.id, x: 52, y: 15, tick: state.tick + 1 })
     expect(result.state.score).toBeGreaterThan(state.score)
   })
 

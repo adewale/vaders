@@ -204,6 +204,35 @@ describe('local shoot audio wiring', () => {
     expect(playSpy).toHaveBeenCalledWith('rescue')
   })
 
+  it('keeps the last quick kill in the streak and plays the fanfare only with the title', () => {
+    const alive = makeState({ wave: 1, tick: 80, players: { p1: makePlayer() } })
+    const first = { ...alive, tick: 81, score: 10, players: { p1: makePlayer({ kills: 1 }) } }
+    setConnection({ prevState: alive, serverState: first, playerId: 'p1' })
+    navigateToRoom()
+    const view = render(<App />)
+    playSpy.mockClear()
+    const hit: GameState = {
+      ...first,
+      players: { p1: makePlayer({ kills: 2 }) },
+      wave: 2,
+      status: 'wipe_exit',
+      score: 20,
+      tick: 84,
+      wipeTicksRemaining: 45,
+      finalHit: { id: 'last', x: 79, y: 10, tick: 84 },
+    }
+    setConnection({ prevState: first, serverState: hit, playerId: 'p1' })
+    view.rerender(<App />)
+    expect(playSpy.mock.calls).toEqual([
+      ['final_hit', { panX: 0.1875 }],
+      ['kill_streak_2', { panX: 0.375 }],
+    ])
+    playSpy.mockClear()
+    setConnection({ prevState: hit, serverState: { ...hit, tick: 90, wipeTicksRemaining: 39 }, playerId: 'p1' })
+    view.rerender(<App />)
+    expect(playSpy).toHaveBeenCalledExactlyOnceWith('wave_complete')
+  })
+
   it('keeps the music when the style changes, and stops it first when the match ends', () => {
     const playing = makeState({ players: { p1: makePlayer() } })
     setConnection({ serverState: playing, playerId: 'p1' })

@@ -19,6 +19,7 @@ test('chapter cues and the last stand loop render once as playable mono PCM', ()
     'intercept',
     'rescue',
     'armour_hit',
+    'final_hit',
     'alien_step',
     'last_stand',
   ] as const) {

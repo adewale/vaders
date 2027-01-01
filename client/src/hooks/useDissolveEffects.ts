@@ -54,7 +54,7 @@ export function useDissolveEffects(
       const aliens = getAliens(prevState.entities)
       const alien = aliens.find((a) => a.id === data.alienId)
       // Only dissolve top-row aliens (squid type)
-      if (alien && alien.type === 'squid') {
+      if (alien && alien.type === 'squid' && state.finalHit?.id !== alien.id) {
         const color = COLORS.alien[alien.type] ?? '#ffffff'
         system.spawn(alien.x, alien.y, SPRITE_SIZE.alien.width, SPRITE_SIZE.alien.height, color, 'dissolve')
       }
@@ -80,7 +80,7 @@ export function useDissolveEffects(
         )
       }
     }
-  }, [lastEvent, prevState, state.players])
+  }, [lastEvent, prevState, state.players, state.finalHit])
 
   // Handle barrier damage via state diffing
   const prevBarriersRef = useRef<string | null>(null)
@@ -122,6 +122,8 @@ export function useDissolveEffects(
     if (!prevState) return
     const system = systemRef.current!
 
+    // The wipe clears any passing saucer along with the rest of the board.
+    if (state.finalHit) return
     const prevUfos = getUFOs(prevState.entities)
     const currentUfos = getUFOs(state.entities)
 
@@ -147,7 +149,7 @@ export function useDissolveEffects(
         )
       }
     }
-  }, [state.entities, prevState])
+  }, [state.entities, prevState, state.finalHit])
 
   // Animation loop — runs continuously but early-outs avoid React re-renders
   // when idle. The setInterval cost (~70ms) is negligible; the savings come from

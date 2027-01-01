@@ -17,6 +17,9 @@ export type SoundName = SoundEvent | 'alien_step'
 export const SOUND_FILES: Record<SoundName, string> = {
   shoot: join(__dirname, '../../sounds/shoot.wav'),
   alien_killed: join(__dirname, '../../sounds/alien_killed.wav'),
+  get final_hit() {
+    return chapterAudioPath('final_hit')
+  },
   player_died: join(__dirname, '../../sounds/player_died.wav'),
   wave_complete: join(__dirname, '../../sounds/wave_complete.wav'),
   game_over: join(__dirname, '../../sounds/game_over.wav'),
@@ -52,6 +55,7 @@ export const SOUND_FILES: Record<SoundName, string> = {
 export const BELL_PATTERNS: Record<SoundName, number> = {
   shoot: 1,
   alien_killed: 1,
+  final_hit: 1,
   player_died: 3,
   wave_complete: 2,
   game_over: 4,

@@ -19,7 +19,8 @@ import { useTerminalSize } from '../hooks/useTerminalSize'
 import { useInterpolation } from '../hooks/useInterpolation'
 import { useDissolveEffects } from '../hooks/useDissolveEffects'
 import { isReduceMotionEnabled, useDamageFeedback } from '../hooks/useDamageFeedback'
-import { waveClearFrame } from '../../../client-core/src/animation/waveTheme'
+import { clearCountdown, displayedWave, waveClearFrame } from '../../../client-core/src/animation/waveTheme'
+import { finalHitCells, finalHitFrame } from '../../../client-core/src/animation/finalHit'
 import { useStarfield } from '../hooks/useStarfield'
 import { starX } from '../animation/starfield'
 import { armourGlint, chargingSalvo } from '../../../client-core/src/animation/encounters'
@@ -126,8 +127,11 @@ export function GameScreen({
   const motionTick = reducedMotion ? 0 : state.tick
   const pose = formationPose(aliens, motionTick)
   const salvo = chargingSalvo(state)
-  const starCells = getStarCells(motionTick, wave)
-  const clear = status === 'wipe_exit' ? waveClearFrame(wave, state.wipeTicksRemaining, reducedMotion) : null
+  const visibleWave = displayedWave(state)
+  const starCells = getStarCells(motionTick, visibleWave)
+  const hit = finalHitFrame(state, reducedMotion)
+  const salute = clearCountdown(state)
+  const clear = salute === null ? null : waveClearFrame(wave, salute, reducedMotion)
   const award = clear && (chapterBanner(state) || waveAward(state))
   const survivor = lastStand(state)
 
@@ -193,7 +197,7 @@ export function GameScreen({
           {MusicManager.getInstance().hasError() && <text fg={COLORS.ui.lives}>MUSIC ERR</text>}
           <box flexGrow={1} />
           <text fg={COLORS.ui.score}>SCORE:{score.toString().padStart(6, '0')}</text>
-          <text fg={COLORS.ui.wave}>WAVE:{wave}</text>
+          <text fg={COLORS.ui.wave}>WAVE:{visibleWave}</text>
           <text fg={COLORS.ui.lives}>
             LIVES {symbols.heart.repeat(myLives)}
             <span fg={COLORS.ui.label}>{symbols.heartEmpty.repeat(Math.max(0, maxLives - myLives))}</span>
@@ -291,6 +295,18 @@ export function GameScreen({
               ),
           )}
 
+          {hit &&
+            finalHitCells(hit, caps.supportsTrueColor ? hit.color : '#ffff00').map((cell) => (
+              <text
+                key={cell.key}
+                position="absolute"
+                left={cell.x}
+                top={cell.y}
+                fg={convertColorForTerminal(cell.color, caps)}
+              >
+                <b>{cell.text}</b>
+              </text>
+            ))}
           {clear?.sparks.map((spark) => (
             <text
               key={`wave-${spark.id}`}

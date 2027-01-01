@@ -22,6 +22,7 @@ import { createHeldKeysTracker } from '../../client-core/src/input/heldKeys'
 import { shotGateTimingFromConfig } from '../../client-core/src/input/shotGate'
 import { useGun } from '../../client-core/src/input/useGun'
 import { fleetRush } from '../../shared/chapter'
+import { LAYOUT, STANDARD_WIDTH } from '../../shared/types'
 import { isTeamGame } from '../../shared/team'
 import { WebInputAdapter } from './adapters/WebInputAdapter'
 import { WebAudioAdapter } from './adapters/WebAudioAdapter'
@@ -582,7 +583,10 @@ function GameContainer({
     // alien that disappeared between prev and current state. Mapping:
     // x ∈ [0, 120] → panX ∈ [-1, +1].
     let killedAlienPanX: number | null = null
-    if (prevState && triggers.sounds.includes('alien_killed')) {
+    if (serverState.finalHit && triggers.sounds.includes('final_hit')) {
+      const centre = serverState.finalHit.x + LAYOUT.ALIEN_WIDTH / 2
+      killedAlienPanX = (centre / STANDARD_WIDTH) * 2 - 1
+    } else if (prevState && triggers.sounds.includes('alien_killed')) {
       const currentAlienIds = new Set(serverState.entities.filter((e) => e.kind === 'alien').map((e) => e.id))
       const killed = prevState.entities.filter((e) => e.kind === 'alien' && !currentAlienIds.has(e.id))
       if (killed.length > 0) {
@@ -593,7 +597,10 @@ function GameContainer({
     }
 
     for (const sound of triggers.sounds) {
-      if (sound === 'alien_killed' && killedAlienPanX !== null) {
+      if (sound === 'final_hit' && killedAlienPanX !== null) {
+        // Keep the thump in both speakers even for a hit against a wall.
+        audio.play(sound, { panX: killedAlienPanX * 0.5 })
+      } else if (sound === 'alien_killed' && killedAlienPanX !== null) {
         audio.play(sound, { panX: killedAlienPanX })
       } else {
         audio.play(sound)

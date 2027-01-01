@@ -11,7 +11,14 @@ import {
 } from '../../../client-core/src/animation/gradient'
 import { StarfieldSystem, starX } from '../../../client-core/src/animation/starfield'
 import { WaveBorderAnimation } from '../../../client-core/src/animation/waveBorder'
-import { waveClearFrame, waveColors } from '../../../client-core/src/animation/waveTheme'
+import {
+  clearCountdown,
+  displayedWave,
+  IMPACT_TICKS,
+  waveClearFrame,
+  waveColors,
+} from '../../../client-core/src/animation/waveTheme'
+import { finalHitCells, finalHitFrame } from '../../../client-core/src/animation/finalHit'
 import { getUFOColor } from '../../../client-core/src/effects/colorCycling'
 import { getAnimationFrame } from '../../../client-core/src/sprites/bitmaps'
 import { ROLE_COLORS } from '../../../client-core/src/sprites/chapter'
@@ -755,6 +762,31 @@ const textShots = (glyphs: { player: string; alien: string }, whose: 'player' | 
 
 const shots: Graphic[] = [
   {
+    id: 'blast-final',
+    name: 'Last alien',
+    note: 'The last hit gets six ticks to itself before the fireworks and fanfare.',
+    views: [
+      ...both({
+        crop: [HOME * 8 + 28 - 180, row(ALIEN_ROW) + 16 - 180, 360, 360],
+        loop: 6 + IMPACT_TICKS,
+        pose: 9,
+        frame: (t) => (t < 6 ? moment(t, 1, entities(lastTarget)) : clearedFrame(t, 2)),
+      }),
+      terminal(
+        46,
+        23,
+        (screen, t) => {
+          if (t < 6) return screen.print(20, 11, alienFrame(lastTarget, 'a', false), COLORS.alien.squid)
+          const hit = finalHitFrame(clearedFrame(t, 2), false)!
+          for (const cell of finalHitCells(hit)) {
+            screen.print(cell.x - HOME + 20, cell.y - ALIEN_ROW + 11, [cell.text], cell.color)
+          }
+        },
+        { loop: 6 + IMPACT_TICKS, pose: 9 },
+      ),
+    ],
+  },
+  {
     id: 'shot-players',
     name: 'Player shots',
     note: 'One colour for each pilot in the browser. The terminal’s are all white.',
@@ -1085,15 +1117,25 @@ function terminalTitle(wave: number): View {
 }
 
 const { EXIT_TICKS, HOLD_TICKS, REVEAL_TICKS } = WIPE_TIMING
+const lastTarget = alien('squid', HOME, ALIEN_ROW)
+function clearedFrame(tick: number, wave: number): GameState {
+  const { id, x, y } = lastTarget
+  return moment(tick, wave, {
+    status: 'wipe_exit',
+    wipeTicksRemaining: EXIT_TICKS - (tick - 6),
+    finalHit: { id, x, y, tick: 6 },
+  })
+}
 /** From the last kill to the next wave's first moment. */
 function change(next: number) {
   const old = field(next - 1)
   const fresh = field(next)
   const cleared = { ...old, wave: next, entities: old.entities.filter((e) => e.kind !== 'alien') }
   return (tick: number): GameState => {
-    if (tick < 6) return { ...cleared, wave: next - 1, tick }
+    if (tick < 6) return { ...cleared, wave: next - 1, tick, entities: [...cleared.entities, lastTarget] }
     let t = tick - 6
-    if (t < EXIT_TICKS) return { ...cleared, tick, status: 'wipe_exit', wipeTicksRemaining: EXIT_TICKS - t }
+    if (t < EXIT_TICKS)
+      return { ...clearedFrame(tick, next), players: old.players, score: old.score, entities: cleared.entities }
     t -= EXIT_TICKS
     const wipe = { ...fresh, tick, wipeWaveNumber: next }
     if (t < HOLD_TICKS) return { ...wipe, status: 'wipe_hold', wipeTicksRemaining: HOLD_TICKS - t }
@@ -1105,12 +1147,18 @@ function change(next: number) {
 
 const nightSky = new StarfieldSystem({ width: 120, height: 34, density: 0.015, unicode: true })
 function clearText(screen: Screen, next: number, t: number) {
-  for (const s of nightSky.getCells(t, next)) screen.print(Math.floor(starX(s, t, 120)), s.y, [s.char], s.color)
+  const state = clearedFrame(t + 6, next)
+  for (const s of nightSky.getCells(t, displayedWave(state)))
+    screen.print(Math.floor(starX(s, t, 120)), s.y, [s.char], s.color)
   border(screen, COLORS.ui.border)
   for (const x of [23, 53, 83]) terminalBarrier(screen, worn(4), x, LAYOUT.BARRIER_Y - 2, SPRITES)
   drawShip(screen, 1, 57, LAYOUT.PLAYER_Y - 2)
   screen.print(60, LAYOUT.PLAYER_Y, ['^P1'], '#080d19', COLORS.player[1])
-  const clear = waveClearFrame(next, EXIT_TICKS - t, false)
+  const hit = finalHitFrame(state, false)
+  if (hit) for (const cell of finalHitCells(hit)) screen.print(cell.x, cell.y, [cell.text], cell.color)
+  const remaining = clearCountdown(state)
+  if (remaining === null) return
+  const clear = waveClearFrame(next, remaining, false)
   for (const spark of clear.sparks) {
     const char = spark.alpha < 0.5 ? '.' : spark.id % 2 === 0 ? '*' : '+'
     screen.print(Math.round(spark.x * 120), Math.round(spark.y * 34), [char], spark.color)
@@ -1535,6 +1583,7 @@ const HEARD: Record<string, SoundId[]> = {
   'shot-players': ['shoot'],
   'shot-fired': ['shoot'],
   'blast-alien': ['alien_killed'],
+  'blast-final': ['final_hit'],
   'blast-ship': ['player_died'],
   'message-captured': ['capture'],
   'message-rescued': ['rescue'],

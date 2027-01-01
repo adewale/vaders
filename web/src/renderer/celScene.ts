@@ -20,6 +20,7 @@ export type CelCommand = { type: 'cel' } & (
   | { kind: 'bunkers'; state: GameState }
   | { kind: 'bolt'; x: number; y: number; tint: string | null; heavy: boolean; small: boolean; tick: number }
   | { kind: 'burst'; x: number; y: number; progress: number; radius: number; seed: number; tint: string }
+  | { kind: 'glint'; x: number; y: number; size: number; color: string }
   | { kind: 'beam'; x: number; y: number; width: number; height: number; tick: number }
   | { kind: 'wake'; x: number; y: number; tilt: number; tint: string; returning: boolean }
   | { kind: 'thrusters'; x: number; y: number; tick: number; tint: string; firing: boolean; bank: number }
@@ -180,6 +181,9 @@ export function paintCel(ctx: CanvasRenderingContext2D, c: CelCommand) {
       break
     case 'announce':
       drawCelAnnouncement(ctx, c.wave, c.tick, c.small, c.away, c.reduced)
+      break
+    case 'glint':
+      spark(ctx, c.x, c.y, c.size, c.color)
       break
     case 'clear':
       drawClear(ctx, c.wave, c.remaining, c.reduced)
