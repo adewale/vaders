@@ -1,0 +1,43 @@
+{
+  "base": "91e10fa79fe2a98a41a83b87f4b1faedecff20bb",
+  "head": "d82a171dad8d9c113356c271818f9d503eb9fdfe",
+  "input": {
+    "file": "fixture.json",
+    "sha256": "a559b47cb3afe3820bf02369e8b18149def6d686ef84eece895da32b56837515"
+  },
+  "generator": {
+    "runtime": "Bun 1.4.2 on Linux",
+    "browser": "Chromium 156.0.8078.79 via Playwright",
+    "terminal": "OpenTUI 0.1.74",
+    "assembly": "FFmpeg 7.1.5"
+  },
+  "capture": "Drive both browser clients and OpenTUI from the Worker reducer. Capture the browser board bounds with DOM awards and draw the glyphs and foreground colours from the 120 by 36 OpenTUI buffer in DejaVu Sans Mono. Scale the terminal surface to 960 by 576 and stack below the two browser frames.",
+  "timing": "Shot at 109, hit at 126, stills at tick 129. The video replays the head sequence three times at 30 ticks per second with isolated game effects and music muted.",
+  "checks": {
+    "score": 1150,
+    "status": "wipe_exit",
+    "baseWave": [
+      1,
+      2,
+      2
+    ],
+    "headWave": [
+      1,
+      1,
+      1
+    ],
+    "headAwardTick": 132,
+    "regressions": "GameScreen.render-check.tsx, celScene.test.ts and triggers.test.ts each failed at base and passed at head."
+  },
+  "outputs": {
+    "before.png": {
+      "sha256": "1da20ae41f6d58520b61cf22c71a5315ae344f3ab0f31a7974be3023cfd1c32b"
+    },
+    "after.png": {
+      "sha256": "fde5313a6537fa94ea3f4a84d518dd2a4fd5aa4ecefc9dcdfaf388bf29ac0b73"
+    },
+    "replay.mp4": {
+      "sha256": "1361ac81b3dc320597a345b9cebc7677892b4ee1db6c868eceb3fc0038dff1fc"
+    }
+  }
+}

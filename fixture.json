@@ -1,0 +1,43 @@
+{
+  "name": "wave-one-terminal-finisher",
+  "initialState": "worker/src/sim/runner.ts buildInitialSimState(DEFAULT_DIFFICULTY, 3, 109)",
+  "alienShootingDisabled": true,
+  "advanceTicks": 96,
+  "retain": "All barriers and the first alien from getAliens(state.entities)",
+  "alien": {
+    "x": 75,
+    "y": 11
+  },
+  "player": "bot-3",
+  "playerX": 82,
+  "playerName": "Terminal",
+  "score": 1120,
+  "inputs": [
+    {
+      "tick": 109,
+      "type": "PLAYER_SHOOT",
+      "playerId": "bot-3"
+    }
+  ],
+  "sync": "Full join followed by packSync(compactSync(state)) after every tick and shot",
+  "frame": 129,
+  "viewports": {
+    "web": [
+      960,
+      656
+    ],
+    "board": [
+      960,
+      576
+    ],
+    "terminal": [
+      120,
+      36
+    ]
+  },
+  "rows": [
+    "Cel as player 1",
+    "Classic as player 2",
+    "OpenTUI as player 3"
+  ]
+}
