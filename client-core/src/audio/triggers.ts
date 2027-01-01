@@ -1,6 +1,7 @@
 // Platform-agnostic audio trigger detection from consecutive server snapshots.
 import { ARMOUR_HIT_TICKS, chapterWave, lastStand } from '../../../shared/chapter'
 import type { AlienEntity, GameState } from '../../../shared/types'
+import { inFinalImpact } from '../animation/waveTheme'
 import type { ChapterEffect, MusicTrack } from './chapter'
 
 export type SoundEvent =
@@ -124,16 +125,20 @@ export function detectAudioTriggers(
 
   if (playing || currentState.status === 'wipe_exit') chapterSounds(prevState, currentState, result.sounds)
 
-  // Let the co-op cues replace the generic kill or wave-clear chime.
-  if (
-    currentState.score > prevState.score &&
-    !result.sounds.includes('intercept') &&
-    !result.sounds.includes('rescue')
-  ) {
-    result.sounds.push('alien_killed')
+  // Co-op cues take priority. The impact and fanfare use the title's clock
+  // so a missed sync can't stack both sounds or schedule a late replay.
+  const rescue = result.sounds.includes('rescue')
+  const impact = inFinalImpact(currentState)
+  if (!rescue && !result.sounds.includes('intercept')) {
+    const hit = currentState.finalHit
+    if (impact && hit && hit.tick > prevState.tick) result.sounds.push('final_hit')
+    else if (!hit && currentState.score > prevState.score) result.sounds.push('alien_killed')
   }
 
-  if (currentState.wave > prevState.wave && prevState.wave > 0 && !result.sounds.includes('rescue')) {
+  const afterImpact =
+    prevState.status === 'wipe_exit' && inFinalImpact(prevState) && currentState.status === 'wipe_exit' && !impact
+  const advanced = currentState.wave > prevState.wave && !impact
+  if ((advanced || afterImpact) && prevState.wave > 0 && !rescue && currentState.chapter?.notice?.kind !== 'save') {
     result.sounds.push('wave_complete')
   }
 

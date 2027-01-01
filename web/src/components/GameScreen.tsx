@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Reac
 import type { GameState } from '../../../shared/types'
 import { chapterBanner } from '../../../shared/chapter'
 import { waveAward } from '../../../shared/team'
+import { clearCountdown } from '../../../client-core/src/animation/waveTheme'
 import { buildDrawCommands, executeDrawCommands, resetEffects, setReduceMotion } from '../renderer/canvasRenderer'
 import { createFramePacer } from '../renderer/framePacer'
 import doubleActors from '../../../art/cel/actors-double.webp'
@@ -193,7 +194,7 @@ export function GameScreen({
   const banner = chapterBanner(state)
   // A named save replaces the generic award. Older snapshots still carry
   // the original team award, including perfect waves.
-  const award = state.status === 'wipe_exit' ? banner || waveAward(state) : ''
+  const award = clearCountdown(state) !== null ? banner || waveAward(state) : ''
   const message = state.status === 'playing' ? banner : ''
   const notice = state.chapter?.notice
   const callout = (

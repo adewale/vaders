@@ -144,6 +144,36 @@ test('only a real last stand changes tracks, returning to normal on the clear an
   })
 })
 
+test('the last hit and fanfare are separate beats, even across missed and repeated syncs', () => {
+  const exit = (age: number): GameState => ({
+    ...state,
+    status: 'wipe_exit',
+    wave: 8,
+    score: 100,
+    tick: 101 + age,
+    wipeTicksRemaining: 45 - age,
+    finalHit: { id: 'last', x: 26, y: 19, tick: 101 },
+  })
+  const sounds = (prev: GameState | null, next: GameState) => detectAudioTriggers(prev, next, null).sounds
+  expect(sounds(state, exit(0))).toEqual(['final_hit'])
+  expect(sounds(state, exit(3))).toEqual(['final_hit'])
+  expect(sounds(null, exit(1))).toEqual([])
+  expect(sounds(exit(0), exit(5))).toEqual([])
+  expect(sounds(exit(5), exit(6))).toEqual(['wave_complete'])
+  expect(sounds(exit(1), exit(8))).toEqual(['wave_complete'])
+  expect(sounds(exit(8), exit(8))).toEqual([])
+  expect(sounds(state, exit(10))).toEqual(['wave_complete'])
+  // A pilot already on the way down holds the wave open, even if someone
+  // else takes the last shot. Landing must not replay the hit.
+  const landing = { ...exit(0), status: 'playing' as const, wave: 7, wipeTicksRemaining: null }
+  expect(sounds({ ...state, wave: 7 }, landing)).toEqual(['final_hit'])
+  expect(sounds(landing, { ...exit(0), tick: 122 })).toEqual(['wave_complete'])
+  expect(sounds(state, { ...exit(0), finalHit: undefined })).toEqual(['alien_killed', 'wave_complete'])
+  const save = { ...exit(6), chapter: { started: 0, notice: { kind: 'save' as const, text: 'saved', until: 161 } } }
+  expect(sounds(state, { ...exit(0), chapter: save.chapter })).toEqual(['rescue'])
+  expect(sounds({ ...exit(0), chapter: save.chapter }, save)).toEqual([])
+})
+
 test('armour knocks once per fresh hit update, including a missed tick but never on join', () => {
   const before = { ...state, wave: 8, chapter: { started: 1 } }
   const hit: GameState = {

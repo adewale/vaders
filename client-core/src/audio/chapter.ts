@@ -33,6 +33,15 @@ function synth(seconds: number) {
 }
 
 const effects = {
+  final_hit() {
+    // A short crack and a descending thump. Leave room for the streak
+    // note above it and finish before the wave fanfare starts.
+    const { samples, note } = synth(0.185)
+    note(0, 0.052, 1480, 0.25, 170)
+    note(0, 0.14, 258, 0.38, 65)
+    note(0.008, 0.177, 136, 0.42, 46, 'sine')
+    return samples
+  },
   dive_warning() {
     // Two short falling sirens, the second dropping well below the first.
     const { samples, note } = synth(0.36)

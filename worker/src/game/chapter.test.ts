@@ -229,6 +229,7 @@ describe('first invasion', () => {
     const splitter = getAliens(state.entities).find((a) => a.role === 'splitter')!
     state.entities = [splitter]
     const next = strike(state, splitter)
+    expect(next.finalHit).toBeUndefined()
     expect(next.status).toBe('playing')
     const shards = getAliens(next.entities)
     expect(shards.map((a) => a.role)).toEqual(['shard', 'shard'])
@@ -320,11 +321,13 @@ describe('first invasion', () => {
     for (let i = 10; i > 0; i--) {
       state = strike(state, getAliens(state.entities)[0])
       expect(getAliens(state.entities)[0]).toMatchObject({ hp: i, hitTick: state.tick })
+      expect(state.finalHit).toBeUndefined()
       expect(snapshot(state)).toStrictEqual(state)
       expect(state.score).toBe(0)
     }
     const clear = strike(state, getAliens(state.entities)[0])
     expect(clear).toMatchObject({ score: 500, wave: 9, status: 'wipe_exit' })
+    expect(clear.finalHit?.id).toBe(core.id)
     expect(clear.players['bot-1'].kills).toBe(1)
   })
 })
@@ -352,11 +355,14 @@ describe('abduction', () => {
     const captor = getAliens(state.entities).find((a) => a.captive)!
     state.entities = [captor]
     state = strike(state, captor, 'bot-2')
+    const impact = state.finalHit
+    expect(impact).toMatchObject({ id: captor.id, tick: state.tick })
     expect(chapterBanner(state)).toBe('P2 RESCUED P1')
     expect(state.players['bot-1'].rescueY).toBeDefined()
     expect(state.players['bot-2'].rescues).toBe(1)
     state = ticks(state, state.players['bot-1'].respawnAtTick! - state.tick)
     expect(state).toMatchObject({ wave: 8, status: 'wipe_exit' })
+    expect(state.finalHit).toEqual(impact)
     expect(state.players['bot-1']).toMatchObject({ alive: true, lives: 4 })
     expect(state.teamStats?.lastPlayerSaves).toBe(0)
   })

@@ -1,5 +1,7 @@
 // A name for everything inside a game or a screen, and where it is, so a link can point to it.
 import { LOCK_Y } from '../../../../client-core/src/animation/encounters'
+import { clearCountdown } from '../../../../client-core/src/animation/waveTheme'
+import { finalHitFrame } from '../../../../client-core/src/animation/finalHit'
 import { chapterComplete, chapterWave, clearTitle, diveLock, waveTitle } from '../../../../shared/chapter'
 import { type AlienEntity, type GameState, HITBOX, LAYOUT } from '../../../../shared/types'
 import { isCannonShot } from '../../renderer/canvasRenderer'
@@ -158,7 +160,7 @@ export function matchParts(state: GameState, { before, look = 'cel', small = fal
       return [{ ...titleEntry(state.wave), box: box ?? [width / 6, 9, (width * 2) / 3, 16], aside: true }]
     }
     found.push(...scoreLine(state, look, small))
-    if (state.status === 'wipe_exit') {
+    if (clearCountdown(state) !== null) {
       const box = bannerBox(clearTitle(state.wave), look, look === 'cel' ? 270 : 288, look === 'cel' ? 62 : 34)
       found.push({ ...clearEntry(state.wave), box, aside: true })
     }
@@ -224,8 +226,13 @@ export function matchParts(state: GameState, { before, look = 'cel', small = fal
       })
     }
   }
+  if (state.finalHit && finalHitFrame(state, false)) {
+    const { x, y, id } = state.finalHit
+    found.push({ name: 'Last alien', of: 'blast-final', key: `blast ${id}`, box: [x, y, wide, high] })
+  }
   for (const e of before?.entities ?? []) {
     if (here.has(e.id) || !('alive' in e) || !e.alive) continue
+    if (state.finalHit && (e.kind === 'ufo' || e.id === state.finalHit.id)) continue
     // A saucer that reached the far side has only left.
     if (e.kind === 'ufo' && (e.x < 2 || e.x > width - HITBOX.UFO_WIDTH - 2)) continue
     const role = e.kind === 'alien' ? e.role : undefined

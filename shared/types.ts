@@ -741,6 +741,8 @@ export interface GameState {
   // Wipe state: server-controlled transition timing
   wipeTicksRemaining: number | null // Countdown for current wipe phase
   wipeWaveNumber: number | null // Wave number to display during wipe
+  // Top-left of the last alien at collision, even if a rescue delays wipe_exit.
+  finalHit?: { id: string; x: number; y: number; tick: number }
 
   // Debug flag: completely disable alien shooting
   alienShootingDisabled: boolean

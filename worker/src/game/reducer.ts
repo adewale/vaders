@@ -437,6 +437,7 @@ function wipeTickReducer(state: GameState): ReducerResult {
           // Exit complete → hold with wave title
           next.status = 'wipe_hold'
           delete next.chapter
+          delete next.finalHit
           // Each chapter starts with fresh cover. Without it, a long match
           // is fought in the open from the first flagship onwards.
           if (chapterComplete(next.wave) && next.difficulty.arc?.repairShelters) {
@@ -665,6 +666,7 @@ function tickReducer(state: GameState): ReducerResult {
 
   // Bullet-alien collisions
   let lastAlienHitBy: string | null = null
+  let lastKilled: AlienEntity | undefined
   for (const bullet of bullets) {
     if (bullet.dy !== -1) continue // Only player bullets hit aliens
     const alien = shotTarget(bullet, aliens, !!next.chapter)
@@ -683,6 +685,7 @@ function tickReducer(state: GameState): ReducerResult {
       continue
     }
     alien.alive = false
+    lastKilled = alien
     lastAlienHitBy = bullet.ownerId
     const points = alien.points + onDestroyed(next, alien, shooter, aliens)
     next.score += points
@@ -901,6 +904,12 @@ function tickReducer(state: GameState): ReducerResult {
   // A final hit still scores, but a team with no respawns cannot advance.
   // If a captor was the last kill, let its prisoner land before the wipe.
   const rescuing = Object.values(next.players).some((p) => p.rescueY != null)
+  // Shots can land together after a formation step. Remember the last
+  // lethal collision only once, even when we wait for a rescue to land.
+  if (lastKilled && allAliensKilled && !allPlayersOutOfLives) {
+    const { id, x, y } = lastKilled
+    next.finalHit = { id, x, y, tick: next.tick }
+  }
   if (allAliensKilled && rescuing) {
     // Do not leave enemy shots live on an already-cleared board during
     // the short descent, or an ally can die solely because of a rescue.

@@ -3,6 +3,7 @@ import '../../touch.css'
 import '../../cel.css'
 import { createRoot } from 'react-dom/client'
 import { compactSync, packSync } from '../../../../shared/sync'
+import { displayedWave } from '../../../../client-core/src/animation/waveTheme'
 import { DEFAULT_CONFIG, DEFAULT_DIFFICULTY, type GameState, LAYOUT } from '../../../../shared/types'
 import { chapterWave, fleetRush } from '../../../../shared/chapter'
 import { getScaledConfig } from '../../../../worker/src/game/scaling'
@@ -226,8 +227,7 @@ function report() {
   tell({
     report: {
       status: state.status,
-      // The rules move on to the next wave as soon as one is cleared. The screen hasn't yet.
-      wave: state.status === 'wipe_exit' ? state.wave - 1 : state.wave,
+      wave: displayedWave(state),
       aliens: state.entities.filter((e) => e.kind === 'alien').length,
       march: state.status === 'playing' && chapterWave(state.wave) !== 6 ? scaled.alienMoveIntervalTicks : undefined,
       shots: state.entities.filter((e) => e.kind === 'bullet' && e.dy === 1).length,

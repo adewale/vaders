@@ -75,6 +75,13 @@ export const SOUNDS: { title: string; list: Sound[] }[] = [
         when: 'A shot kills an alien. The pitch varies here too.',
       },
       {
+        id: 'final_hit',
+        name: 'Last alien',
+        words: 'final kill explosion',
+        when: 'The last alien bursts. A low thump leaves the quick kill note audible above it.',
+        shared: true,
+      },
+      {
         id: 'kill_streak',
         words: 'combo streak rising pitch bell scale notes lowest highest',
         name: 'Quick kill',
@@ -114,7 +121,7 @@ export const SOUNDS: { title: string; list: Sound[] }[] = [
     list: [
       { id: 'countdown_tick', name: 'Countdown tick', when: 'Once, as the match counts down to the first wave.' },
       { id: 'game_start', words: 'begin', name: 'Game start', when: 'Wave 1 begins.' },
-      { id: 'wave_complete', name: 'Wave cleared', when: 'The last alien of a wave is gone.' },
+      { id: 'wave_complete', name: 'Wave cleared', when: 'The fireworks start after the last hit and any rescue.' },
       { id: 'game_over', name: 'Game over', when: 'The match ends.' },
       { id: 'menu_navigate', name: 'Menu move', when: 'You move between menu items.', shared: true },
       { id: 'menu_select', name: 'Menu select', when: 'You choose a menu item.', shared: true },

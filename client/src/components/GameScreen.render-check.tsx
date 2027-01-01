@@ -366,3 +366,34 @@ test('the terminal shows a wave clear only during the exit, including with reduc
     expect(active.join('')).not.toContain('WAVE CLEARED!')
   })
 })
+
+test('the last hit blooms on the alien before the title, without clipping the border or pilot tags', async () => {
+  await withScreen(async (render) => {
+    const state = {
+      ...game(60),
+      status: 'wipe_exit' as const,
+      tick: 120,
+      wave: 2,
+      entities: [],
+      wipeTicksRemaining: 45,
+      finalHit: { id: 'last', x: 52, y: 16, tick: 120 },
+    }
+    const impact = await render(state)
+    expect(impact[0]).toContain('WAVE:1')
+    expect(impact[18].slice(52, 59)).toBe('-=*#*=-')
+    expect(impact.join('')).not.toContain('WAVE CLEARED!')
+    const nearWall = await render({
+      ...state,
+      tick: 123,
+      wipeTicksRemaining: 42,
+      finalHit: { ...state.finalHit, x: 2, y: 28 },
+    })
+    expect(nearWall[30].slice(2, 9)).toBe('-=*#*=-')
+    expect(nearWall[30][0]).toBe(impact[30][0])
+    expect(nearWall[34]).toContain('^P2')
+    const title = await render({ ...state, tick: 126, wipeTicksRemaining: 39 })
+    expect(title[18]).toContain('WAVE CLEARED!')
+    const after = await render({ ...state, tick: 141, wipeTicksRemaining: 24 })
+    expect(after.join('')).not.toContain('-=*#*=-')
+  })
+})

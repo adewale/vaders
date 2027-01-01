@@ -250,3 +250,61 @@ it('shares the top hull between ships parked together, but not with one flying t
   expect(crews([20, 40, 40, 80], [20, 40, 40, 80])).toEqual([0, 0, 0, 2])
   expect(crews([20, 40, 40, 80], [20, 39, 41, 80])).toEqual([0, 0, 0, 0])
 })
+
+it('replaces the ordinary kill with one anchored impact in either style, even without the previous frame', () => {
+  const [alien] = createAlienFormation(1, 1)
+  const before = coopState(2, {
+    tick: 70,
+    entities: [alien, { kind: 'ufo', id: 'passing', x: 10, y: 1, direction: 1, alive: true, points: 100 }],
+  })
+  const hit = { id: alien.id, x: 34, y: 14, tick: 71 }
+  const exit = coopState(2, {
+    status: 'wipe_exit',
+    wave: 2,
+    wipeTicksRemaining: 45,
+    tick: 71,
+    finalHit: hit,
+    entities: [],
+  })
+  for (const style of ['classic', 'cel'] as const) {
+    resetEffects()
+    setReduceMotion(false)
+    const frame = (age: number) =>
+      buildDrawCommands(
+        { ...exit, tick: 71 + age, wipeTicksRemaining: 45 - age },
+        null,
+        age ? null : before,
+        0.45,
+        0.5,
+        style,
+      )
+    const kinds = (n: number) => frame(n).flatMap((c) => ('kind' in c ? [c.kind] : []))
+    const first = frame(0)
+    if (style === 'classic') expect(first).toContainEqual(expect.objectContaining({ kind: 'hud-wave', text: 'WAVE 1' }))
+    else expect(first[1]).toMatchObject({ kind: 'sky', wave: 1 })
+    const ring = first.find((c) => c.type === 'radial' && c.kind === 'final-hit-ring')
+    expect(ring).toMatchObject({ cx: 37.5 * CELL_W, cy: 15 * CELL_H })
+    expect(first.filter((c) => c.type === 'cel' && c.kind === 'burst')).toHaveLength(style === 'cel' ? 1 : 0)
+    if (style === 'cel') expect(first).toContainEqual(expect.objectContaining({ kind: 'burst', radius: 140 }))
+    else expect(kinds(3)).toContain('explosion-debris')
+    const title = style === 'cel' ? 'clear' : 'wave-flash-cleared'
+    const ringAt = (n: number) => frame(n).find((c) => c.type === 'radial' && c.kind === 'final-hit-ring')
+    const inFlight = ringAt(3)
+    expect(inFlight).toBeDefined()
+    for (const sync of [compactSync(exit), packSync(compactSync(exit))]) {
+      resetEffects()
+      const joined = decodeCompactSync(JSON.parse(JSON.stringify(sync)), exit)
+      const frame = buildDrawCommands({ ...joined, tick: 74, wipeTicksRemaining: 42 }, null, null, 1, 0.5, style)
+      expect(frame.find((c) => c.type === 'radial' && c.kind === 'final-hit-ring')).toEqual(inFlight)
+    }
+    expect(kinds(3)).not.toContain(title)
+    expect(kinds(6)).toContain(title)
+    expect(kinds(20)).not.toContain('final-hit-ring')
+    resetEffects()
+    setReduceMotion(true)
+    const still = kinds(1)
+    expect(still).toContain('final-hit-core')
+    for (const k of ['burst', 'final-hit-ring', 'final-hit-spark', 'glint']) expect(still).not.toContain(k)
+    expect(kinds(6)).toContain(title)
+  }
+})

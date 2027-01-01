@@ -1,4 +1,5 @@
 import { type GameState, getUFOs, LAYOUT, type Player, type PlayerSlot, STANDARD_WIDTH } from '../../../shared/types'
+import { displayedWave } from '../../../client-core/src/animation/waveTheme'
 import { artwork, CEL_CHIPS as chips, drawCelLogo, INK, label, paint, spark, WHITE, YELLOW } from './celHudArt'
 
 export { drawCelLogo }
@@ -101,12 +102,6 @@ function playerStats(
     })
     health(ctx, player.lives, max, x - 24, 37, 22, false)
   }
-}
-
-// During the victory card the server has advanced already, but the sky and
-// ships still belong to the wave that just ended.
-export function displayedWave(state: GameState) {
-  return Math.max(1, state.wave - Number(state.status === 'wipe_exit'))
 }
 
 /** On a phone the saucer flies through the score line. Whatever it passes steps back. */

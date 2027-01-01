@@ -237,7 +237,18 @@ picture is old. The address of a room holds what you set up there, so you can sh
 
 ### Cross-frontend multiplayer test
 
-Start a local worker, start the web dev server against it, then join from the TUI:
+Run the mixed-room check with Bun and Playwright Chromium installed.
+It starts a local worker, seats Cel, Classic and OpenTUI together, then checks
+movement, shooting, a terminal kill, reconnection, results and a rematch vote.
+
+```bash
+cd web
+npx playwright test cross-play.spec.ts --project=chromium
+VADERS_ASCII=1 npx playwright test cross-play.spec.ts --project=chromium
+```
+
+To play the same setup manually, start a local worker and the web dev server,
+create a room in the browser, then join from the terminal with that room code.
 
 ```bash
 # Terminal 1 — worker

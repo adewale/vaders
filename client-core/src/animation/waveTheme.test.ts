@@ -1,9 +1,34 @@
 import { describe, expect, test } from 'bun:test'
 import { WIPE_TIMING } from '../../../shared/types'
 import { StarfieldSystem } from './starfield'
-import { WAVE_COLORS, waveClearFrame, waveColors } from './waveTheme'
+import { createDefaultGameState } from '../../../shared/state-defaults'
+import { finalHitFrame } from './finalHit'
+import { clearCountdown, WAVE_COLORS, waveClearFrame, waveColors } from './waveTheme'
 
 describe('wave colours and clear', () => {
+  test('the impact leads the salute without extending the wipe or restarting after a rescue', () => {
+    const hit = { id: 'last', x: 33, y: 10, tick: 70 }
+    const exit = (age: number) => ({
+      ...createDefaultGameState('MIX123'),
+      status: 'wipe_exit' as const,
+      wave: 9,
+      finalHit: hit,
+      tick: hit.tick + age,
+      wipeTicksRemaining: WIPE_TIMING.EXIT_TICKS - age,
+    })
+    const frame = finalHitFrame(exit(0), false)!
+    expect(frame).toMatchObject({ x: 36.5, y: 11, color: waveColors(8)[1] })
+    expect(finalHitFrame(exit(0), false, 0.5)!.radius).toBeGreaterThan(frame.radius)
+    expect(finalHitFrame(exit(5), true)).toEqual(finalHitFrame(exit(0), true))
+    expect(finalHitFrame(exit(6), true)).toBeNull()
+    expect(clearCountdown(exit(5))).toBeNull()
+    expect(clearCountdown(exit(6))).toBe(WIPE_TIMING.EXIT_TICKS)
+    expect(clearCountdown(exit(WIPE_TIMING.EXIT_TICKS))).toBe(0)
+    const rescued = { ...exit(0), tick: hit.tick + 24 }
+    expect(clearCountdown(rescued)).toBe(WIPE_TIMING.EXIT_TICKS)
+    expect(finalHitFrame(rescued, false)).toBeNull()
+    expect(finalHitFrame({ ...exit(0), status: 'playing', wave: 8 }, false)).toEqual(frame)
+  })
   test('the eight tints cycle without displacing stars or dropping the slow-tick cache', () => {
     const stars = new StarfieldSystem()
     const palettes = new Set<string>()

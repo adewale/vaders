@@ -1,5 +1,5 @@
 import { chapterComplete } from '../../../shared/chapter'
-import { WIPE_TIMING } from '../../../shared/types'
+import { type GameState, WIPE_TIMING } from '../../../shared/types'
 
 /** Per-wave rainbow color palette. Each entry is [borderColor, rippleColor]. */
 export const WAVE_COLORS: readonly [string, string][] = [
@@ -16,6 +16,31 @@ export const WAVE_COLORS: readonly [string, string][] = [
 export function waveColors(wave: number): readonly [string, string] {
   const n = WAVE_COLORS.length
   return WAVE_COLORS[(((wave - 1) % n) + n) % n]
+}
+
+// During the victory card the server has advanced already, but the sky and
+// ships still belong to the wave that just ended.
+export function displayedWave(state: GameState) {
+  return Math.max(1, state.wave - Number(state.status === 'wipe_exit'))
+}
+
+// Give the impact six ticks alone. Fit the whole salute into the remaining
+// exit, crediting any time already spent waiting for a rescued pilot to land.
+export const IMPACT_TICKS = 6
+
+export function inFinalImpact(state: GameState) {
+  const hit = state.finalHit
+  return !!hit && (state.status === 'playing' || state.status === 'wipe_exit') && state.tick - hit.tick < IMPACT_TICKS
+}
+
+export function clearCountdown(state: GameState): number | null {
+  if (state.status !== 'wipe_exit' || inFinalImpact(state)) return null
+  const total = WIPE_TIMING.EXIT_TICKS
+  const remaining = state.wipeTicksRemaining ?? total
+  if (!state.finalHit) return remaining
+  const exitStart = state.tick - (total - remaining)
+  const delay = Math.max(0, state.finalHit.tick + IMPACT_TICKS - exitStart)
+  return (remaining * total) / (total - delay)
 }
 
 interface Spark {

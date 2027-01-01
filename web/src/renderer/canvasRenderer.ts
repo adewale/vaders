@@ -19,7 +19,9 @@ import { PIXEL_ART, SPRITE_SIZE } from '../../../client-core/src/sprites/bitmaps
 import { chapterBitmap, ROLE_COLORS } from '../../../client-core/src/sprites/chapter'
 import { COLORS, GRADIENT_COLORS } from '../../../client-core/src/sprites/colors'
 import { getUFOColor } from '../../../client-core/src/effects/colorCycling'
-import { waveClearFrame, waveColors } from '../../../client-core/src/animation/waveTheme'
+import { finalHitFrame } from '../../../client-core/src/animation/finalHit'
+import { emitFinalHit } from './finalHit'
+import { clearCountdown, displayedWave, waveClearFrame, waveColors } from '../../../client-core/src/animation/waveTheme'
 import { StarfieldSystem, starX } from '../../../client-core/src/animation/starfield'
 import { armourGlint, chargingSalvo } from '../../../client-core/src/animation/encounters'
 import { formationPose, formationY } from '../../../client-core/src/animation/formation'
@@ -51,7 +53,6 @@ import {
   drawCelCrew,
   drawCelHalo,
 } from './celActors'
-import { displayedWave } from './celHud'
 import { type ArtStyle, type CelCommand, diveBank, paintCel } from './celScene'
 import { getSchemeOverride, getCurrentScheme } from './colorSchemes'
 import { FONT_HUD, FONT_DISPLAY, canvasFont, canvasFontBold } from '../typography'
@@ -413,6 +414,8 @@ const saucerWindows = [PIXEL_ART.ufo.a, PIXEL_ART.ufo.b].map((pose) =>
 )
 // (dissolveSystem removed — ExplosionSystem owns all death particles)
 const explosionSystem = new ExplosionSystem()
+// A clearing blast can cover several lanes. Draw it behind returning pilots.
+const finalBlast = new ExplosionSystem()
 const confettiSystem = new ConfettiSystem(
   { width: 120, height: 36 },
   { useAscii: true, particlesPerBurst: 30, maxParticles: 150 },
@@ -511,6 +514,7 @@ export function resetEffects(): void {
   confettiSystem.stop()
   // (legacy DissolveSystem removed from web renderer)
   explosionSystem.reset()
+  finalBlast.reset()
   barrierShimmers.clear()
 }
 
@@ -624,7 +628,7 @@ export function buildDrawCommands(
     // atmospheric background together (prevents cross-frontend drift).
     if (ENABLE_STARFIELD) {
       const starTick = reduceMotion ? 0 : state.tick
-      const stars = starfield.getCells(starTick, state.wave)
+      const stars = starfield.getCells(starTick, visibleWave)
       for (const star of stars) {
         const size = STAR_LAYER_SIZES[star.layer]
         commands.push({
@@ -726,7 +730,7 @@ export function buildDrawCommands(
     )
   }
 
-  if (cel && smallScreen) commands.push(celHudCommand(state, playerId, true))
+  if (cel && smallScreen && !state.finalHit) commands.push(celHudCommand(state, playerId, true))
 
   // 3. UFOs (alive only)
   const ufos = getUFOs(state.entities)
@@ -1107,6 +1111,34 @@ export function buildDrawCommands(
 
   // 6. Keep the local hull on top even when ships occupy the same cell.
   commands.push(...raiders)
+  const impact = state.finalHit
+  if (impact && (state.status === 'playing' || state.status === 'wipe_exit')) {
+    // The server owns the position and start tick. The last drawing supplies
+    // the hull colour and actual sprite pixels, even across missed updates.
+    if (!seenDeadAlienIds.has(impact.id)) {
+      seenDeadAlienIds.add(impact.id)
+      finalBlast.reset()
+      const source = since?.entities.find((a) => a.id === impact.id)
+      const { x, y, tick: at } = impact
+      const power = 2.8
+      const celRadius = 140
+      if (source?.kind === 'alien') {
+        const art = alienArt(source, previousAlienPose, at)
+        finalBlast.spawnAlien(x, y, art.pixels, art.gradientColors, at, power, { celRadius, tint: celHull(source) })
+      } else {
+        // A player rejoining mid-burst has no prior drawing to break apart.
+        finalBlast.spawn(x, y, LAYOUT.ALIEN_WIDTH, LAYOUT.ALIEN_HEIGHT, waveColors(visibleWave)[1], at, {
+          power,
+          celRadius,
+        })
+      }
+    }
+    const hit = finalHitFrame(state, reduceMotion, lerpT)
+    if (!reduceMotion || hit) {
+      commands.push(...finalBlast.getDrawCalls(reduceMotion ? impact.tick : tick + (lerpT ?? 0), reduceMotion, cel))
+    }
+    if (hit) emitFinalHit(commands, hit, cel, CELL_W, CELL_H)
+  }
   const playerEntries = Object.values(state.players)
   for (const player of playerEntries) {
     if (!player.alive && player.rescueY != null) {
@@ -1606,7 +1638,8 @@ export function buildDrawCommands(
       }
     }
     const currentAliveUfoIds = new Set(ufos.filter((u) => u.alive).map((u) => u.id))
-    for (const prevUfo of getUFOs(since.entities)) {
+    // A passing saucer disappears in the wipe without being shot.
+    for (const prevUfo of impact ? [] : getUFOs(since.entities)) {
       if (prevUfo.alive && !currentAliveUfoIds.has(prevUfo.id) && !seenDeadUfoIds.has(prevUfo.id)) {
         seenDeadUfoIds.add(prevUfo.id)
         explosionSystem.spawn(
@@ -1725,14 +1758,17 @@ export function buildDrawCommands(
   // The saucer flies at row 1. During a pass keep the HUD above its
   // windows (y=24), without moving the ship away from its hitbox.
   const overhead = ufos.some((u) => u.alive && u.y < LAYOUT.ALIEN_START_Y)
+  const salute = clearCountdown(state)
   if (cel) {
-    if (!smallScreen) commands.push(celHudCommand(state, playerId, false))
+    if (!smallScreen || impact) commands.push(celHudCommand(state, playerId, smallScreen))
     if (announcingWave && state.wipeWaveNumber != null) {
       commands.push(celAnnounceCommand(state, state.wipeWaveNumber, lerpT ?? 0.5, smallScreen))
     }
     if (state.status === 'wipe_exit') {
       const remaining = state.wipeTicksRemaining
-      commands.push({ type: 'cel', kind: 'clear', wave: state.wave, remaining, reduced: reduceMotion })
+      if (salute !== null) {
+        commands.push({ type: 'cel', kind: 'clear', wave: state.wave, remaining: salute, reduced: reduceMotion })
+      }
       if (!reduceMotion && remaining != null && remaining < 8) {
         commands.push({ type: 'cel', kind: 'wipe', wave: state.wave, progress: 1 - remaining / 8 })
       }
@@ -1790,7 +1826,7 @@ export function buildDrawCommands(
       x: waveX,
       maxWidth: 150,
       y: hudY,
-      text: `WAVE ${state.wave}`,
+      text: `WAVE ${visibleWave}`,
       color: COLORS.ui.wave,
       font: hudFont,
       shadowBlur: 32,
@@ -1802,7 +1838,7 @@ export function buildDrawCommands(
     x: waveX,
     maxWidth: 150,
     y: hudY,
-    text: `WAVE ${state.wave}`,
+    text: `WAVE ${visibleWave}`,
     color: COLORS.ui.wave,
     font: hudFont,
     shadowBlur: waveIsBursting ? 18 : 8,
@@ -1899,8 +1935,8 @@ export function buildDrawCommands(
   }
 
   // 9d. Wave clear celebration
-  if (state.status === 'wipe_exit') {
-    const clear = waveClearFrame(state.wave, state.wipeTicksRemaining, reduceMotion)
+  if (salute !== null) {
+    const clear = waveClearFrame(state.wave, salute, reduceMotion)
     const height = STANDARD_HEIGHT * CELL_H
     for (const spark of clear.sparks) {
       // Stepped tails echo the sprite art without a filter per particle.
