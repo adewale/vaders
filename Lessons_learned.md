@@ -1154,6 +1154,8 @@ assert X === Y, else exit(1)
 
 Wired into `bun run deploy` as the final step: `vite build → wrangler deploy → verify-coherence`. Drift fails loud; developer gets a diagnostic telling them exactly how to recover.
 
+Agreement is not enough. For some seconds after a deploy, Cloudflare still serves the old version to some requests. The check once passed on the old version, and once failed on a mix of the two. `bun run deploy` now passes `--wait`, which polls until the commit just built shows up several times in a row.
+
 ### The visual-identity drift
 
 Player bullets rendered identical cyan across 11 layers despite the ship firing them being slot-coloured. No test compared slot 1's bullet commands against slot 2's — tests asserted existence ("a glow command fires"), not identity ("the glow reflects the shooter's slot").

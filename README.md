@@ -267,7 +267,7 @@ VADERS_SERVER=http://localhost:8787 bun run vaders -- --room ABC123
 bun run deploy
 ```
 
-Runs `vite build → wrangler deploy → verify-deploy-coherence`. The coherence check fails fast if the web bundle and Worker `/health` report different commit hashes (see `scripts/verify-deploy-coherence.mjs`).
+Runs `vite build → wrangler deploy → verify-deploy-coherence`. The last step waits up to 90 seconds for the new commit to go live, and fails if it never settles or if the web bundle and Worker `/health` report different commit hashes (see `scripts/verify-deploy-coherence.mjs`).
 
 ## Further reading
 

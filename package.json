@@ -23,7 +23,7 @@
     "dev:worker": "cd worker && bun run dev",
     "build": "cd client && bun run build",
     "build:web": "cd web && bun run build",
-    "deploy": "node scripts/write-build-info.mjs && cd web && bun run build && cd ../worker && npx wrangler deploy && node ../scripts/verify-deploy-coherence.mjs",
+    "deploy": "node scripts/write-build-info.mjs && cd web && bun run build && cd ../worker && npx wrangler deploy && node ../scripts/verify-deploy-coherence.mjs --wait",
     "deploy:worker-only": "cd worker && bun run deploy",
     "verify-deploy": "node scripts/verify-deploy-coherence.mjs",
     "typecheck": "bun run --cwd worker typecheck && bun run --cwd client typecheck && bun run --cwd client-core typecheck && bun run --cwd web typecheck",
